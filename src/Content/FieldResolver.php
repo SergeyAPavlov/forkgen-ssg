@@ -57,7 +57,7 @@ final class FieldResolver
             'Undefined field "%s" in "%s" (known: %s).',
             $name,
             $this->displayDirectory($scope->directory),
-            implode(', ', $this->knownNames($scope))
+            implode(', ', $this->known($scope))
         ));
     }
 
@@ -67,6 +67,52 @@ final class FieldResolver
     public function text(string $name, FieldScope $scope): string
     {
         return self::plain($this->html($name, $scope));
+    }
+
+    /**
+     * Plain text without escaping, trimmed: the value a "sort" key compares
+     * (docs/spec.md, section 9.3).
+     */
+    public function plainText(string $name, FieldScope $scope): string
+    {
+        return self::unplain($this->html($name, $scope));
+    }
+
+    /**
+     * Value as plain text, for a placeholder with "|text" (docs/spec.md, section 7.2).
+     */
+    public static function plain(string $html): string
+    {
+        return htmlspecialchars(self::unplain($html), ENT_COMPAT | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    /**
+     * Whether a template may use the name at all: a built-in prefix, a field file or a
+     * fenced div of the scope. Templates use it to tell a typo from a name the resolver
+     * rejects with its own message, so the set of names stays closed (docs/spec.md,
+     * sections 7.2 and 8).
+     *
+     * A built-in prefix counts as known even when the concrete key is invalid: "dir.foo",
+     * "site.missing" and "item.index" outside a repeater are reported by the resolver
+     * with messages that name the available values.
+     */
+    public function has(string $name, FieldScope $scope): bool
+    {
+        if ($name === 'now'
+            || str_starts_with($name, 'site.')
+            || str_starts_with($name, 'dir.')
+            || str_starts_with($name, 'page.dir.')
+            || str_starts_with($name, 'item.')
+            || str_starts_with($name, 'env.')
+        ) {
+            return true;
+        }
+
+        if ($scope->directory->field($name) !== null) {
+            return true;
+        }
+
+        return isset($this->divValues($scope->directory)[$name]);
     }
 
     private function builtin(string $name, FieldScope $scope): ?string
@@ -232,9 +278,12 @@ final class FieldResolver
     }
 
     /**
+     * Names a template may use in this scope, in report order: fields and fenced divs
+     * sorted, then the built-in groups available here.
+     *
      * @return list<string>
      */
-    private function knownNames(FieldScope $scope): array
+    public function known(FieldScope $scope): array
     {
         $known = array_keys($scope->directory->fields);
 
@@ -268,14 +317,21 @@ final class FieldResolver
         return $known;
     }
 
-    private function displayDirectory(ContentDirectory $directory): string
+    /**
+     * Directory as diagnostics show it, relative to the parent of the content root:
+     * "content/blog/bye".
+     */
+    public function displayDirectory(ContentDirectory $directory): string
     {
         $base = basename($this->config->contentDir);
 
         return $directory->relative === '' ? $base : $base . '/' . $directory->relative;
     }
 
-    private function displayFile(string $file): string
+    /**
+     * Field file as diagnostics show it: "content/blog/bye/body.md".
+     */
+    public function displayFile(string $file): string
     {
         $content = rtrim(str_replace('\\', '/', $this->config->contentDir), '/');
         $normalized = str_replace('\\', '/', $file);
@@ -309,11 +365,9 @@ final class FieldResolver
         return implode("\n", $html);
     }
 
-    private static function plain(string $html): string
+    private static function unplain(string $html): string
     {
-        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-
-        return htmlspecialchars(trim($text), ENT_COMPAT | ENT_SUBSTITUTE, 'UTF-8');
+        return trim(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
     private static function scalar(string|int|float|bool $value): string
