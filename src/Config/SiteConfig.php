@@ -49,9 +49,17 @@ final class SiteConfig
         );
     }
 
+    /**
+     * Absolute path of a page template: "page" becomes "<templates>/page.php".
+     */
+    public function templateFile(string $template): string
+    {
+        return $this->templatesDir . DIRECTORY_SEPARATOR . $template . '.php';
+    }
+
     public function layoutFile(): string
     {
-        return $this->templatesDir . DIRECTORY_SEPARATOR . $this->layout . '.php';
+        return $this->templateFile($this->layout);
     }
 
     /**

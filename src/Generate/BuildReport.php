@@ -8,12 +8,16 @@ use Throwable;
 
 /**
  * Result of a single build: what was written, what failed and how long it took.
+ *
+ * Failures are keyed by the page path (not by the fork key), so the report points
+ * at a URL, and BuildReport::sources maps it to the file that produced the page.
  */
 final class BuildReport
 {
     /**
      * @param list<string>             $written  page paths written to the output directory
-     * @param array<string, Throwable> $failures fork key => original render error
+     * @param array<string, Throwable> $failures page path => original render error
+     * @param array<string, string>    $sources  page path => source file of every page
      */
     public function __construct(
         public readonly int $pageCount,
@@ -21,6 +25,7 @@ final class BuildReport
         public readonly array $failures,
         public readonly float $seconds,
         public readonly int $forkCount,
+        public readonly array $sources = [],
     ) {
     }
 
@@ -39,8 +44,15 @@ final class BuildReport
             $this->forkCount
         )];
 
-        foreach ($this->failures as $key => $error) {
-            $lines[] = sprintf('  failed %s: %s', $key, $error->getMessage());
+        foreach ($this->failures as $path => $error) {
+            $source = $this->sources[$path] ?? null;
+
+            $lines[] = sprintf(
+                '  failed %s%s: %s',
+                $path,
+                $source === null ? '' : ' (' . $source . ')',
+                $error->getMessage()
+            );
         }
 
         return implode(PHP_EOL, $lines);

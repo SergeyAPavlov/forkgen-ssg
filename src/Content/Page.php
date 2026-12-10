@@ -24,12 +24,25 @@ final class Page
 
     /**
      * Fork key of the page: fork ids must not contain "/" or whitespace.
+     *
+     * Path separators become "-" (blog/hello → blog-hello), any other character that
+     * cannot appear in a fork id is replaced by "-". Letters and digits of every script
+     * survive, so a non-ASCII page id stays readable (контакты → контакты).
+     *
+     * Different pages may still produce the same key (blog/hello and blog-hello);
+     * ContentLoader rejects such a site instead of letting one fork overwrite another.
      */
     public function forkKey(): string
     {
-        $key = preg_replace('/[^A-Za-z0-9_.-]+/', '-', str_replace('/', '-', $this->id));
+        $key = preg_replace('/[^\p{L}\p{N}_.-]+/u', '-', str_replace('/', '-', $this->id));
 
-        return $key === null || $key === '' ? 'page' : $key;
+        if ($key === null) {
+            return 'page';
+        }
+
+        $key = trim($key, '-');
+
+        return $key === '' ? 'page' : $key;
     }
 
     /**

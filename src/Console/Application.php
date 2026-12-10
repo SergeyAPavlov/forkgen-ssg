@@ -76,6 +76,7 @@ final class Application
             'Usage:',
             '  ' . self::NAME . ' build [--config=site/config.php] [--clean]',
             '  ' . self::NAME . ' help',
+            '  ' . self::NAME . ' --version',
             '',
             'Commands:',
             '  build   renders every page of the site into the output directory',
@@ -84,6 +85,7 @@ final class Application
             'Options:',
             '  --config=PATH  site config file (default: site/config.php)',
             '  --clean        remove the output directory before the build',
+            '  --version, -V  shows the version',
             '',
         ]));
 
@@ -92,7 +94,6 @@ final class Application
 
     /**
      * @param resource $stdout
-     * @param resource $stderr
      */
     private function version($stdout): int
     {

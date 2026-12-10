@@ -14,6 +14,7 @@ use SergeyAPavlov\PhpForkJoin\ForkJoin;
 use SergeyAPavlov\PhpForkJoin\Repository\InMemoryResultRepository;
 use SergeyAPavlov\PhpForkJoin\Repository\ResultRepository;
 use SplFileInfo;
+use Throwable;
 
 /**
  * Builds the site: every page is rendered in its own fork, then successful results
@@ -67,10 +68,22 @@ final class SiteGenerator
 
         $written = [];
 
+        /** @var array<string, string> $sources page path => source file */
+        $sources = [];
+
+        /** @var array<string, Throwable> $failures page path => render error */
+        $failures = [];
+
         foreach ($pages as $page) {
+            $sources[$page->path] = $page->source;
             $result = $results->get($page->forkKey());
 
             if (!$result->isSuccess()) {
+                $failures[$page->path] = $result->error ?? new ForkGenException(sprintf(
+                    'Page "%s" failed without an error.',
+                    $page->source
+                ));
+
                 continue;
             }
 
@@ -87,9 +100,10 @@ final class SiteGenerator
         return new BuildReport(
             pageCount: count($pages),
             written: $written,
-            failures: $results->failures(),
+            failures: $failures,
             seconds: (hrtime(true) - $startedAt) / 1_000_000_000,
             forkCount: $this->forkJoin->repository()->count(),
+            sources: $sources,
         );
     }
 

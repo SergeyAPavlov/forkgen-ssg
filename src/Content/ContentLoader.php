@@ -25,10 +25,15 @@ final class ContentLoader
 
     /**
      * @return list<Page> pages ordered by their URL path
+     *
+     * @throws ForkGenException when two pages claim the same path or the same fork key
      */
     public function load(): array
     {
         $pages = [];
+
+        /** @var array<string, Page> $forkKeys fork key => page that already owns it */
+        $forkKeys = [];
 
         foreach ($this->files() as $file) {
             $page = $this->page($file);
@@ -42,6 +47,18 @@ final class ContentLoader
                 ));
             }
 
+            $forkKey = $page->forkKey();
+
+            if (isset($forkKeys[$forkKey])) {
+                throw new ForkGenException(sprintf(
+                    'Pages "%s" and "%s" share the fork key "%s", so one build result would overwrite the other; rename one of the page files.',
+                    $forkKeys[$forkKey]->source,
+                    $page->source,
+                    $forkKey
+                ));
+            }
+
+            $forkKeys[$forkKey] = $page;
             $pages[$page->path] = $page;
         }
 

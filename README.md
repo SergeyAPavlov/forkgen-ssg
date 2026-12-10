@@ -13,6 +13,13 @@ A minimal static site generator that renders every page in its own fork on top o
 2. `SiteGenerator` turns each page into a fork: `ForkJoin::all()` renders all pages,
    and a broken template fails only its own fork.
 3. Successful results are written as directory-style HTML (`/about/` → `about/index.html`).
+4. The report lists failures by page path together with the source file, and the CLI
+   exits with code 1 when at least one page failed.
+
+Every page gets a fork key derived from its id: `blog/hello` → `blog-hello`, `контакты` →
+`контакты`. Two different ids can map to the same key (`blog/hello` and `blog-hello`), so a
+site with colliding keys is rejected during content discovery instead of letting one fork
+overwrite the result of another.
 
 ## Requirements
 
@@ -41,6 +48,7 @@ using the HTTPS URL, so no proxy or token is needed. To switch to Packagist late
 ```bash
 php bin/forkgen build --config=site/config.php   # render the demo site into build/
 php bin/forkgen build --clean                    # wipe build/ first
+php bin/forkgen --version
 php bin/forkgen help
 composer demo                                    # same as the first command
 ```
@@ -74,6 +82,9 @@ return [
 
 Templates are plain PHP files in the templates directory. They receive `$site`,
 `$page`, `$pages` and — in the layout — `$content`.
+
+When a template throws, only that page fails: the report line names the URL and the source
+file, e.g. `failed /broken/ (site/pages/broken.php): boom`, and the CLI returns 1.
 
 ## Project layout
 

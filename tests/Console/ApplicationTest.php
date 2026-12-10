@@ -47,7 +47,8 @@ final class ApplicationTest extends TestCase
         [$exitCode, $stdout] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
 
         self::assertSame(1, $exitCode);
-        self::assertStringContainsString('failed broken: boom', $stdout);
+        self::assertStringContainsString('failed /broken/', $stdout);
+        self::assertStringContainsString('boom', $stdout);
     }
 
     public function testMissingConfigReturnsOne(): void
@@ -81,6 +82,7 @@ final class ApplicationTest extends TestCase
 
         self::assertSame(0, $exitCode);
         self::assertStringContainsString('forkgen build', $stdout);
+        self::assertStringContainsString('--version', $stdout);
     }
 
     public function testVersionReturnsZero(): void

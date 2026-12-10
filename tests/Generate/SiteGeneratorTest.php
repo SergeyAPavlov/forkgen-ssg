@@ -48,9 +48,13 @@ final class SiteGeneratorTest extends TestCase
 
         self::assertTrue($report->hasFailures());
         self::assertSame(['/'], $report->written);
-        self::assertArrayHasKey('broken', $report->failures);
-        self::assertSame('boom', $report->failures['broken']->getMessage());
-        self::assertStringContainsString('failed broken: boom', $report->summary());
+        self::assertArrayHasKey('/broken/', $report->failures);
+        self::assertSame('boom', $report->failures['/broken/']->getMessage());
+        self::assertSame($this->path('pages/broken.php'), $report->sources['/broken/']);
+        self::assertSame($this->path('pages/index.php'), $report->sources['/']);
+        self::assertStringContainsString('failed /broken/ (', $report->summary());
+        self::assertStringContainsString($this->path('pages/broken.php'), $report->summary());
+        self::assertStringContainsString('boom', $report->summary());
 
         self::assertFileExists($this->path('build/index.html'));
         self::assertFileDoesNotExist($this->path('build/broken/index.html'));

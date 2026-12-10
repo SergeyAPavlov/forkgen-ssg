@@ -41,6 +41,7 @@ final class SiteConfigTest extends TestCase
         self::assertSame($base . DIRECTORY_SEPARATOR . 'templates', $config->templatesDir);
         self::assertSame($base . DIRECTORY_SEPARATOR . 'build', $config->outputDir);
         self::assertSame($base . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'layout.php', $config->layoutFile());
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'post.php', $config->templateFile('post'));
     }
 
     public function testKeepsAbsolutePathsAndCustomLayout(): void

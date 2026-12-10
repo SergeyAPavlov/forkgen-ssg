@@ -72,6 +72,17 @@ final class ContentLoaderTest extends TestCase
         $this->loader()->load();
     }
 
+    public function testDuplicateForkKeyThrows(): void
+    {
+        $this->write('pages/blog/hello.php', "<?php\n\nreturn ['title' => 'Hello'];\n");
+        $this->write('pages/blog-hello.php', "<?php\n\nreturn ['title' => 'Hello again'];\n");
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('share the fork key "blog-hello"');
+
+        $this->loader()->load();
+    }
+
     public function testPageWithoutTitleThrows(): void
     {
         $this->write('pages/index.php', "<?php\n\nreturn ['data' => []];\n");

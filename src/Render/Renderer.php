@@ -25,13 +25,13 @@ final class Renderer
      */
     public function render(Page $page, array $pages): string
     {
-        $content = $this->renderTemplate($page->template . '.php', [
+        $content = $this->renderFile($this->config->templateFile($page->template), [
             'site' => $this->config,
             'page' => $page,
             'pages' => $pages,
         ]);
 
-        return $this->renderTemplate($this->config->layout . '.php', [
+        return $this->renderFile($this->config->layoutFile(), [
             'site' => $this->config,
             'page' => $page,
             'pages' => $pages,
@@ -42,10 +42,8 @@ final class Renderer
     /**
      * @param array<string, mixed> $variables
      */
-    private function renderTemplate(string $template, array $variables): string
+    private function renderFile(string $file, array $variables): string
     {
-        $file = $this->config->templatesDir . DIRECTORY_SEPARATOR . $template;
-
         if (!is_file($file)) {
             throw new ForkGenException(sprintf('Template "%s" was not found.', $file));
         }
