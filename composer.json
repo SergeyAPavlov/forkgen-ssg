@@ -9,6 +9,7 @@
         "fork-join",
         "site-generator"
     ],
+    "homepage": "https://github.com/SergeyAPavlov/StaticForkJoinGenerator",
     "authors": [
         {
             "name": "SergeyAPavlov",
@@ -18,7 +19,8 @@
     "repositories": [
         {
             "type": "vcs",
-            "url": "https://github.com/SergeyAPavlov/php-fork-join.git"
+            "url": "https://github.com/SergeyAPavlov/php-fork-join.git",
+            "no-api": true
         }
     ],
     "require": {

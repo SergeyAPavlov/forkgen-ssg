@@ -26,7 +26,10 @@ composer install
 ```
 
 The library is wired through a VCS repository (`sergeyapavlov/php-fork-join`, branch
-`dev-master`) configured in `composer.json`. To switch to Packagist later:
+`dev-master`) configured in `composer.json`. The entry uses `"no-api": true` because Composer
+generates an SSH URL for private GitHub repositories resolved through the GitHub API, while the
+repository has to be cloned over HTTPS. Without the API, resolution goes through plain `git`
+using the HTTPS URL, so no proxy or token is needed. To switch to Packagist later:
 
 1. remove the `repositories` block from `composer.json`;
 2. change the constraint to a released version, e.g. `"sergeyapavlov/php-fork-join": "^0.1"`;

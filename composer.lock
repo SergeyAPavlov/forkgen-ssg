@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e95960dc31e815b38b4ad4a90b32e2b0",
+    "content-hash": "1f5578afcd9f44fbb7c073d13ee28f1e",
     "packages": [
         {
             "name": "sergeyapavlov/php-fork-join",
