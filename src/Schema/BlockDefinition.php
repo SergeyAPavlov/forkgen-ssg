@@ -1,0 +1,38 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ForkGen\Schema;
+
+/**
+ * A block of a route: which directory it reads, which template renders it and, when it
+ * repeats, how the list is sorted and wrapped (docs/spec.md, section 5).
+ *
+ * The defaults are the documented ones: the path points to the page directory (""),
+ * a repeater is sorted by "dir.name" ascending and separates fragments with "\n".
+ */
+final class BlockDefinition
+{
+    /**
+     * @param string                     $path   normalized source path; "" is the page directory,
+     *                                            "/x" is absolute from the content root,
+     *                                            "../x" is relative to the page directory
+     * @param bool                       $isList the path ends with "[]": items are subdirectories
+     * @param bool                       $repeats the block renders every item of the list
+     * @param array{0: int, 1: int}|null $range  1-based inclusive range; null means all items
+     */
+    public function __construct(
+        public readonly string $name,
+        public readonly string $path = '',
+        public readonly bool $isList = false,
+        public readonly ?string $template = null,
+        public readonly bool $repeats = false,
+        public readonly ?array $range = null,
+        public readonly string $sort = 'dir.name',
+        public readonly string $order = 'asc',
+        public readonly ?string $wrap = null,
+        public readonly ?string $empty = null,
+        public readonly string $separator = "\n",
+    ) {
+    }
+}

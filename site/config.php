@@ -3,9 +3,8 @@
 declare(strict_types=1);
 
 return [
-    'title' => 'ForkGen demo',
-    'base_url' => 'https://example.test',
-    'pages_dir' => __DIR__ . '/pages',
+    // 0.1 pages still live in site/pages; the content tree arrives in 0.2.
+    'content_dir' => __DIR__ . '/pages',
     'templates_dir' => __DIR__ . '/templates',
     'output_dir' => dirname(__DIR__) . '/build',
 ];

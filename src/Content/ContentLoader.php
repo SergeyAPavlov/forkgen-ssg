@@ -73,10 +73,10 @@ final class ContentLoader
      */
     private function files(): array
     {
-        $directory = $this->config->pagesDir;
+        $directory = $this->config->contentDir;
 
         if (!is_dir($directory)) {
-            throw new ForkGenException(sprintf('Pages directory "%s" was not found.', $directory));
+            throw new ForkGenException(sprintf('Content directory "%s" was not found.', $directory));
         }
 
         $files = [];
@@ -135,7 +135,7 @@ final class ContentLoader
 
     private function id(string $file): string
     {
-        $relative = substr($file, strlen($this->config->pagesDir) + 1, -4);
+        $relative = substr($file, strlen($this->config->contentDir) + 1, -4);
 
         return str_replace('\\', '/', $relative);
     }

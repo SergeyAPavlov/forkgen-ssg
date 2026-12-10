@@ -53,7 +53,7 @@ final class SiteGenerator
         $pages = $this->loader->load();
 
         if ($pages === []) {
-            throw new ForkGenException(sprintf('No pages found in "%s".', $this->config->pagesDir));
+            throw new ForkGenException(sprintf('No pages found in "%s".', $this->config->contentDir));
         }
 
         $this->prepareDirectory($this->config->outputDir);
@@ -125,12 +125,26 @@ final class SiteGenerator
             throw new ForkGenException(sprintf('Refusing to clean "%s": it is the working directory or a filesystem root.', $target));
         }
 
-        foreach ([$this->config->pagesDir, $this->config->templatesDir] as $source) {
+        $sources = [$this->config->contentDir, $this->config->templatesDir];
+
+        if ($this->config->assetsDir !== null) {
+            $sources[] = $this->config->assetsDir;
+        }
+
+        foreach ($sources as $source) {
             $sourceReal = realpath($source) ?: $source;
 
-            if (str_starts_with($sourceReal . DIRECTORY_SEPARATOR, $real . DIRECTORY_SEPARATOR)) {
+            if (self::isInside($real, $sourceReal)) {
                 throw new ForkGenException(sprintf(
                     'Refusing to clean "%s": it contains the site sources "%s".',
+                    $target,
+                    $source
+                ));
+            }
+
+            if (self::isInside($sourceReal, $real)) {
+                throw new ForkGenException(sprintf(
+                    'Refusing to clean "%s": it is inside the site sources "%s".',
                     $target,
                     $source
                 ));
@@ -138,6 +152,32 @@ final class SiteGenerator
         }
 
         $this->removeDirectory($real);
+    }
+
+    private static function isInside(string $parentPath, string $path): bool
+    {
+        $parentPath = self::comparablePath($parentPath);
+        $path = self::comparablePath($path);
+
+        if ($path === $parentPath) {
+            return true;
+        }
+
+        return str_starts_with($path, rtrim($parentPath, '/') . '/');
+    }
+
+    private static function comparablePath(string $path): string
+    {
+        $real = realpath($path);
+
+        $path = str_replace('\\', '/', $real !== false ? $real : $path);
+        $path = rtrim($path, '/');
+
+        if ($path === '') {
+            return '/';
+        }
+
+        return DIRECTORY_SEPARATOR === '\\' ? strtolower($path) : $path;
     }
 
     private function removeDirectory(string $directory): void

@@ -89,11 +89,10 @@ final class SiteGeneratorTest extends TestCase
         $this->write('pages/index.php', "<?php\n\nreturn ['title' => 'Home'];\n");
 
         $config = new SiteConfig(
-            title: 'Demo',
-            baseUrl: '',
-            pagesDir: $this->path('pages'),
+            contentDir: $this->path('pages'),
             templatesDir: $this->path('templates'),
             outputDir: $this->temporaryDirectory(),
+            routesFile: $this->path('routes.yaml'),
         );
 
         $this->expectException(ForkGenException::class);
@@ -105,11 +104,10 @@ final class SiteGeneratorTest extends TestCase
     private function generator(): SiteGenerator
     {
         return new SiteGenerator(new SiteConfig(
-            title: 'Demo',
-            baseUrl: '',
-            pagesDir: $this->path('pages'),
+            contentDir: $this->path('pages'),
             templatesDir: $this->path('templates'),
             outputDir: $this->path('build'),
+            routesFile: $this->path('routes.yaml'),
         ));
     }
 

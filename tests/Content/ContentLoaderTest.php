@@ -96,7 +96,7 @@ final class ContentLoaderTest extends TestCase
     public function testMissingPagesDirectoryThrows(): void
     {
         $this->expectException(ForkGenException::class);
-        $this->expectExceptionMessage('Pages directory');
+        $this->expectExceptionMessage('Content directory');
 
         $this->loader()->load();
     }
@@ -119,11 +119,10 @@ final class ContentLoaderTest extends TestCase
     private function loader(): ContentLoader
     {
         return new ContentLoader(new SiteConfig(
-            title: 'Demo',
-            baseUrl: '',
-            pagesDir: $this->temporaryDirectory() . DIRECTORY_SEPARATOR . 'pages',
+            contentDir: $this->temporaryDirectory() . DIRECTORY_SEPARATOR . 'pages',
             templatesDir: $this->temporaryDirectory() . DIRECTORY_SEPARATOR . 'templates',
             outputDir: $this->temporaryDirectory() . DIRECTORY_SEPARATOR . 'build',
+            routesFile: $this->temporaryDirectory() . DIRECTORY_SEPARATOR . 'routes.yaml',
         ));
     }
 }

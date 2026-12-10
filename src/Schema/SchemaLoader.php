@@ -1,0 +1,698 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ForkGen\Schema;
+
+use ForkGen\Config\SiteConfig;
+use ForkGen\Exceptions\ForkGenException;
+use Symfony\Component\Yaml\Exception\ParseException;
+use Symfony\Component\Yaml\Yaml;
+
+/**
+ * Reads and validates routes.yaml (docs/spec.md, sections 4 and 5).
+ *
+ * Every problem is collected and thrown as one ForkGenException with one message per
+ * line, so a broken schema is fixed in a single pass. Templates are checked here too:
+ * a typo in a template name must fail the build, not silently render an empty block.
+ */
+final class SchemaLoader
+{
+    private const TOP_LEVEL_KEYS = ['vars', 'routes'];
+
+    private const ROUTE_KEYS = ['path', 'blocks'];
+
+    private const BLOCK_KEYS = [
+        'name', 'path', 'template', 'repeat', 'sort', 'order', 'wrap', 'empty', 'separator',
+    ];
+
+    private const REPEATER_KEYS = ['sort', 'order', 'wrap', 'empty', 'separator'];
+
+    private const RESERVED_NAMES = ['site', 'dir', 'env', 'now', 'item', 'page'];
+
+    private const DIR_SORT_KEYS = ['dir.name', 'dir.path', 'dir.url', 'dir.mtime'];
+
+    /** @var list<string> */
+    private array $errors = [];
+
+    /** @var list<string> */
+    private array $warnings = [];
+
+    public function __construct(private readonly SiteConfig $config)
+    {
+    }
+
+    public function load(): Schema
+    {
+        $file = $this->config->routesFile;
+
+        if (!is_file($file)) {
+            throw new ForkGenException(sprintf('Routes file "%s" was not found.', $file));
+        }
+
+        try {
+            /** @var mixed $data */
+            $data = Yaml::parseFile($file);
+        } catch (ParseException $error) {
+            throw new ForkGenException(sprintf('Cannot parse "%s": %s', $file, $error->getMessage()));
+        }
+
+        $this->errors = [];
+        $this->warnings = [];
+
+        $vars = [];
+        $routes = [];
+
+        if ($data === null) {
+            $this->errors[] = sprintf('Schema "%s" requires a non-empty list "routes".', $file);
+        } elseif (!is_array($data) || array_is_list($data)) {
+            $this->errors[] = sprintf('Schema "%s" must be a map.', $file);
+        } else {
+            foreach (array_keys($data) as $key) {
+                if (!in_array($key, self::TOP_LEVEL_KEYS, true)) {
+                    $this->errors[] = sprintf('Unknown key "%s" in "%s".', $key, $file);
+                }
+            }
+
+            $vars = array_key_exists('vars', $data) ? $this->vars($data['vars'], $file) : [];
+            $routes = $this->routes($data['routes'] ?? null, $file);
+        }
+
+        if ($this->errors !== []) {
+            throw new ForkGenException(implode(PHP_EOL, $this->errors));
+        }
+
+        return new Schema($vars, $routes, $this->warnings);
+    }
+
+    /**
+     * Vars are flattened to dotted names; scalars only, lists and null are rejected.
+     *
+     * @return array<string, string|int|float|bool>
+     */
+    private function vars(mixed $value, string $file): array
+    {
+        if (!is_array($value) || array_is_list($value)) {
+            $this->errors[] = sprintf('Schema "%s": "vars" must be a map.', $file);
+
+            return [];
+        }
+
+        $flat = [];
+        $this->flattenVars($value, '', $file, $flat);
+
+        return $flat;
+    }
+
+    /**
+     * @param array<mixed>                        $vars
+     * @param array<string, string|int|float|bool> $flat
+     */
+    private function flattenVars(array $vars, string $prefix, string $file, array &$flat): void
+    {
+        foreach ($vars as $key => $leaf) {
+            if (!is_string($key) || !self::isFieldName($key)) {
+                $this->errors[] = sprintf('Invalid var name "%s" in "%s".', (string) $key, $file);
+
+                continue;
+            }
+
+            $path = $prefix === '' ? $key : $prefix . '.' . $key;
+
+            if (is_array($leaf)) {
+                if (array_is_list($leaf) || $leaf === []) {
+                    $this->errors[] = sprintf('Var "%s" in "%s" must be a scalar, lists are not allowed.', $path, $file);
+
+                    continue;
+                }
+
+                $this->flattenVars($leaf, $path, $file, $flat);
+
+                continue;
+            }
+
+            if ($leaf === null) {
+                $this->errors[] = sprintf('Var "%s" in "%s" must not be null.', $path, $file);
+
+                continue;
+            }
+
+            if (!is_scalar($leaf)) {
+                $this->errors[] = sprintf('Var "%s" in "%s" must be a scalar.', $path, $file);
+
+                continue;
+            }
+
+            $flat[$path] = $leaf;
+        }
+    }
+
+    /**
+     * @return list<Route>
+     */
+    private function routes(mixed $value, string $file): array
+    {
+        if ($value === null) {
+            $this->errors[] = sprintf('Schema "%s" requires a non-empty list "routes".', $file);
+
+            return [];
+        }
+
+        if (!is_array($value) || !array_is_list($value)) {
+            $this->errors[] = sprintf('Schema "%s": "routes" must be a list.', $file);
+
+            return [];
+        }
+
+        if ($value === []) {
+            $this->errors[] = sprintf('Schema "%s" requires a non-empty list "routes".', $file);
+
+            return [];
+        }
+
+        $routes = [];
+        $seen = [];
+
+        foreach ($value as $index => $entry) {
+            $route = $this->route($entry, $index + 1, $file);
+
+            if ($route === null) {
+                continue;
+            }
+
+            if (isset($seen[$route->path])) {
+                $this->warnings[] = sprintf(
+                    'duplicate route "%s": the second definition is unreachable',
+                    $route->path
+                );
+            } else {
+                $seen[$route->path] = true;
+            }
+
+            $routes[] = $route;
+        }
+
+        return $routes;
+    }
+
+    private function route(mixed $entry, int $number, string $file): ?Route
+    {
+        if (!is_array($entry) || array_is_list($entry)) {
+            $this->errors[] = sprintf('Route #%d in "%s" must be a map.', $number, $file);
+
+            return null;
+        }
+
+        $pathValue = $entry['path'] ?? null;
+        $path = null;
+
+        if (!is_string($pathValue) || trim($pathValue) === '') {
+            $this->errors[] = sprintf('Route #%d in "%s" requires a non-empty string "path".', $number, $file);
+        } else {
+            $reason = Route::pathError($pathValue);
+
+            if ($reason !== null) {
+                $this->errors[] = sprintf('Invalid route path "%s": %s.', $pathValue, $reason);
+            } else {
+                $path = Route::normalizePath($pathValue);
+            }
+        }
+
+        $label = $path === null ? sprintf('"#%d"', $number) : sprintf('"%s"', $path);
+
+        foreach (array_keys($entry) as $key) {
+            if (!in_array($key, self::ROUTE_KEYS, true)) {
+                $this->errors[] = sprintf('Unknown key "%s" in route %s.', $key, $label);
+            }
+        }
+
+        if ($path === null) {
+            return null;
+        }
+
+        if (!array_key_exists('blocks', $entry)) {
+            $this->errors[] = sprintf('Route "%s" has no blocks.', $path);
+
+            return new Route($path, []);
+        }
+
+        $blocksValue = $entry['blocks'];
+
+        if (!is_array($blocksValue) || !array_is_list($blocksValue)) {
+            $this->errors[] = sprintf('Route "%s": "blocks" must be a list.', $path);
+
+            return new Route($path, []);
+        }
+
+        return new Route($path, $this->blocks($blocksValue, $path));
+    }
+
+    /**
+     * @param list<mixed> $blocks
+     *
+     * @return list<BlockDefinition>
+     */
+    private function blocks(array $blocks, string $routePath): array
+    {
+        if ($blocks === []) {
+            $this->errors[] = sprintf('Route "%s" has no blocks.', $routePath);
+
+            return [];
+        }
+
+        $result = [];
+        $names = [];
+
+        foreach ($blocks as $index => $data) {
+            $number = $index + 1;
+
+            if (!is_array($data) || array_is_list($data)) {
+                $this->errors[] = sprintf('Block #%d in route "%s" must be a map.', $number, $routePath);
+
+                continue;
+            }
+
+            $definition = $this->block($data, $number, $routePath, $names);
+
+            if ($definition !== null) {
+                $result[] = $definition;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param array<mixed>        $data
+     * @param array<string, true> $names names already used in this route
+     */
+    private function block(array $data, int $number, string $routePath, array &$names): ?BlockDefinition
+    {
+        $name = $data['name'] ?? null;
+        $display = sprintf('#%d', $number);
+        $validName = false;
+
+        if (!is_string($name) || $name === '') {
+            $this->errors[] = sprintf('Block #%d in route "%s" requires a non-empty string "name".', $number, $routePath);
+        } else {
+            $display = sprintf('"%s"', $name);
+
+            if (in_array($name, self::RESERVED_NAMES, true)) {
+                $this->errors[] = sprintf('Block name "%s" is reserved in route "%s".', $name, $routePath);
+            } elseif (!self::isFieldName($name)) {
+                $this->errors[] = sprintf('Invalid block name "%s" in route "%s".', $name, $routePath);
+            } elseif (isset($names[$name])) {
+                $this->errors[] = sprintf('Duplicate block name "%s" in route "%s".', $name, $routePath);
+            } else {
+                $names[$name] = true;
+                $validName = true;
+            }
+        }
+
+        foreach (array_keys($data) as $key) {
+            if (!in_array($key, self::BLOCK_KEYS, true)) {
+                $this->errors[] = sprintf('Unknown key "%s" in block %s of route "%s".', $key, $display, $routePath);
+            }
+        }
+
+        [$path, $isList] = $this->blockPath($data['path'] ?? null, $display, $routePath);
+
+        $template = array_key_exists('template', $data)
+            ? $this->templateName($data['template'], 'template', $display, $routePath)
+            : null;
+
+        $wrap = array_key_exists('wrap', $data)
+            ? $this->templateName($data['wrap'], 'wrap', $display, $routePath)
+            : null;
+
+        $empty = array_key_exists('empty', $data)
+            ? $this->templateName($data['empty'], 'empty', $display, $routePath)
+            : null;
+
+        [$repeats, $range] = $this->repeat($data['repeat'] ?? null, $isList, $display, $routePath);
+
+        $sort = array_key_exists('sort', $data)
+            ? $this->sortKey($data['sort'], $display, $routePath)
+            : 'dir.name';
+
+        $order = array_key_exists('order', $data)
+            ? $this->order($data['order'], $display, $routePath)
+            : 'asc';
+
+        $separator = "\n";
+
+        if (array_key_exists('separator', $data)) {
+            if (is_string($data['separator'])) {
+                $separator = $data['separator'];
+            } else {
+                $this->errors[] = sprintf(
+                    'Block %s in route "%s": "separator" must be a string.',
+                    $display,
+                    $routePath
+                );
+            }
+        }
+
+        if (!$repeats) {
+            foreach (self::REPEATER_KEYS as $key) {
+                if (array_key_exists($key, $data)) {
+                    $this->errors[] = sprintf(
+                        'Block %s in route "%s": "%s" requires a repeat block.',
+                        $display,
+                        $routePath,
+                        $key
+                    );
+                }
+            }
+        }
+
+        if (!$validName) {
+            return null;
+        }
+
+        return new BlockDefinition(
+            name: (string) $name,
+            path: $path,
+            isList: $isList,
+            template: $template,
+            repeats: $repeats,
+            range: $range,
+            sort: $sort,
+            order: $order,
+            wrap: $wrap,
+            empty: $empty,
+            separator: $separator,
+        );
+    }
+
+    /**
+     * @return array{0: bool, 1: array{0: int, 1: int}|null} repeats flag and the 1-based range
+     */
+    private function repeat(mixed $value, bool $isList, string $display, string $routePath): array
+    {
+        if ($value === null) {
+            return [$isList, null];
+        }
+
+        if (!is_string($value)) {
+            $this->errors[] = sprintf(
+                'Block %s in route "%s": "repeat" must be a string.',
+                $display,
+                $routePath
+            );
+
+            return [$isList, null];
+        }
+
+        if ($value === 'all') {
+            if (!$isList) {
+                $this->errors[] = sprintf(
+                    'Block %s in route "%s": "repeat" requires a list path ("[]").',
+                    $display,
+                    $routePath
+                );
+            }
+
+            return [true, null];
+        }
+
+        if (preg_match('/^range\[([1-9]\d*):([1-9]\d*)\]$/', $value, $matches) === 1) {
+            if (!$isList) {
+                $this->errors[] = sprintf(
+                    'Block %s in route "%s": "repeat" requires a list path ("[]").',
+                    $display,
+                    $routePath
+                );
+            }
+
+            return [true, [(int) $matches[1], (int) $matches[2]]];
+        }
+
+        $this->errors[] = sprintf(
+            'Block %s in route "%s": invalid repeat "%s", expected "all" or "range[start:end]".',
+            $display,
+            $routePath,
+            $value
+        );
+
+        return [$isList, null];
+    }
+
+    private function sortKey(mixed $value, string $display, string $routePath): string
+    {
+        if (!is_string($value) || trim($value) === '') {
+            $this->errors[] = sprintf(
+                'Block %s in route "%s": "sort" must be a non-empty string.',
+                $display,
+                $routePath
+            );
+
+            return 'dir.name';
+        }
+
+        $sort = trim($value);
+
+        if (in_array($sort, self::DIR_SORT_KEYS, true)) {
+            return $sort;
+        }
+
+        if (self::isFieldName($sort) && !in_array($sort, self::RESERVED_NAMES, true)) {
+            return $sort;
+        }
+
+        $this->errors[] = sprintf(
+            'Sort key "%s" is not supported in block %s of route "%s".',
+            $sort,
+            $display,
+            $routePath
+        );
+
+        return 'dir.name';
+    }
+
+    private function order(mixed $value, string $display, string $routePath): string
+    {
+        if ($value === 'asc' || $value === 'desc') {
+            return $value;
+        }
+
+        $this->errors[] = sprintf(
+            'Block %s in route "%s": invalid order "%s", expected "asc" or "desc".',
+            $display,
+            $routePath,
+            is_scalar($value) ? (string) $value : gettype($value)
+        );
+
+        return 'asc';
+    }
+
+    /**
+     * Resolves a template name to "<templates_dir>/<name>.html" and checks the file.
+     */
+    private function templateName(mixed $value, string $option, string $display, string $routePath): ?string
+    {
+        if (!is_string($value) || trim($value) === '') {
+            $this->errors[] = sprintf(
+                'Block %s in route "%s": "%s" must be a non-empty string.',
+                $display,
+                $routePath,
+                $option
+            );
+
+            return null;
+        }
+
+        $name = trim($value);
+
+        if (str_contains($name, '\\') || str_starts_with($name, '/')) {
+            return $this->invalidTemplate($name, $display, $routePath);
+        }
+
+        foreach (explode('/', $name) as $segment) {
+            if ($segment === '' || $segment[0] === '.') {
+                return $this->invalidTemplate($name, $display, $routePath);
+            }
+        }
+
+        if (str_contains($name, '.')) {
+            $this->errors[] = sprintf(
+                'Template name must omit the extension: "%s".',
+                substr($name, 0, (int) strrpos($name, '.'))
+            );
+
+            return null;
+        }
+
+        $file = $this->config->templateFile($name);
+        $root = realpath($this->config->templatesDir);
+        $real = realpath($file);
+
+        if (!is_file($file) || $root === false || $real === false || !self::isInside($root, $real)) {
+            $this->errors[] = sprintf(
+                'Template "%s" was not found in "%s".',
+                $name,
+                $this->config->templatesDir
+            );
+
+            return null;
+        }
+
+        return $name;
+    }
+
+    private function invalidTemplate(string $name, string $display, string $routePath): ?string
+    {
+        $this->errors[] = sprintf(
+            'Invalid template name "%s" in block %s of route "%s".',
+            $name,
+            $display,
+            $routePath
+        );
+
+        return null;
+    }
+
+    /**
+     * @return array{0: string, 1: bool} normalized path and whether it is a list ("[]")
+     */
+    private function blockPath(mixed $value, string $display, string $routePath): array
+    {
+        if ($value === null) {
+            return ['', false];
+        }
+
+        if (!is_string($value)) {
+            $this->errors[] = sprintf(
+                'Block %s in route "%s": "path" must be a string.',
+                $display,
+                $routePath
+            );
+
+            return ['', false];
+        }
+
+        $path = trim($value);
+        $isList = str_ends_with($path, '[]');
+
+        if ($isList) {
+            $path = substr($path, 0, -2);
+        }
+
+        if (str_contains($path, '\\')) {
+            $this->errors[] = sprintf(
+                'Block %s in route "%s": path "%s" must use "/" as the separator.',
+                $display,
+                $routePath,
+                $value
+            );
+
+            return ['', $isList];
+        }
+
+        if (str_contains($path, '[') || str_contains($path, ']')) {
+            $this->errors[] = sprintf(
+                'Block %s in route "%s": "[]" is allowed only at the end of "%s".',
+                $display,
+                $routePath,
+                $value
+            );
+
+            return ['', $isList];
+        }
+
+        if ($path === '' || $path === '.') {
+            return ['', $isList];
+        }
+
+        $absolute = str_starts_with($path, '/');
+        $segments = [];
+
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+
+            if ($segment === '..') {
+                $last = $segments === [] ? null : $segments[count($segments) - 1];
+
+                if ($last === null || $last === '..') {
+                    if ($absolute) {
+                        $this->errors[] = sprintf(
+                            'Block %s in route "%s": path "%s" escapes the content root.',
+                            $display,
+                            $routePath,
+                            $value
+                        );
+
+                        return ['', $isList];
+                    }
+
+                    $segments[] = '..';
+
+                    continue;
+                }
+
+                array_pop($segments);
+
+                continue;
+            }
+
+            if (!Route::isDirectoryName($segment)) {
+                $this->errors[] = sprintf(
+                    'Block %s in route "%s": path "%s" contains an invalid directory name "%s".',
+                    $display,
+                    $routePath,
+                    $value,
+                    $segment
+                );
+
+                return ['', $isList];
+            }
+
+            $segments[] = $segment;
+        }
+
+        if ($segments === []) {
+            return ['', $isList];
+        }
+
+        $normalized = implode('/', $segments);
+
+        return [$absolute ? '/' . $normalized : $normalized, $isList];
+    }
+
+    /**
+     * Field and block names follow docs/spec.md, section 6.1: a lowercase letter, then
+     * lowercase letters, digits, "-" and "_".
+     */
+    private static function isFieldName(string $name): bool
+    {
+        return preg_match('/^\p{Ll}[\p{Ll}\p{Nd}_-]*$/u', $name) === 1;
+    }
+
+    private static function isInside(string $parentPath, string $path): bool
+    {
+        $parentPath = self::comparablePath($parentPath);
+        $path = self::comparablePath($path);
+
+        if ($path === $parentPath) {
+            return true;
+        }
+
+        return str_starts_with($path, rtrim($parentPath, '/') . '/');
+    }
+
+    private static function comparablePath(string $path): string
+    {
+        $real = realpath($path);
+
+        $path = str_replace('\\', '/', $real !== false ? $real : $path);
+        $path = rtrim($path, '/');
+
+        if ($path === '') {
+            return '/';
+        }
+
+        return DIRECTORY_SEPARATOR === '\\' ? strtolower($path) : $path;
+    }
+}

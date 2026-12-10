@@ -1,0 +1,723 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ForkGen\Tests\Schema;
+
+use ForkGen\Config\SiteConfig;
+use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Schema\Schema;
+use ForkGen\Schema\SchemaLoader;
+use ForkGen\Tests\Support\TempDirectory;
+use PHPUnit\Framework\TestCase;
+
+final class SchemaLoaderTest extends TestCase
+{
+    use TempDirectory;
+
+    protected function tearDown(): void
+    {
+        $this->cleanupTemporaryDirectory();
+    }
+
+    public function testLoadsVarsAndRoutes(): void
+    {
+        $this->write('templates/page.html', '<h1>{{ page.title }}</h1>');
+
+        $schema = $this->load(<<<'YAML'
+            vars:
+              title: ForkGen demo
+              author:
+                name: Sergey
+                posts: 3
+
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+                  - name: intro
+                    template: page
+              - path: /blog/**
+                blocks:
+                  - name: posts
+                    path: "[]"
+            YAML);
+
+        self::assertSame(
+            ['title' => 'ForkGen demo', 'author.name' => 'Sergey', 'author.posts' => 3],
+            $schema->vars
+        );
+        self::assertCount(2, $schema->routes);
+
+        [$home, $blog] = $schema->routes;
+
+        self::assertSame('/', $home->path);
+        self::assertCount(2, $home->blocks);
+
+        [$head, $intro] = $home->blocks;
+
+        self::assertSame('head', $head->name);
+        self::assertNull($head->template);
+        self::assertSame('', $head->path);
+        self::assertFalse($head->repeats);
+        self::assertSame('dir.name', $head->sort);
+        self::assertSame('asc', $head->order);
+        self::assertSame("\n", $head->separator);
+        self::assertSame('page', $intro->template);
+
+        self::assertSame('/blog/**', $blog->path);
+        self::assertTrue($blog->blocks[0]->isList);
+        self::assertTrue($blog->blocks[0]->repeats);
+    }
+
+    public function testKeepsScalarTypesOfVars(): void
+    {
+        $schema = $this->load(<<<'YAML'
+            vars:
+              count: 3
+              ratio: 1.5
+              enabled: true
+              name: demo
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+            YAML);
+
+        self::assertSame(['count' => 3, 'ratio' => 1.5, 'enabled' => true, 'name' => 'demo'], $schema->vars);
+    }
+
+    public function testVarsMustBeAMap(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('"vars" must be a map');
+
+        $this->load(<<<'YAML'
+            vars: demo
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+            YAML);
+    }
+
+    public function testVarListLeafIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Var "tags" in');
+
+        $this->load(<<<'YAML'
+            vars:
+              tags:
+                - a
+                - b
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+            YAML);
+    }
+
+    public function testVarNullIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('must not be null');
+
+        $this->load(<<<'YAML'
+            vars:
+              title: null
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+            YAML);
+    }
+
+    public function testInvalidVarNameIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid var name "Title"');
+
+        $this->load(<<<'YAML'
+            vars:
+              Title: demo
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+            YAML);
+    }
+
+    public function testUnknownTopLevelKeyIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Unknown key "tittle"');
+
+        $this->load(<<<'YAML'
+            tittle: Demo
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+            YAML);
+    }
+
+    public function testRoutesAreRequired(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('requires a non-empty list "routes"');
+
+        $this->load('vars:
+  title: Demo
+');
+    }
+
+    public function testRoutesMustBeAList(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('"routes" must be a list');
+
+        $this->load(<<<'YAML'
+            routes:
+              home: /
+            YAML);
+    }
+
+    public function testEmptyRoutesAreRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('requires a non-empty list "routes"');
+
+        $this->load(<<<'YAML'
+            routes: []
+            YAML);
+    }
+
+    public function testRouteEntryMustBeAMap(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Route #1 in');
+
+        $this->load(<<<'YAML'
+            routes:
+              - head
+            YAML);
+    }
+
+    public function testRouteRequiresPath(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('requires a non-empty string "path"');
+
+        $this->load(<<<'YAML'
+            routes:
+              - blocks:
+                  - name: head
+            YAML);
+    }
+
+    public function testInvalidRoutePathIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid route path "blog/*": must start with "/".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: blog/*
+                blocks:
+                  - name: head
+            YAML);
+    }
+
+    public function testRoutePathIsNormalized(): void
+    {
+        $schema = $this->load(<<<'YAML'
+            routes:
+              - path: /blog/
+                blocks:
+                  - name: head
+            YAML);
+
+        self::assertSame('/blog', $schema->routes[0]->path);
+    }
+
+    public function testUnknownRouteKeyIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Unknown key "blocs" in route "/".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocs:
+                  - name: head
+            YAML);
+    }
+
+    public function testRouteWithoutBlocksIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Route "/blog/**" has no blocks.');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog/**
+            YAML);
+    }
+
+    public function testBlocksMustBeAList(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('"blocks" must be a list');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  name: head
+            YAML);
+    }
+
+    public function testBlockEntryMustBeAMap(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Block #1 in route "/" must be a map.');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - head
+            YAML);
+    }
+
+    public function testBlockRequiresName(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Block #1 in route "/" requires a non-empty string "name".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - template: page
+            YAML);
+    }
+
+    public function testReservedBlockNameIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Block name "page" is reserved in route "/".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - name: page
+            YAML);
+    }
+
+    public function testDuplicateBlockNameIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Duplicate block name "head" in route "/".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+                  - name: head
+            YAML);
+    }
+
+    public function testInvalidBlockNameIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid block name "Head" in route "/".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - name: Head
+            YAML);
+    }
+
+    public function testUnknownBlockKeyIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Unknown key "templete" in block "head" of route "/blog/**".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog/**
+                blocks:
+                  - name: head
+                    templete: site-head
+            YAML);
+    }
+
+    public function testBlockPathFormsAreNormalized(): void
+    {
+        $schema = $this->load(<<<'YAML'
+            routes:
+              - path: /blog/**
+                blocks:
+                  - name: same
+                  - name: nested
+                    path: "./shared/"
+                  - name: parent
+                    path: "../common"
+                  - name: root
+                    path: "/_shared"
+                  - name: items
+                    path: "[]"
+            YAML);
+
+        [$same, $nested, $parent, $root, $items] = $schema->routes[0]->blocks;
+
+        self::assertSame('', $same->path);
+        self::assertFalse($same->isList);
+        self::assertSame('shared', $nested->path);
+        self::assertSame('../common', $parent->path);
+        self::assertSame('/_shared', $root->path);
+        self::assertSame('', $items->path);
+        self::assertTrue($items->isList);
+        self::assertTrue($items->repeats);
+    }
+
+    public function testBlockPathRejectsBackslashes(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('must use "/" as the separator');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - name: nested
+                    path: 'a\b'
+            YAML);
+    }
+
+    public function testBlockPathCannotEscapeTheContentRoot(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('path "/.." escapes the content root');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - name: parent
+                    path: "/.."
+            YAML);
+    }
+
+    public function testBlockPathRejectsInvalidDirectoryNames(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('contains an invalid directory name "Bad"');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - name: nested
+                    path: "Bad"
+            YAML);
+    }
+
+    public function testRepeatRequiresAListPath(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('requires a list path ("[]")');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog/**
+                blocks:
+                  - name: posts
+                    path: posts
+                    repeat: all
+            YAML);
+    }
+
+    public function testRepeatRangeIsParsed(): void
+    {
+        $schema = $this->load(<<<'YAML'
+            routes:
+              - path: /blog/**
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: "range[2:3]"
+            YAML);
+
+        $posts = $schema->routes[0]->blocks[0];
+
+        self::assertTrue($posts->repeats);
+        self::assertSame([2, 3], $posts->range);
+    }
+
+    public function testInvalidRepeatFormIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('invalid repeat "range[0:2]"');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog/**
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: "range[0:2]"
+            YAML);
+    }
+
+    public function testRepeaterKeysRequireRepeat(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('"sort" requires a repeat block');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog/**
+                blocks:
+                  - name: posts
+                    sort: date
+            YAML);
+    }
+
+    public function testInvalidOrderIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('invalid order "up"');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog/**
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: all
+                    order: up
+            YAML);
+    }
+
+    public function testInvalidSortKeyIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Sort key "item.date" is not supported');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog/**
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: all
+                    sort: item.date
+            YAML);
+    }
+
+    public function testSeparatorMustBeAString(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('"separator" must be a string');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog/**
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: all
+                    separator: 5
+            YAML);
+    }
+
+    public function testMissingTemplateIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Template "nope" was not found in');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+                    template: nope
+            YAML);
+    }
+
+    public function testTemplateExtensionIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Template name must omit the extension: "post-item".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+                    template: post-item.html
+            YAML);
+    }
+
+    public function testNestedTemplateIsAccepted(): void
+    {
+        $this->write('templates/partials/item.html', '<li>{{ item.title }}</li>');
+
+        $schema = $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+                    template: partials/item
+            YAML);
+
+        self::assertSame('partials/item', $schema->routes[0]->blocks[0]->template);
+    }
+
+    public function testInvalidTemplateNameIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid template name "../secret"');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+                    template: ../secret
+            YAML);
+    }
+
+    public function testMissingWrapperTemplateIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Template "post-list" was not found in');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog/**
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: all
+                    wrap: post-list
+            YAML);
+    }
+
+    public function testMissingRoutesFileIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Routes file');
+
+        (new SchemaLoader($this->config()))->load();
+    }
+
+    public function testBrokenYamlIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Cannot parse');
+
+        $this->load("routes: [\n");
+    }
+
+    public function testEmptyBlocksListIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Route "/blog/**" has no blocks.');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog/**
+                blocks: []
+            YAML);
+    }
+
+    public function testEmptyFileIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('requires a non-empty list "routes"');
+
+        $this->load('');
+    }
+
+    public function testDuplicateRouteBecomesAWarning(): void
+    {
+        $schema = $this->load(<<<'YAML'
+            routes:
+              - path: /blog/
+                blocks:
+                  - name: head
+              - path: /blog
+                blocks:
+                  - name: intro
+            YAML);
+
+        self::assertCount(2, $schema->routes);
+        self::assertSame(
+            ['duplicate route "/blog": the second definition is unreachable'],
+            $schema->warnings
+        );
+    }
+
+    public function testCollectsEveryErrorIntoOneMessage(): void
+    {
+        try {
+            $this->load(<<<'YAML'
+                routes:
+                  - path: /
+                    blocks:
+                      - name: page
+                        templete: x
+                YAML);
+
+            self::fail('Expected a ForkGenException.');
+        } catch (ForkGenException $error) {
+            self::assertStringContainsString('Block name "page" is reserved', $error->getMessage());
+            self::assertStringContainsString('Unknown key "templete"', $error->getMessage());
+            self::assertCount(2, explode(PHP_EOL, $error->getMessage()));
+        }
+    }
+
+    private function config(): SiteConfig
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        return new SiteConfig(
+            contentDir: $this->path('content'),
+            templatesDir: $this->path('templates'),
+            outputDir: $this->path('build'),
+            routesFile: $this->path('routes.yaml'),
+        );
+    }
+
+    private function load(string $yaml): Schema
+    {
+        $this->write('routes.yaml', $yaml);
+
+        return (new SchemaLoader($this->config()))->load();
+    }
+
+    private function directory(string $relative): string
+    {
+        $directory = $this->path($relative);
+
+        if (!is_dir($directory)) {
+            mkdir($directory, 0777, true);
+        }
+
+        return $directory;
+    }
+
+    private function path(string $relative): string
+    {
+        return $this->temporaryDirectory() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
+    }
+}

@@ -25,18 +25,26 @@ final class Renderer
      */
     public function render(Page $page, array $pages): string
     {
-        $content = $this->renderFile($this->config->templateFile($page->template), [
+        $content = $this->renderFile($this->templateFile($page->template), [
             'site' => $this->config,
             'page' => $page,
             'pages' => $pages,
         ]);
 
-        return $this->renderFile($this->config->layoutFile(), [
+        return $this->renderFile($this->templateFile('layout'), [
             'site' => $this->config,
             'page' => $page,
             'pages' => $pages,
             'content' => $content,
         ]);
+    }
+
+    /**
+     * PHP templates of the 0.1 model; 0.2 renders text templates of block definitions.
+     */
+    private function templateFile(string $name): string
+    {
+        return $this->config->templatesDir . DIRECTORY_SEPARATOR . $name . '.php';
     }
 
     /**

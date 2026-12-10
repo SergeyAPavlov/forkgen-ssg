@@ -16,7 +16,7 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= $escape($page->title . ' — ' . $site->title) ?></title>
+    <title><?= $escape($page->title . ' — ForkGen demo') ?></title>
 </head>
 <body>
 <header>

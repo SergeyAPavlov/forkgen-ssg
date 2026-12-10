@@ -20,12 +20,14 @@ final class SiteConfigTest extends TestCase
 
     public function testResolvesRelativePathsAgainstConfigDirectory(): void
     {
+        $this->directory('content');
+        $this->directory('templates');
+
         $file = $this->write('config.php', <<<'PHP'
             <?php
 
             return [
-                'title' => 'Demo',
-                'pages_dir' => 'pages',
+                'content_dir' => 'content',
                 'templates_dir' => 'templates',
                 'output_dir' => 'build',
             ];
@@ -34,45 +36,58 @@ final class SiteConfigTest extends TestCase
         $config = SiteConfig::fromFile($file);
         $base = dirname((string) realpath($file));
 
-        self::assertSame('Demo', $config->title);
-        self::assertSame('', $config->baseUrl);
-        self::assertSame('layout', $config->layout);
-        self::assertSame($base . DIRECTORY_SEPARATOR . 'pages', $config->pagesDir);
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'content', $config->contentDir);
         self::assertSame($base . DIRECTORY_SEPARATOR . 'templates', $config->templatesDir);
         self::assertSame($base . DIRECTORY_SEPARATOR . 'build', $config->outputDir);
-        self::assertSame($base . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'layout.php', $config->layoutFile());
-        self::assertSame($base . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'post.php', $config->templateFile('post'));
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'routes.yaml', $config->routesFile);
+        self::assertNull($config->assetsDir);
+        self::assertSame([], $config->env);
+        self::assertSame(
+            $base . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'post-item.html',
+            $config->templateFile('post-item')
+        );
+        self::assertSame(
+            $base . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'partials'
+                . DIRECTORY_SEPARATOR . 'list.html',
+            $config->templateFile('partials/list')
+        );
     }
 
-    public function testKeepsAbsolutePathsAndCustomLayout(): void
+    public function testKeepsAbsolutePathsAndReadsOptionalKeys(): void
     {
-        $absolute = $this->temporaryDirectory() . '/absolute';
+        $content = $this->directory('absolute/content');
+        $templates = $this->directory('absolute/templates');
+        $assets = $this->directory('absolute/assets');
+        $routes = $this->write('absolute/routes.yaml', "routes: []\n");
 
         $file = $this->write('config.php', sprintf(
             <<<'PHP'
                 <?php
 
                 return [
-                    'title' => 'Demo',
-                    'base_url' => 'https://example.test',
-                    'layout' => 'main',
-                    'pages_dir' => %s,
+                    'content_dir' => %s,
                     'templates_dir' => %s,
                     'output_dir' => %s,
+                    'routes_file' => %s,
+                    'assets_dir' => %s,
+                    'env' => ['APP_ENV', 'CI'],
                 ];
                 PHP,
-            var_export($absolute, true),
-            var_export($absolute, true),
-            var_export($absolute, true),
+            var_export($content, true),
+            var_export($templates, true),
+            var_export($this->path('absolute/build'), true),
+            var_export($routes, true),
+            var_export($assets, true),
         ));
 
         $config = SiteConfig::fromFile($file);
 
-        self::assertSame('https://example.test', $config->baseUrl);
-        self::assertSame('main', $config->layout);
-        self::assertSame($absolute, $config->pagesDir);
-        self::assertSame($absolute, $config->templatesDir);
-        self::assertSame($absolute, $config->outputDir);
+        self::assertSame($content, $config->contentDir);
+        self::assertSame($templates, $config->templatesDir);
+        self::assertSame($this->path('absolute/build'), $config->outputDir);
+        self::assertSame($routes, $config->routesFile);
+        self::assertSame($assets, $config->assetsDir);
+        self::assertSame(['APP_ENV', 'CI'], $config->env);
     }
 
     public function testMissingFileThrows(): void
@@ -80,25 +95,7 @@ final class SiteConfigTest extends TestCase
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage('was not found');
 
-        SiteConfig::fromFile($this->temporaryDirectory() . '/missing.php');
-    }
-
-    public function testMissingTitleThrows(): void
-    {
-        $file = $this->write('config.php', <<<'PHP'
-            <?php
-
-            return [
-                'pages_dir' => 'pages',
-                'templates_dir' => 'templates',
-                'output_dir' => 'build',
-            ];
-            PHP);
-
-        $this->expectException(ForkGenException::class);
-        $this->expectExceptionMessage('"title"');
-
-        SiteConfig::fromFile($file);
+        SiteConfig::fromFile($this->path('missing.php'));
     }
 
     public function testNonArrayConfigThrows(): void
@@ -109,5 +106,177 @@ final class SiteConfigTest extends TestCase
         $this->expectExceptionMessage('must return an array');
 
         SiteConfig::fromFile($file);
+    }
+
+    public function testMissingRequiredKeyThrows(): void
+    {
+        $file = $this->write('config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => 'content',
+                'templates_dir' => 'templates',
+            ];
+            PHP);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('"output_dir"');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testUnknownKeyThrows(): void
+    {
+        $file = $this->write('config.php', <<<'PHP'
+            <?php
+
+            return [
+                'title' => 'Demo',
+                'content_dir' => 'content',
+                'templates_dir' => 'templates',
+                'output_dir' => 'build',
+            ];
+            PHP);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Unknown config key "title"');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testMissingContentDirectoryThrows(): void
+    {
+        $this->directory('templates');
+
+        $file = $this->write('config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => 'content',
+                'templates_dir' => 'templates',
+                'output_dir' => 'build',
+            ];
+            PHP);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('does not exist');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testMissingAssetsDirectoryThrows(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->write('config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => 'content',
+                'templates_dir' => 'templates',
+                'output_dir' => 'build',
+                'assets_dir' => 'assets',
+            ];
+            PHP);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('does not exist');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testOutputInsideContentThrows(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'content/build');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('output_dir must not be inside content_dir');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testContentInsideOutputThrows(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', '.');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('content_dir must not be inside output_dir');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testNestedSourcesThrow(): void
+    {
+        $this->directory('content/templates');
+
+        $file = $this->writeConfig('content', 'content/templates', 'build');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('content_dir and templates_dir must not be nested');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testEnvMustBeAListOfStrings(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->write('config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => 'content',
+                'templates_dir' => 'templates',
+                'output_dir' => 'build',
+                'env' => 'APP_ENV',
+            ];
+            PHP);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('"env"');
+
+        SiteConfig::fromFile($file);
+    }
+
+    private function writeConfig(string $content, string $templates, string $output): string
+    {
+        return $this->write('config.php', sprintf(
+            <<<'PHP'
+                <?php
+
+                return [
+                    'content_dir' => %s,
+                    'templates_dir' => %s,
+                    'output_dir' => %s,
+                ];
+                PHP,
+            var_export($content, true),
+            var_export($templates, true),
+            var_export($output, true),
+        ));
+    }
+
+    private function directory(string $relative): string
+    {
+        $directory = $this->path($relative);
+
+        if (!is_dir($directory)) {
+            mkdir($directory, 0777, true);
+        }
+
+        return $directory;
+    }
+
+    private function path(string $relative): string
+    {
+        return $this->temporaryDirectory() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
     }
 }

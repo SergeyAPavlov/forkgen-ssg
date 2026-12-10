@@ -139,8 +139,7 @@ final class ApplicationTest extends TestCase
             <?php
 
             return [
-                'title' => 'Demo',
-                'pages_dir' => 'pages',
+                'content_dir' => 'pages',
                 'templates_dir' => 'templates',
                 'output_dir' => 'build',
             ];
