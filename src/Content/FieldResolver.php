@@ -1,0 +1,325 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ForkGen\Content;
+
+use ForkGen\Config\SiteConfig;
+use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Schema\Schema;
+
+/**
+ * Resolves field names and built-in values for a block (docs/spec.md, sections 6 and 8).
+ *
+ * Order: built-in value, field file, fenced div, error. A field is read once per build
+ * and cached, so repeated references do not re-parse Markdown.
+ */
+final class FieldResolver
+{
+    /** @var array<string, array{html: string, divs: list<array{name: string, html: string}>}> */
+    private array $documents = [];
+
+    /** @var array<string, array<string, string>> directory source => div name => html */
+    private array $divs = [];
+
+    public function __construct(
+        private readonly SiteConfig $config,
+        private readonly Schema $schema,
+        private readonly string $now,
+        private readonly Markdown $markdown = new Markdown(),
+    ) {
+    }
+
+    /**
+     * Field value as HTML: Markdown is rendered, ".html" is kept as is, ".txt" becomes paragraphs.
+     */
+    public function html(string $name, FieldScope $scope): string
+    {
+        $builtin = $this->builtin($name, $scope);
+
+        if ($builtin !== null) {
+            return $builtin;
+        }
+
+        $this->divValues($scope->directory);
+
+        $field = $scope->directory->field($name);
+
+        if ($field !== null) {
+            return $this->document($field)['html'];
+        }
+
+        if (isset($this->divs[$scope->directory->source][$name])) {
+            return $this->divs[$scope->directory->source][$name];
+        }
+
+        throw new ForkGenException(sprintf(
+            'Undefined field "%s" in "%s" (known: %s).',
+            $name,
+            $this->displayDirectory($scope->directory),
+            implode(', ', $this->knownNames($scope))
+        ));
+    }
+
+    /**
+     * Plain text of a field: tags stripped, entities decoded, "& < > \"" escaped.
+     */
+    public function text(string $name, FieldScope $scope): string
+    {
+        return self::plain($this->html($name, $scope));
+    }
+
+    private function builtin(string $name, FieldScope $scope): ?string
+    {
+        if ($name === 'now') {
+            return $this->now;
+        }
+
+        if (str_starts_with($name, 'site.')) {
+            $key = substr($name, 5);
+
+            if ($key !== '' && array_key_exists($key, $this->schema->vars)) {
+                return self::scalar($this->schema->vars[$key]);
+            }
+
+            throw new ForkGenException(sprintf('Undefined site variable "%s".', $name));
+        }
+
+        if (str_starts_with($name, 'dir.')) {
+            return $this->directoryValue('dir', substr($name, 4), $scope->directory);
+        }
+
+        if (str_starts_with($name, 'page.dir.')) {
+            return $this->directoryValue('page.dir', substr($name, 9), $scope->pageDirectory);
+        }
+
+        if (str_starts_with($name, 'item.')) {
+            return $this->itemValue($name, $scope);
+        }
+
+        if (str_starts_with($name, 'env.')) {
+            return $this->environment(substr($name, 4));
+        }
+
+        return null;
+    }
+
+    private function directoryValue(string $prefix, string $key, ContentDirectory $directory): string
+    {
+        return match ($key) {
+            'name' => $directory->name(),
+            'path' => $directory->path(),
+            'url' => $directory->url(),
+            'mtime' => $directory->mtime(),
+            default => throw new ForkGenException(sprintf(
+                'Undefined built-in value "%s.%s" (known: %s.name, %s.path, %s.url, %s.mtime).',
+                $prefix,
+                $key,
+                $prefix,
+                $prefix,
+                $prefix,
+                $prefix
+            )),
+        };
+    }
+
+    private function itemValue(string $name, FieldScope $scope): string
+    {
+        if (!$scope->inRepeater()) {
+            throw new ForkGenException(sprintf(
+                'Built-in value "%s" is available only inside a repeater.',
+                $name
+            ));
+        }
+
+        return match (substr($name, 5)) {
+            'index' => (string) $scope->itemIndex,
+            'first' => $scope->itemIndex === 1 ? 'true' : 'false',
+            'last' => $scope->itemIndex === $scope->itemCount ? 'true' : 'false',
+            default => throw new ForkGenException(sprintf(
+                'Undefined built-in value "%s" (known: item.index, item.first, item.last).',
+                $name
+            )),
+        };
+    }
+
+    private function environment(string $variable): string
+    {
+        if ($variable === '') {
+            throw new ForkGenException('Built-in value "env." requires a variable name (known: env.<NAME> from the config allowlist).');
+        }
+
+        if (!in_array($variable, $this->config->env, true)) {
+            throw new ForkGenException(sprintf(
+                'Environment variable "%s" is not in the "env" allowlist of the site config.',
+                $variable
+            ));
+        }
+
+        $value = getenv($variable);
+
+        if ($value === false || $value === '') {
+            throw new ForkGenException(sprintf('Environment variable "%s" is not set.', $variable));
+        }
+
+        return $value;
+    }
+
+    /**
+     * @return array{html: string, divs: list<array{name: string, html: string}>}
+     */
+    private function document(FieldFile $field): array
+    {
+        if (isset($this->documents[$field->file])) {
+            return $this->documents[$field->file];
+        }
+
+        $contents = file_get_contents($field->file);
+
+        if ($contents === false) {
+            throw new ForkGenException(sprintf('Cannot read field "%s".', $field->file));
+        }
+
+        $contents = Markdown::normalize($contents);
+
+        $document = match ($field->format) {
+            FieldFile::FORMAT_MARKDOWN => $this->markdown->render($contents, $this->displayFile($field->file)),
+            FieldFile::FORMAT_HTML => ['html' => $contents, 'divs' => []],
+            default => ['html' => self::paragraphs($contents), 'divs' => []],
+        };
+
+        return $this->documents[$field->file] = $document;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function divValues(ContentDirectory $directory): array
+    {
+        if (isset($this->divs[$directory->source])) {
+            return $this->divs[$directory->source];
+        }
+
+        $divs = [];
+
+        foreach ($directory->fields as $field) {
+            if (!$field->isMarkdown()) {
+                continue;
+            }
+
+            foreach ($this->document($field)['divs'] as $div) {
+                if (FieldNames::isReserved($div['name'])) {
+                    throw new ForkGenException(sprintf(
+                        'Field name "%s" is reserved in "%s".',
+                        $div['name'],
+                        $this->displayDirectory($directory)
+                    ));
+                }
+
+                if ($directory->field($div['name']) !== null || isset($divs[$div['name']])) {
+                    throw new ForkGenException(sprintf(
+                        'Duplicate field "%s" in "%s".',
+                        $div['name'],
+                        $this->displayDirectory($directory)
+                    ));
+                }
+
+                $divs[$div['name']] = $div['html'];
+            }
+        }
+
+        return $this->divs[$directory->source] = $divs;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function knownNames(FieldScope $scope): array
+    {
+        $known = array_keys($scope->directory->fields);
+
+        foreach ($this->divValues($scope->directory) as $name => $html) {
+            $known[] = $name;
+        }
+
+        $known = array_values(array_unique($known));
+        sort($known);
+
+        $known[] = 'dir.*';
+
+        if ($scope->pageDirectory->source !== $scope->directory->source) {
+            $known[] = 'page.dir.*';
+        }
+
+        if ($this->schema->vars !== []) {
+            $known[] = 'site.*';
+        }
+
+        if ($this->config->env !== []) {
+            $known[] = 'env.*';
+        }
+
+        $known[] = 'now';
+
+        if ($scope->inRepeater()) {
+            $known[] = 'item.*';
+        }
+
+        return $known;
+    }
+
+    private function displayDirectory(ContentDirectory $directory): string
+    {
+        $base = basename($this->config->contentDir);
+
+        return $directory->relative === '' ? $base : $base . '/' . $directory->relative;
+    }
+
+    private function displayFile(string $file): string
+    {
+        $content = rtrim(str_replace('\\', '/', $this->config->contentDir), '/');
+        $normalized = str_replace('\\', '/', $file);
+        $relative = str_starts_with($normalized, $content . '/')
+            ? substr($normalized, strlen($content) + 1)
+            : $normalized;
+
+        return basename($content) . '/' . $relative;
+    }
+
+    private static function paragraphs(string $text): string
+    {
+        $paragraphs = preg_split('/\n[ \t]*\n/u', trim($text));
+
+        if ($paragraphs === false) {
+            return '';
+        }
+
+        $html = [];
+
+        foreach ($paragraphs as $paragraph) {
+            $paragraph = trim($paragraph);
+
+            if ($paragraph === '') {
+                continue;
+            }
+
+            $html[] = '<p>' . htmlspecialchars($paragraph, ENT_COMPAT | ENT_SUBSTITUTE, 'UTF-8') . '</p>';
+        }
+
+        return implode("\n", $html);
+    }
+
+    private static function plain(string $html): string
+    {
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return htmlspecialchars(trim($text), ENT_COMPAT | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    private static function scalar(string|int|float|bool $value): string
+    {
+        return is_bool($value) ? ($value ? 'true' : 'false') : (string) $value;
+    }
+}
+
+

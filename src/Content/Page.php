@@ -5,36 +5,37 @@ declare(strict_types=1);
 namespace ForkGen\Content;
 
 /**
- * A single content page: where it renders, which template it uses and what data it passes.
+ * A page of the 0.2 site: a content directory matched by a route (docs/spec.md, section 1).
+ *
+ * The path is normalized like a route path ("/" for the root, no trailing slash);
+ * the directory itself keeps the fields and assets that blocks render.
  */
 final class Page
 {
-    /**
-     * @param array<string, mixed> $data variables exposed to the page template
-     */
     public function __construct(
-        public readonly string $id,
         public readonly string $path,
-        public readonly string $title,
-        public readonly string $template,
-        public readonly array $data,
+        public readonly string $relative,
         public readonly string $source,
     ) {
     }
 
     /**
-     * Fork key of the page: fork ids must not contain "/" or whitespace.
+     * URL path with a trailing slash: "/", "/about/".
+     */
+    public function url(): string
+    {
+        return $this->relative === '' ? '/' : '/' . $this->relative . '/';
+    }
+
+    /**
+     * Fork key of the page: "blog/hello" becomes "blog-hello".
      *
-     * Path separators become "-" (blog/hello → blog-hello), any other character that
-     * cannot appear in a fork id is replaced by "-". Letters and digits of every script
-     * survive, so a non-ASCII page id stays readable (контакты → контакты).
-     *
-     * Different pages may still produce the same key (blog/hello and blog-hello);
-     * ContentLoader rejects such a site instead of letting one fork overwrite another.
+     * Different paths may still produce one key ("blog/hello" and "blog-hello");
+     * the content tree rejects such a site instead of letting one fork overwrite another.
      */
     public function forkKey(): string
     {
-        $key = preg_replace('/[^\p{L}\p{N}_.-]+/u', '-', str_replace('/', '-', $this->id));
+        $key = preg_replace('/[^\p{L}\p{N}_.-]+/u', '-', str_replace('/', '-', $this->relative));
 
         if ($key === null) {
             return 'page';
@@ -46,14 +47,13 @@ final class Page
     }
 
     /**
-     * Directory-style output: "/" becomes index.html, "/about/" becomes about/index.html.
+     * Directory-style output: "/" becomes index.html, "/blog/hello" becomes blog/hello/index.html.
      */
     public function outputFile(string $outputDir): string
     {
-        $relative = trim($this->path, '/');
-        $directory = $relative === ''
+        $directory = $this->relative === ''
             ? $outputDir
-            : $outputDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
+            : $outputDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $this->relative);
 
         return $directory . DIRECTORY_SEPARATOR . 'index.html';
     }

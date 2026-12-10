@@ -1,0 +1,334 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ForkGen\Tests\Content;
+
+use ForkGen\Config\SiteConfig;
+use ForkGen\Content\FieldResolver;
+use ForkGen\Content\FieldScope;
+use ForkGen\Content\SiteTree;
+use ForkGen\Content\SiteTreeLoader;
+use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Schema\SchemaLoader;
+use ForkGen\Tests\Support\TempDirectory;
+use PHPUnit\Framework\TestCase;
+
+final class FieldResolverTest extends TestCase
+{
+    use TempDirectory;
+
+    private ?SiteTree $tree = null;
+
+    protected function tearDown(): void
+    {
+        $this->cleanupTemporaryDirectory();
+    }
+
+    public function testRendersMarkdownField(): void
+    {
+        $this->write('site/content/post/title.md', "# Hello\n");
+        $resolver = $this->resolver();
+
+        self::assertSame("<h1>Hello</h1>\n", $resolver->html('title', $this->scope('post')));
+        self::assertSame('Hello', $resolver->text('title', $this->scope('post')));
+    }
+
+    public function testKeepsHtmlAsIsAndNormalizesIt(): void
+    {
+        $this->write('site/content/post/body.html', "\xEF\xBB\xBF<p>Raw &amp; done</p>\r\n");
+        $resolver = $this->resolver();
+
+        self::assertSame("<p>Raw &amp; done</p>\n", $resolver->html('body', $this->scope('post')));
+        self::assertSame('Raw &amp; done', $resolver->text('body', $this->scope('post')));
+    }
+
+    public function testTxtBecomesEscapedParagraphs(): void
+    {
+        $this->write('site/content/post/note.txt', "First <b>para</b>\n\nSecond & \"quoted\"");
+        $resolver = $this->resolver();
+        $scope = $this->scope('post');
+
+        self::assertSame(
+            "<p>First &lt;b&gt;para&lt;/b&gt;</p>\n<p>Second &amp; &quot;quoted&quot;</p>",
+            $resolver->html('note', $scope)
+        );
+        self::assertSame(
+            "First &lt;b&gt;para&lt;/b&gt;\nSecond &amp; &quot;quoted&quot;",
+            $resolver->text('note', $scope)
+        );
+    }
+
+    public function testFencedDivIsAFieldWithoutWrapper(): void
+    {
+        $this->write('site/content/post/body.md', "# Post\n\n::: note\nInner **markdown**.\n:::\n");
+        $resolver = $this->resolver();
+        $scope = $this->scope('post');
+
+        $note = $resolver->html('note', $scope);
+
+        self::assertStringContainsString('<strong>markdown</strong>', $note);
+        self::assertStringNotContainsString('<div class="note">', $note);
+        self::assertStringContainsString('<div class="note">', $resolver->html('body', $scope));
+    }
+
+    public function testFieldIsReadOnce(): void
+    {
+        $this->write('site/content/post/title.md', "# First\n");
+        $resolver = $this->resolver();
+        $scope = $this->scope('post');
+
+        self::assertSame("<h1>First</h1>\n", $resolver->html('title', $scope));
+
+        $this->write('site/content/post/title.md', "# Second\n");
+
+        self::assertSame("<h1>First</h1>\n", $resolver->html('title', $scope));
+    }
+
+    public function testUndefinedFieldListsKnownNames(): void
+    {
+        $this->write('site/content/about/title.md', 'About');
+        $this->write('site/content/about/body.md', 'Body');
+        $resolver = $this->resolver();
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Undefined field "intro" in "content/about" (known: body, title, dir.*, site.*, now).'
+        );
+
+        $resolver->html('intro', $this->scope('about'));
+    }
+
+    public function testSiteVariablesIncludeBoolsAndNestedLeaves(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+        $resolver = $this->resolver();
+        $scope = $this->scope('post');
+
+        self::assertSame('ForkGen demo', $resolver->html('site.title', $scope));
+        self::assertSame('Sergey', $resolver->html('site.author.name', $scope));
+        self::assertSame('true', $resolver->html('site.published', $scope));
+    }
+
+    public function testUndefinedSiteVariableThrows(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Undefined site variable "site.missing".');
+
+        $this->resolver()->html('site.missing', $this->scope('post'));
+    }
+
+    public function testDirBuiltins(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+        $resolver = $this->resolver();
+        $scope = $this->scope('post');
+
+        self::assertSame('post', $resolver->html('dir.name', $scope));
+        self::assertSame('/post', $resolver->html('dir.path', $scope));
+        self::assertSame('/post/', $resolver->html('dir.url', $scope));
+        self::assertMatchesRegularExpression(
+            '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/',
+            $resolver->html('dir.mtime', $scope)
+        );
+    }
+
+    public function testPageDirBuiltinsPointAtThePage(): void
+    {
+        $this->write('site/content/_shared/body.md', 'Shared');
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $resolver = $this->resolver();
+        $scope = $this->scope('_shared', 'blog/hello');
+
+        self::assertSame('hello', $resolver->html('page.dir.name', $scope));
+        self::assertSame('/blog/hello', $resolver->html('page.dir.path', $scope));
+        self::assertSame('/blog/hello/', $resolver->html('page.dir.url', $scope));
+    }
+
+    public function testNowIsTheBuildTime(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+        $resolver = $this->resolver();
+
+        self::assertSame('2026-01-15T00:00:00Z', $resolver->html('now', $this->scope('post')));
+    }
+
+    public function testItemBuiltinsInsideRepeater(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $resolver = $this->resolver();
+
+        $second = $this->scope('blog/hello', null, 2, 3);
+        self::assertSame('2', $resolver->html('item.index', $second));
+        self::assertSame('false', $resolver->html('item.first', $second));
+        self::assertSame('false', $resolver->html('item.last', $second));
+
+        $first = $this->scope('blog/hello', null, 1, 1);
+        self::assertSame('true', $resolver->html('item.first', $first));
+        self::assertSame('true', $resolver->html('item.last', $first));
+    }
+
+    public function testItemOutsideRepeaterThrows(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Built-in value "item.index" is available only inside a repeater.');
+
+        $this->resolver()->html('item.index', $this->scope('post'));
+    }
+
+    public function testUndefinedDirBuiltinThrows(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Undefined built-in value "dir.foo" (known: dir.name, dir.path, dir.url, dir.mtime).'
+        );
+
+        $this->resolver()->html('dir.foo', $this->scope('post'));
+    }
+
+    public function testEnvironmentVariableFromAllowlist(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+        putenv('FORKGEN_TEST_ENV=production');
+
+        try {
+            $resolver = $this->resolver(['FORKGEN_TEST_ENV']);
+
+            self::assertSame('production', $resolver->html('env.FORKGEN_TEST_ENV', $this->scope('post')));
+        } finally {
+            putenv('FORKGEN_TEST_ENV');
+        }
+    }
+
+    public function testEnvironmentVariableOutsideAllowlistThrows(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Environment variable "HOME" is not in the "env" allowlist of the site config.'
+        );
+
+        $this->resolver()->html('env.HOME', $this->scope('post'));
+    }
+
+    public function testEnvironmentVariableThatIsNotSetThrows(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+        putenv('FORKGEN_UNSET_VAR');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Environment variable "FORKGEN_UNSET_VAR" is not set.');
+
+        $this->resolver(['FORKGEN_UNSET_VAR'])->html('env.FORKGEN_UNSET_VAR', $this->scope('post'));
+    }
+
+    public function testDuplicateDivInTwoFilesThrows(): void
+    {
+        $this->write('site/content/post/body.md', "::: note\nOne\n:::\n");
+        $this->write('site/content/post/other.md', "::: note\nTwo\n:::\n");
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Duplicate field "note" in "content/post".');
+
+        $this->resolver()->html('note', $this->scope('post'));
+    }
+
+    public function testDivAndFieldFileWithTheSameNameThrows(): void
+    {
+        $this->write('site/content/post/body.md', "::: note\nOne\n:::\n");
+        $this->write('site/content/post/note.md', 'File note');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Duplicate field "note" in "content/post".');
+
+        $this->resolver()->html('note', $this->scope('post'));
+    }
+
+    public function testReservedDivNameThrows(): void
+    {
+        $this->write('site/content/post/body.md', "::: site\nOne\n:::\n");
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Field name "site" is reserved in "content/post".');
+
+        $this->resolver()->html('site', $this->scope('post'));
+    }
+
+    private function resolver(array $env = []): FieldResolver
+    {
+        $this->directory('site/content');
+        $this->directory('site/templates');
+        $this->write('site/routes.yaml', <<<'YAML'
+            vars:
+              title: ForkGen demo
+              author:
+                name: Sergey
+              published: true
+
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+              - path: /about
+                blocks:
+                  - { name: body }
+              - path: /blog/**
+                blocks:
+                  - { name: body }
+            YAML);
+        $this->write('site/config.php', sprintf(<<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => __DIR__ . '/content',
+                'templates_dir' => __DIR__ . '/templates',
+                'output_dir' => __DIR__ . '/../build',
+                'env' => %s,
+            ];
+            PHP, var_export($env, true)));
+
+        $config = SiteConfig::fromFile($this->path('site/config.php'));
+        $schema = (new SchemaLoader($config))->load();
+        $this->tree = (new SiteTreeLoader($config))->load($schema);
+
+        return new FieldResolver($config, $schema, '2026-01-15T00:00:00Z');
+    }
+
+    private function scope(string $directory, ?string $page = null, ?int $index = null, ?int $count = null): FieldScope
+    {
+        self::assertNotNull($this->tree);
+
+        $blockDirectory = $this->tree->directory($directory);
+        $pageDirectory = $this->tree->directory($page ?? $directory);
+
+        self::assertNotNull($blockDirectory);
+        self::assertNotNull($pageDirectory);
+
+        return new FieldScope($blockDirectory, $pageDirectory, $index, $count);
+    }
+
+    private function directory(string $relative): string
+    {
+        $directory = $this->path($relative);
+
+        if (!is_dir($directory)) {
+            mkdir($directory, 0777, true);
+        }
+
+        return $directory;
+    }
+
+    private function path(string $relative): string
+    {
+        return $this->temporaryDirectory() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
+    }
+}
+
+

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace ForkGen\Render;
 
 use ForkGen\Config\SiteConfig;
-use ForkGen\Content\Page;
+use ForkGen\Content\LegacyPage;
 use ForkGen\Exceptions\ForkGenException;
 use Throwable;
 
@@ -21,9 +21,9 @@ final class Renderer
     }
 
     /**
-     * @param list<Page> $pages all site pages, for navigation
+     * @param list<LegacyPage> $pages all site pages, for navigation
      */
-    public function render(Page $page, array $pages): string
+    public function render(LegacyPage $page, array $pages): string
     {
         $content = $this->renderFile($this->templateFile($page->template), [
             'site' => $this->config,

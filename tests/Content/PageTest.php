@@ -19,25 +19,47 @@ final class PageTest extends TestCase
         self::assertSame('контакты', $this->page('контакты')->forkKey());
     }
 
-    public function testForkKeyReplacesWhitespace(): void
+    public function testForkKeyOfTheRootIsPage(): void
     {
-        self::assertSame('about-us', $this->page('about us')->forkKey());
+        self::assertSame('page', $this->page('')->forkKey());
     }
 
-    public function testForkKeyFallsBackToPageWhenNothingRemains(): void
+    public function testUrlHasATrailingSlash(): void
     {
-        self::assertSame('page', $this->page('###')->forkKey());
+        self::assertSame('/', $this->page('')->url());
+        self::assertSame('/blog/hello/', $this->page('blog/hello')->url());
     }
 
-    private function page(string $id): Page
+    public function testPathIsNormalizedLikeARoute(): void
     {
+        self::assertSame('/', $this->page('')->path);
+        self::assertSame('/blog/hello', $this->page('blog/hello')->path);
+    }
+
+    public function testOutputFileIsDirectoryStyle(): void
+    {
+        $output = 'build';
+
+        self::assertSame(
+            $output . DIRECTORY_SEPARATOR . 'index.html',
+            $this->page('')->outputFile($output)
+        );
+        self::assertSame(
+            $output . DIRECTORY_SEPARATOR . 'blog' . DIRECTORY_SEPARATOR . 'hello'
+                . DIRECTORY_SEPARATOR . 'index.html',
+            $this->page('blog/hello')->outputFile($output)
+        );
+    }
+
+    private function page(string $relative): Page
+    {
+        $source = $relative === '' ? 'content' : 'content/' . $relative;
+
         return new Page(
-            id: $id,
-            path: '/' . trim($id, '/') . '/',
-            title: 'Page',
-            template: 'page',
-            data: [],
-            source: $id . '.php',
+            path: $relative === '' ? '/' : '/' . $relative,
+            relative: $relative,
+            source: $source,
         );
     }
 }
+

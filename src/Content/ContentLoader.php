@@ -16,6 +16,8 @@ use SplFileInfo;
  * Every page is a PHP file returning an array:
  *   ['title' => 'About', 'path' => '/about/', 'template' => 'page', 'data' => [...]]
  * "path" may be omitted: it is derived from the file location (pages/blog/hello.php → /blog/hello/).
+ *
+ * @deprecated removed together with LegacyPage, Renderer and site/pages in 0.2.
  */
 final class ContentLoader
 {
@@ -24,7 +26,7 @@ final class ContentLoader
     }
 
     /**
-     * @return list<Page> pages ordered by their URL path
+     * @return list<LegacyPage> pages ordered by their URL path
      *
      * @throws ForkGenException when two pages claim the same path or the same fork key
      */
@@ -32,7 +34,7 @@ final class ContentLoader
     {
         $pages = [];
 
-        /** @var array<string, Page> $forkKeys fork key => page that already owns it */
+        /** @var array<string, LegacyPage> $forkKeys fork key => page that already owns it */
         $forkKeys = [];
 
         foreach ($this->files() as $file) {
@@ -63,7 +65,7 @@ final class ContentLoader
         }
 
         $ordered = array_values($pages);
-        usort($ordered, static fn (Page $left, Page $right): int => strcmp($left->path, $right->path));
+        usort($ordered, static fn (LegacyPage $left, LegacyPage $right): int => strcmp($left->path, $right->path));
 
         return $ordered;
     }
@@ -93,7 +95,7 @@ final class ContentLoader
         return $files;
     }
 
-    private function page(string $file): Page
+    private function page(string $file): LegacyPage
     {
         /** @var mixed $data */
         $data = require $file;
@@ -123,7 +125,7 @@ final class ContentLoader
         $id = $this->id($file);
         $path = $data['path'] ?? null;
 
-        return new Page(
+        return new LegacyPage(
             id: $id,
             path: $this->normalizePath(is_string($path) ? $path : $this->pathFromId($id)),
             title: trim($title),
