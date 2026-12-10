@@ -3,8 +3,10 @@
 A minimal static site generator that renders every page in its own fork on top of
 [`sergeyapavlov/php-fork-join`](https://github.com/SergeyAPavlov/php-fork-join).
 
-> Status: early skeleton (`0.1.0-dev`). The pipeline works end to end; content sources,
-> assets and incremental builds are next. See [NOTES.md](NOTES.md) for the roadmap.
+> Status: skeleton (`0.1.0-dev`). The PHP-page content model described below is being replaced
+> by a `content/` tree plus a YAML routing schema (`site/routes.yaml`), specified in
+> [docs/spec.md](docs/spec.md) (Russian) and planned for `0.2.0`. See [NOTES.md](NOTES.md)
+> for the roadmap.
 
 ## How it works
 
@@ -97,6 +99,7 @@ src/Generate/               SiteGenerator (forks), BuildReport
 src/Console/Application.php build/help commands, exit codes
 site/                       demo site: config, pages, templates
 tests/                      PHPUnit tests
+docs/spec.md                content model and routing schema specification (0.2)
 ```
 
 ## Tests
