@@ -1,0 +1,96 @@
+# ForkGen
+
+A minimal static site generator that renders every page in its own fork on top of
+[`sergeyapavlov/php-fork-join`](https://github.com/SergeyAPavlov/php-fork-join).
+
+> Status: early skeleton (`0.1.0-dev`). The pipeline works end to end; content sources,
+> assets and incremental builds are next. See [NOTES.md](NOTES.md) for the roadmap.
+
+## How it works
+
+1. `ContentLoader` discovers pages: every `.php` file in the pages directory returns
+   an array with a title, an optional path/template and template data.
+2. `SiteGenerator` turns each page into a fork: `ForkJoin::all()` renders all pages,
+   and a broken template fails only its own fork.
+3. Successful results are written as directory-style HTML (`/about/` → `about/index.html`).
+
+## Requirements
+
+- PHP 8.1 or newer
+- Composer 2
+
+## Installation
+
+```bash
+composer install
+```
+
+The library is wired through a VCS repository (`sergeyapavlov/php-fork-join`, branch
+`dev-master`) configured in `composer.json`. To switch to Packagist later:
+
+1. remove the `repositories` block from `composer.json`;
+2. change the constraint to a released version, e.g. `"sergeyapavlov/php-fork-join": "^0.1"`;
+3. drop `config.preferred-install` (it only exists to install the private repo from source);
+4. run `composer update sergeyapavlov/php-fork-join`.
+
+## Usage
+
+```bash
+php bin/forkgen build --config=site/config.php   # render the demo site into build/
+php bin/forkgen build --clean                    # wipe build/ first
+php bin/forkgen help
+composer demo                                    # same as the first command
+```
+
+## Site format
+
+`site/config.php` returns the site configuration (relative paths are resolved against
+the config file directory):
+
+```php
+return [
+    'title' => 'ForkGen demo',
+    'base_url' => 'https://example.test',
+    'pages_dir' => __DIR__ . '/pages',
+    'templates_dir' => __DIR__ . '/templates',
+    'output_dir' => dirname(__DIR__) . '/build',
+    'layout' => 'layout', // optional, defaults to "layout"
+];
+```
+
+A page (`site/pages/about.php`) returns an array:
+
+```php
+return [
+    'title' => 'About',              // required
+    'path' => '/about/',             // optional, derived from the file name
+    'template' => 'page',            // optional, defaults to "page"
+    'data' => ['paragraphs' => []],  // optional, exposed to the template
+];
+```
+
+Templates are plain PHP files in the templates directory. They receive `$site`,
+`$page`, `$pages` and — in the layout — `$content`.
+
+## Project layout
+
+```
+bin/forkgen                 CLI entry point
+src/Config/SiteConfig.php   config loading and path resolution
+src/Content/                page discovery (ContentLoader, Page)
+src/Render/Renderer.php     template + layout rendering
+src/Generate/               SiteGenerator (forks), BuildReport
+src/Console/Application.php build/help commands, exit codes
+site/                       demo site: config, pages, templates
+tests/                      PHPUnit tests
+```
+
+## Tests
+
+```bash
+composer test
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
