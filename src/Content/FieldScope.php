@@ -12,6 +12,10 @@ namespace ForkGen\Content;
  * "pageUrl" is the URL of the page as the model knows it (section 24.1): the pagination
  * page, the directory URL, or the file name of a route with "page_file". The renderer
  * passes it in, so "page.base" and "page.url" follow the file the page is written to.
+ *
+ * "page" is the page being rendered, for the values that belong to the page as a whole
+ * rather than to its directories: "page.value" of a collection page (section 26.6). It
+ * stays null where the renderer has no page, for example while sorting a repeater.
  */
 final class FieldScope
 {
@@ -22,6 +26,7 @@ final class FieldScope
         public readonly ?int $itemCount = null,
         public readonly ?Pagination $pagination = null,
         public readonly ?string $pageUrl = null,
+        public readonly ?Page $page = null,
     ) {
     }
 

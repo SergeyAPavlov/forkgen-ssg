@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ForkGen\Tests\Render;
 
+use ForkGen\Content\Page;
 use ForkGen\Render\BlockRenderException;
 
 /**
@@ -77,6 +78,32 @@ final class BlockRendererTest extends RenderTestCase
         self::assertSame(
             '<h1>Hello</h1>',
             $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1)
+        );
+    }
+
+    /**
+     * The fields of a page come from its data directory, while "page.url" follows the model
+     * path: the pair that a language version will use (docs/spec.md, section 26.1).
+     */
+    public function testPageRendersTheDataDirectoryAndKeepsTheModelUrl(): void
+    {
+        $this->writeField('blog/hello', 'title.md', 'Hello');
+        $this->writeTemplate('pair', '{{ title|text }} {{ page.url }}');
+        $this->writeRoutes(<<<'YAML'
+            vars:
+              base_url: https://example.test
+            routes:
+              - path: /blog/**
+                blocks:
+                  - { name: pair, template: pair }
+            YAML);
+
+        $route = $this->route('/blog/hello');
+        $page = new Page('/en/blog/hello', 'en/blog/hello', 'content/blog/hello', data: 'blog/hello');
+
+        self::assertSame(
+            'Hello https://example.test/en/blog/hello/',
+            $this->blockRenderer()->render($route, $route->blocks[0], $page, 1)
         );
     }
 

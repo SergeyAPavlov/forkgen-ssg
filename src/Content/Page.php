@@ -13,16 +13,33 @@ namespace ForkGen\Content;
  * differ by "pagination" (section 19.1). A route with "page_file" names the output file
  * of its page: the page is then served from the file, not from the directory URL
  * (section 24.1), so "url" is "/404.html" while "relative" stays "not-found".
+ *
+ * "relative" is the model path — URL, output file, fork key, pagination segments — and
+ * "data" is the directory the page renders (section 26.1). The two differ only for a
+ * page without its own content directory: a collection page ("tags/php" renders the
+ * generated directory of the same path) and, later, a language version
+ * ("/en/blog/hello/" renders "blog/hello").
  */
 final class Page
 {
+    /**
+     * Directory whose fields the page renders: the page directory itself, or another one
+     * for a page built from a collection or from a translation (section 26.1).
+     */
+    public readonly string $data;
+
     public function __construct(
         public readonly string $path,
         public readonly string $relative,
         public readonly string $source,
         public readonly ?Pagination $pagination = null,
         public readonly ?string $pageFile = null,
+        ?string $data = null,
+        public readonly ?string $collection = null,
+        public readonly ?string $slug = null,
+        public readonly ?string $value = null,
     ) {
+        $this->data = $data ?? $relative;
     }
 
     /**

@@ -193,7 +193,8 @@ final class TemplateRenderer
 
     /**
      * The include scope: the page directory resolves both fields and dir.*, and the
-     * repeater item is dropped (section 19.2).
+     * repeater item is dropped (section 19.2). The page stays the same, so "page.value"
+     * keeps working inside a partial (section 26.6).
      */
     private static function includeScope(FieldScope $scope): FieldScope
     {
@@ -203,7 +204,8 @@ final class TemplateRenderer
             null,
             null,
             $scope->pagination,
-            $scope->pageUrl
+            $scope->pageUrl,
+            $scope->page
         );
     }
 

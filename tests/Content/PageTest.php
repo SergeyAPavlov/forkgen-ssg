@@ -75,6 +75,39 @@ final class PageTest extends TestCase
         self::assertSame('blog-feed', $page->forkKey());
     }
 
+    /**
+     * The data directory defaults to the model path, so an ordinary page renders its own
+     * directory and the pair of section 26.1 changes nothing (sections 1 and 26.1).
+     */
+    public function testDataDirectoryDefaultsToTheModelPath(): void
+    {
+        self::assertSame('blog/hello', $this->page('blog/hello')->data);
+        self::assertSame('', $this->page('')->data);
+    }
+
+    /**
+     * A page may render another directory than the one its URL names: "/en/blog/hello/"
+     * is the model path, "blog/hello" is the data directory (section 26.1).
+     */
+    public function testDataDirectoryMayDifferFromTheModelPath(): void
+    {
+        $page = new Page(
+            path: '/en/blog/hello',
+            relative: 'en/blog/hello',
+            source: 'content/blog/hello',
+            data: 'blog/hello',
+        );
+
+        self::assertSame('blog/hello', $page->data);
+        self::assertSame('/en/blog/hello/', $page->url());
+        self::assertSame('en-blog-hello', $page->forkKey());
+        self::assertSame(
+            'build' . DIRECTORY_SEPARATOR . 'en' . DIRECTORY_SEPARATOR . 'blog' . DIRECTORY_SEPARATOR . 'hello'
+                . DIRECTORY_SEPARATOR . 'index.html',
+            $page->outputFile('build')
+        );
+    }
+
     public function testPaginatedPageUsesThePageSegment(): void
     {
         $page = $this->paginatedPage('blog', 2, 3);

@@ -95,7 +95,7 @@ final class PageFingerprint
         );
         $lines[] = $this->environment();
 
-        $pageDirectory = $this->tree->directory($page->relative);
+        $pageDirectory = $this->tree->directory($page->data);
 
         if ($pageDirectory !== null) {
             $this->addFields($lines, $pageDirectory);
@@ -165,7 +165,7 @@ final class PageFingerprint
      */
     private function directories(Page $page, BlockDefinition $block): ?array
     {
-        $relative = SourcePath::resolve($page->relative, $block->path);
+        $relative = SourcePath::resolve($page->data, $block->path);
         $base = $relative === null ? null : $this->tree->directory($relative);
 
         if ($base === null) {

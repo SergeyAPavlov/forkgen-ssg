@@ -234,7 +234,7 @@ final class SiteGenerator
         $files = [];
 
         foreach ($tree->pages as $page) {
-            $sources[$page->url()] = $this->displayDirectory($page->relative);
+            $sources[$page->url()] = $this->displayDirectory($page->data);
 
             if (isset($reused[$page->url()])) {
                 // A reused page still owns its file: an asset must not overwrite it.

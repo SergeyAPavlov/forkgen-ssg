@@ -195,7 +195,8 @@ final class BlockRenderer
 
     /**
      * What a template sees: the block directory, the page directory, the item position
-     * and the pagination page of the route (docs/spec.md, sections 8 and 19.1).
+     * and the pagination page of the route (docs/spec.md, sections 8 and 19.1). The page
+     * itself is passed in for the values that belong to it as a whole (section 26.6).
      */
     private static function scope(
         ContentDirectory $directory,
@@ -204,7 +205,7 @@ final class BlockRenderer
         ?int $index = null,
         ?int $count = null,
     ): FieldScope {
-        return new FieldScope($directory, $pageDirectory, $index, $count, $page->pagination, $page->url());
+        return new FieldScope($directory, $pageDirectory, $index, $count, $page->pagination, $page->url(), $page);
     }
 
     /**
@@ -360,7 +361,7 @@ final class BlockRenderer
 
     private function directory(Route $route, BlockDefinition $block, Page $page): ContentDirectory
     {
-        $relative = SourcePath::resolve($page->relative, $block->path);
+        $relative = SourcePath::resolve($page->data, $block->path);
 
         if ($relative === null) {
             throw new ForkGenException(sprintf(
@@ -383,14 +384,18 @@ final class BlockRenderer
         return $directory;
     }
 
+    /**
+     * Directory of the page itself: its data directory (section 26.1), which is the page
+     * directory unless the page renders another one.
+     */
     private function pageDirectory(Page $page): ContentDirectory
     {
-        $directory = $this->tree->directory($page->relative);
+        $directory = $this->tree->directory($page->data);
 
         if ($directory === null) {
             throw new ForkGenException(sprintf(
                 'Directory "%s" does not exist.',
-                $this->displayDirectory($page->relative)
+                $this->displayDirectory($page->data)
             ));
         }
 
