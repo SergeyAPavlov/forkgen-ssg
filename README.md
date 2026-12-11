@@ -6,7 +6,7 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `0.8.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `0.9.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
