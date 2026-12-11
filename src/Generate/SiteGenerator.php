@@ -295,12 +295,13 @@ final class SiteGenerator
     /**
      * Route of a page: the route that matched its directory, or the collection route of
      * the value (section 26.5). A collection route never matches a directory, so the two
-     * lookups cannot disagree.
+     * lookups cannot disagree. A language version is matched by the route path without its
+     * prefix, so "/de/blog" answers the route of "/blog" (section 27.5).
      */
     private static function routeOf(Schema $schema, Page $page): ?Route
     {
         return $page->collection === null
-            ? $schema->routeFor($page->path)
+            ? $schema->routeFor($page->routePath())
             : $schema->collectionRoute($page->collection);
     }
 
@@ -384,26 +385,26 @@ final class SiteGenerator
 
     /**
      * Copies content assets first and the assets directory second (section 10.2). Both
-     * keep their relative path, so "cover.jpg" next to a page ends up next to its HTML.
+     * keep their relative path, so "cover.jpg" next to a page ends up next to its HTML; a
+     * language version copies the assets of its directory under the language prefix
+     * (section 27.8).
      *
      * @param array<string, true> $files normalized paths written by pages
      */
     private function copyAssets(SiteTree $tree, array $files): void
     {
-        $content = str_replace('\\', '/', rtrim($this->config->contentDir, '/\\'));
+        foreach ($tree->assets() as $relative => $sources) {
+            foreach ($sources as $source) {
+                $name = basename($source);
+                $path = $relative === '' ? $name : $relative . '/' . $name;
 
-        foreach ($tree->assets() as $source) {
-            $normalized = str_replace('\\', '/', $source);
-            $relative = str_starts_with($normalized, $content . '/')
-                ? substr($normalized, strlen($content) + 1)
-                : basename($normalized);
-
-            $this->copyFile(
-                $source,
-                $this->config->outputDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative),
-                $relative,
-                $files
-            );
+                $this->copyFile(
+                    $source,
+                    $this->config->outputDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $path),
+                    $path,
+                    $files
+                );
+            }
         }
 
         if ($this->config->assetsDir === null) {

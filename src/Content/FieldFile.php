@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace ForkGen\Content;
 
 /**
- * A content file that becomes a field: "title.md" is the field "title" in markdown format.
+ * A content file that becomes a field: "title.md" is the field "title" in markdown format,
+ * "title.en.md" is the field "title" of the language version "en" (section 27.3).
  */
 final class FieldFile
 {
@@ -15,10 +16,15 @@ final class FieldFile
 
     public const FORMAT_TEXT = 'txt';
 
+    /**
+     * @param string|null $lang language code of a translation, null for a base file of the
+     *                          default language
+     */
     public function __construct(
         public readonly string $name,
         public readonly string $file,
         public readonly string $format,
+        public readonly ?string $lang = null,
     ) {
     }
 

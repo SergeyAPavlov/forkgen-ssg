@@ -94,6 +94,7 @@ final class DevServerTest extends TestCase
                 'templates_dir' => __DIR__ . '/templates',
                 'output_dir' => __DIR__ . '/build',
                 'assets_dir' => __DIR__ . '/static',
+                'languages' => ['ru'],
             ];
             PHP);
 

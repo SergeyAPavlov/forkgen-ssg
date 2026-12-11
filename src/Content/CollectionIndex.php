@@ -144,9 +144,36 @@ final class CollectionIndex
      */
     public function recordsAt(string $path): ?array
     {
+        return $this->valueAt($path)['records'] ?? null;
+    }
+
+    /**
+     * Value whose virtual directory sits at a model path, null when the path does not belong
+     * to a value. A language version asks with the path without its prefix: the value of
+     * "en/tags/php" is the value of "tags/php" (section 27.5).
+     *
+     * @return array{name: string, slug: string, value: string, records: list<ContentDirectory>}|null
+     */
+    public function valueAt(string $path): ?array
+    {
         $key = $this->keys[$path] ?? null;
 
-        return $key === null ? null : $this->values[$key[0]][$key[1]]['records'];
+        if ($key === null) {
+            return null;
+        }
+
+        $value = $this->values[$key[0]][$key[1]] ?? null;
+
+        if ($value === null) {
+            return null;
+        }
+
+        return [
+            'name' => $key[0],
+            'slug' => $key[1],
+            'value' => $value['value'],
+            'records' => $value['records'],
+        ];
     }
 
     /**

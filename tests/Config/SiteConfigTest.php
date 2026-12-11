@@ -609,6 +609,89 @@ final class SiteConfigTest extends TestCase
         }
     }
 
+    public function testLanguagesAreReadAndTheFirstOneIsTheDefault(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'languages' => ['ru', 'en', 'pt-br'],",
+        ]);
+
+        $config = SiteConfig::fromFile($file);
+
+        self::assertSame(['ru', 'en', 'pt-br'], $config->languages);
+        self::assertSame('ru', $config->defaultLanguage());
+    }
+
+    public function testLanguagesAreOptional(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $config = SiteConfig::fromFile($this->writeConfig('content', 'templates', 'build'));
+
+        self::assertSame([], $config->languages);
+        self::assertNull($config->defaultLanguage());
+    }
+
+    public function testLanguagesMustBeANonEmptyList(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        foreach (["'languages' => [],", "'languages' => 'en',", "'languages' => ['en' => 'en'],"] as $line) {
+            $file = $this->writeConfig('content', 'templates', 'build', [$line]);
+
+            try {
+                SiteConfig::fromFile($file);
+                self::fail(sprintf('Expected a config error for %s', $line));
+            } catch (ForkGenException $error) {
+                self::assertStringContainsString(
+                    'requires a non-empty list of language codes "languages"',
+                    $error->getMessage(),
+                    $line
+                );
+            }
+        }
+    }
+
+    public function testInvalidLanguageCodesAreRejected(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        foreach (['EN', 'e', 'en_US', 'abcdefghi', 'en-'] as $code) {
+            $file = $this->writeConfig('content', 'templates', 'build', [
+                "'languages' => [" . var_export($code, true) . '],',
+            ]);
+
+            try {
+                SiteConfig::fromFile($file);
+                self::fail(sprintf('Expected a config error for the language code "%s".', $code));
+            } catch (ForkGenException $error) {
+                self::assertStringContainsString(
+                    sprintf('Invalid language code "%s"', $code),
+                    $error->getMessage(),
+                    $code
+                );
+            }
+        }
+    }
+
+    public function testDuplicateLanguageIsRejected(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'languages' => ['ru', 'en', 'ru'],"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Duplicate language "ru"');
+
+        SiteConfig::fromFile($file);
+    }
+
     /**
      * @param list<string> $extra additional entries, already written as PHP lines
      */

@@ -18,7 +18,9 @@ use ForkGen\Support\Path;
  * URL prefix of a build deployed below the domain root) and "url_style" (default
  * "absolute"; section 22.3). The name of "assets_dir" is a URL segment too: the directory
  * lands in "<output>/<basename>/" (section 10.3) and "site.assets_url" points at it, so
- * the name is checked like a "base_path" segment (section 22.4).
+ * the name is checked like a "base_path" segment (section 22.4). The 0.9 language versions
+ * add "languages" (section 27.2): the first code is the default language, which keeps the
+ * URLs it had, every other code prefixes the URL of its version.
  *
  * Relative paths are resolved against the directory of the config file, so a site
  * directory can be moved without changes. Unknown keys are rejected: a typo must not
@@ -44,17 +46,20 @@ final class SiteConfig
         'base_path',
         'url_style',
         'sitemap',
+        'languages',
     ];
 
     /**
-     * @param list<string> $env names of environment variables exposed as env.NAME
+     * @param list<string> $env       names of environment variables exposed as env.NAME
      * @param bool         $incremental reuse pages whose content key did not change;
-     *                                  cache_dir is resolved by fromFile() and falls back
-     *                                  to "var" next to routes_file when built by hand
-     * @param string       $basePath    URL prefix of the site ("/" or "/my-site/"), the
-     *                                  value behind site.base_path (section 22.3)
-     * @param UrlStyle     $urlStyle    link form written into HTML (section 22.3)
-     * @param bool         $sitemap     write "<output_dir>/sitemap.xml" (section 24.3)
+     *                                 cache_dir is resolved by fromFile() and falls back
+     *                                 to "var" next to routes_file when built by hand
+     * @param string       $basePath   URL prefix of the site ("/" or "/my-site/"), the
+     *                                 value behind site.base_path (section 22.3)
+     * @param UrlStyle     $urlStyle   link form written into HTML (section 22.3)
+     * @param bool         $sitemap    write "<output_dir>/sitemap.xml" (section 24.3)
+     * @param list<string> $languages  codes of the language versions, the first one is the
+     *                                 default language without a URL prefix (section 27.2)
      */
     public function __construct(
         public readonly string $contentDir,
@@ -68,7 +73,18 @@ final class SiteConfig
         public readonly string $basePath = '/',
         public readonly UrlStyle $urlStyle = UrlStyle::Absolute,
         public readonly bool $sitemap = false,
+        public readonly array $languages = [],
     ) {
+    }
+
+    /**
+     * Code of the default language: the first of "languages", null without languages
+     * (section 27.2). Its version lives at the URLs of section 24, every other version
+     * below "/<code>/".
+     */
+    public function defaultLanguage(): ?string
+    {
+        return $this->languages[0] ?? null;
     }
 
     /**
@@ -140,6 +156,7 @@ final class SiteConfig
         $basePath = self::basePath($data, $file, $errors);
         $urlStyle = self::urlStyle($data, $file, $errors);
         $sitemap = self::flag($data, 'sitemap', $file, $errors);
+        $languages = self::languages($data, $file, $errors);
 
         if ($urlStyle !== UrlStyle::Absolute && $basePath !== '/') {
             $errors[] = '"base_path" requires "url_style: absolute" ("relative" and "file" build links from the current page).';
@@ -169,6 +186,7 @@ final class SiteConfig
             basePath: $basePath,
             urlStyle: $urlStyle,
             sitemap: $sitemap,
+            languages: $languages,
         );
     }
 
@@ -251,6 +269,60 @@ final class SiteConfig
         }
 
         return $names;
+    }
+
+    /**
+     * "languages": codes of the language versions (docs/spec.md, section 27.2). The first
+     * code is the default language and keeps the URLs of section 24; every other code is
+     * the first segment of the URL of its version, so a code is checked like a directory
+     * name of section 3.1. Upper case is rejected instead of being folded: "EN" and "en"
+     * would be one directory on a case-insensitive file system and two URLs elsewhere.
+     *
+     * @param array<mixed> $data
+     * @param list<string> $errors
+     *
+     * @return list<string>
+     */
+    private static function languages(array $data, string $file, array &$errors): array
+    {
+        if (!array_key_exists('languages', $data)) {
+            return [];
+        }
+
+        $value = $data['languages'];
+
+        if (!is_array($value) || !array_is_list($value) || $value === []) {
+            $errors[] = sprintf(
+                'Site config "%s" requires a non-empty list of language codes "languages", or no "languages" at all.',
+                $file
+            );
+
+            return [];
+        }
+
+        $codes = [];
+
+        foreach ($value as $code) {
+            if (!is_string($code) || preg_match('/^[a-z]{2,8}(-[a-z0-9]{1,8})*$/', $code) !== 1) {
+                $errors[] = sprintf(
+                    'Invalid language code %s in "%s": use lowercase letters like "en" or "pt-br".',
+                    is_string($code) ? '"' . $code . '"' : get_debug_type($code),
+                    $file
+                );
+
+                continue;
+            }
+
+            if (in_array($code, $codes, true)) {
+                $errors[] = sprintf('Duplicate language "%s" in "%s".', $code, $file);
+
+                continue;
+            }
+
+            $codes[] = $code;
+        }
+
+        return $codes;
     }
 
     /**

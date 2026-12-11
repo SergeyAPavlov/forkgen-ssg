@@ -40,11 +40,12 @@ use ForkGen\Schema\Route;
 final class PageFingerprint
 {
     /**
-     * Version of the material; raising it invalidates every cached key. 4 — the records of a
+     * Version of the material; raising it invalidates every cached key. 5 — the language
+     * versions of section 27 (languages, translations, alternates); 4 — the records of a
      * collection value (section 26.8); 3 — the "env" allowlist values of section 23.3;
      * 2 — the link addressing of section 22.
      */
-    public const VERSION = 4;
+    public const VERSION = 5;
 
     /**
      * Include nesting limit of section 19.2; a cycle stops at the same depth.
@@ -96,10 +97,19 @@ final class PageFingerprint
         );
         $lines[] = $this->environment();
 
+        // The languages of the site and the versions of this page are read by the render
+        // ("site.lang", "page.lang", "page.alternate.*", section 27.10). Adding a language,
+        // or a version of this page, changes its HTML without touching a content file.
+        $lines[] = 'languages ' . implode(' ', $this->config->languages);
+
+        foreach ($page->alternates as $code => $alternate) {
+            $lines[] = sprintf('alternate %s %s', $code, $alternate === '' ? '-' : $alternate);
+        }
+
         $pageDirectory = $this->tree->directory($page->data);
 
         if ($pageDirectory !== null) {
-            $this->addFields($lines, $pageDirectory);
+            $this->addFields($lines, $pageDirectory, $page->lang);
         }
 
         if ($page->collection !== null) {
@@ -109,7 +119,7 @@ final class PageFingerprint
             $lines[] = sprintf('collection %s %s', $page->collection, $page->slug ?? '-');
 
             foreach ($this->records($page) as $record) {
-                $this->addFields($lines, $record);
+                $this->addFields($lines, $record, $page->lang);
             }
         }
 
@@ -122,7 +132,7 @@ final class PageFingerprint
             }
 
             foreach ($directories as $directory) {
-                $this->addFields($lines, $directory);
+                $this->addFields($lines, $directory, $page->lang);
                 $this->addValue($lines, $directory);
             }
 
@@ -228,13 +238,28 @@ final class PageFingerprint
     }
 
     /**
+     * Material of a directory: its base fields and the translations of the language the page
+     * is rendered in (section 27.10). The base page cannot read a translation, so it keeps its
+     * key when a translation changes; a language version falls back to the base fields, so
+     * both sets are part of its material.
+     *
      * @param list<string> $lines
      */
-    private function addFields(array &$lines, ContentDirectory $directory): void
+    private function addFields(array &$lines, ContentDirectory $directory, ?string $language): void
     {
         foreach ($directory->fields as $field) {
             $lines[] = sprintf(
                 'content %s %s',
+                $this->display($field->file),
+                $this->hash($field->file) ?? 'missing'
+            );
+        }
+
+        $translations = $directory->translations[$directory->lang ?? $language] ?? [];
+
+        foreach ($translations as $field) {
+            $lines[] = sprintf(
+                'translation %s %s',
                 $this->display($field->file),
                 $this->hash($field->file) ?? 'missing'
             );
@@ -245,7 +270,8 @@ final class PageFingerprint
      * Material of a virtual directory: the value it stands for and the records that belong to
      * it, so a page listing values reads "dir.value" and "dir.count" from its key (section
      * 26.8). The fields of the records stay out: the value page covers them, a listing only
-     * counts and names the records.
+     * counts and names the records. A language version of a value stands for the same records
+     * under its prefix, so the lookup strips the language (section 27.5).
      *
      * @param list<string> $lines
      */
@@ -255,7 +281,7 @@ final class PageFingerprint
             return;
         }
 
-        $records = $this->tree->collections?->recordsAt($directory->relative);
+        $records = $this->tree->collections?->recordsAt(ltrim($directory->routePath(), '/'));
 
         if ($records === null) {
             return;

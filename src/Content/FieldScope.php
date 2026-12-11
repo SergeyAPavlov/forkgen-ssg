@@ -16,6 +16,10 @@ namespace ForkGen\Content;
  * "page" is the page being rendered, for the values that belong to the page as a whole
  * rather than to its directories: "page.value" of a collection page (section 26.6). It
  * stays null where the renderer has no page, for example while sorting a repeater.
+ *
+ * "lang" is the language of the page being rendered (section 27.6): the fields of a
+ * language version fall back to the base fields of the directory, so a block reads the
+ * translation when there is one and the base field otherwise.
  */
 final class FieldScope
 {
@@ -27,7 +31,20 @@ final class FieldScope
         public readonly ?Pagination $pagination = null,
         public readonly ?string $pageUrl = null,
         public readonly ?Page $page = null,
+        public readonly ?string $lang = null,
     ) {
+    }
+
+    /**
+     * Language the fields of this scope are rendered in (section 27.6): the language of a
+     * mirror directory, otherwise the language of the page. A block may read a directory
+     * that has no version of its own — a service directory a template points at — and then
+     * the page decides which translations apply. Null is the default language, whose fields
+     * are the base files.
+     */
+    public function lang(): ?string
+    {
+        return $this->directory->lang ?? $this->lang ?? $this->page?->lang;
     }
 
     public function inRepeater(): bool

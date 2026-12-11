@@ -792,6 +792,8 @@ final class SiteBuildTest extends TestCase
             "'templates_dir' => __DIR__ . '/templates',",
             "'output_dir' => __DIR__ . '/build',",
             "'assets_dir' => __DIR__ . '/static',",
+            // "page.lang" of the demo templates (section 27.7) needs a language list.
+            "'languages' => ['ru'],",
         ];
 
         if ($incremental) {

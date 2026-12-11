@@ -55,6 +55,7 @@ final class SiteTreeLoader
         $this->directories = [];
 
         $this->walk($this->config->contentDir, '', false);
+        $this->checkLanguageDirectories();
 
         ksort($this->directories, SORT_STRING);
 
@@ -84,6 +85,8 @@ final class SiteTreeLoader
         sort($entries, SORT_STRING);
 
         $fields = [];
+        /** @var array<string, array<string, FieldFile>> $translations language => field name => file */
+        $translations = [];
         $assets = [];
 
         foreach ($entries as $entry) {
@@ -136,16 +139,30 @@ final class SiteTreeLoader
                 continue;
             }
 
-            if (isset($fields[$field->name])) {
+            if ($field->lang === null) {
+                if (isset($fields[$field->name])) {
+                    $this->errors[] = sprintf(
+                        'Duplicate field "%s" in "%s".',
+                        $field->name,
+                        $this->display($relative)
+                    );
+                    continue;
+                }
+
+                $fields[$field->name] = $field;
+                continue;
+            }
+
+            if (isset($translations[$field->lang][$field->name])) {
                 $this->errors[] = sprintf(
                     'Duplicate field "%s" in "%s".',
-                    $field->name,
+                    $field->name . '.' . $field->lang,
                     $this->display($relative)
                 );
                 continue;
             }
 
-            $fields[$field->name] = $field;
+            $translations[$field->lang][$field->name] = $field;
         }
 
         $this->directories[$relative] = new ContentDirectory(
@@ -154,11 +171,15 @@ final class SiteTreeLoader
             service: $service,
             fields: $fields,
             assets: $assets,
+            translations: $translations,
         );
     }
 
     /**
-     * Returns the field a file defines, or null when the file is an asset.
+     * Returns the field a file defines, or null when the file is an asset. A stem that ends
+     * with ".<code>" of a configured language names a translation of the field (section
+     * 27.3): "title.en.md" translates "title". The default language keeps the base files, so
+     * "title.ru.md" is an error rather than a file nothing reads.
      */
     private function field(string $entry, string $absolute, string $relative): ?FieldFile
     {
@@ -169,15 +190,63 @@ final class SiteTreeLoader
         }
 
         $name = pathinfo($entry, PATHINFO_FILENAME);
+        $lang = null;
+        $position = strrpos($name, '.');
 
-        if (str_contains($name, '.')) {
-            $this->errors[] = sprintf(
-                'Invalid name "%s": dots are not allowed in field names, use "%s".',
-                $this->display($relative === '' ? $entry : $relative . '/' . $entry),
-                $this->display($this->fixedPath($relative, str_replace('.', '-', $name) . '.' . $extension))
-            );
+        if ($position !== false) {
+            $suffix = substr($name, $position + 1);
+            $base = substr($name, 0, $position);
+            $display = $this->display($relative === '' ? $entry : $relative . '/' . $entry);
+            $fixed = $this->display($this->fixedPath($relative, str_replace('.', '-', $name) . '.' . $extension));
+            $configured = in_array($suffix, $this->config->languages, true);
 
-            return null;
+            if (str_contains($base, '.')) {
+                $this->errors[] = sprintf(
+                    'Invalid name "%s": dots are not allowed in field names, use "%s".',
+                    $display,
+                    $fixed
+                );
+
+                return null;
+            }
+
+            // A suffix of two or three letters on a site with languages is a typo of a
+            // language code far more often than a dotted field name (section 27.9).
+            if (!$configured && count($this->config->languages) > 1 && preg_match('/^[a-z]{2,3}$/', $suffix) === 1) {
+                $this->errors[] = sprintf(
+                    'Invalid name "%s": "%s" is not a configured language (languages: %s), use "%s".',
+                    $display,
+                    $suffix,
+                    implode(', ', $this->config->languages),
+                    $fixed
+                );
+
+                return null;
+            }
+
+            if (!$configured) {
+                $this->errors[] = sprintf(
+                    'Invalid name "%s": dots are not allowed in field names, use "%s".',
+                    $display,
+                    $fixed
+                );
+
+                return null;
+            }
+
+            if ($suffix === $this->config->defaultLanguage()) {
+                $this->errors[] = sprintf(
+                    'Invalid name "%s": "%s" is the default language and keeps the base files, use "%s".',
+                    $display,
+                    $suffix,
+                    $this->display($this->fixedPath($relative, $base . '.' . $extension))
+                );
+
+                return null;
+            }
+
+            $name = $base;
+            $lang = $suffix;
         }
 
         if (FieldNames::isReserved($name)) {
@@ -190,7 +259,37 @@ final class SiteTreeLoader
             return null;
         }
 
-        return new FieldFile($name, $absolute, $extension);
+        return new FieldFile($name, $absolute, $extension, $lang);
+    }
+
+    /**
+     * A version lives under "<lang>/", so the first segment of a path is a language code and
+     * a real "content/en/" would collide with the mirror "en" (section 27.4).
+     */
+    private function checkLanguageDirectories(): void
+    {
+        $codes = $this->config->languages;
+
+        if (count($codes) < 2) {
+            return;
+        }
+
+        foreach (array_keys($this->directories) as $relative) {
+            $relative = (string) $relative;
+            $slash = strpos($relative, '/');
+            $first = $slash === false ? $relative : substr($relative, 0, $slash);
+
+            if ($first === '' || $first === $this->config->defaultLanguage() || !in_array($first, $codes, true)) {
+                continue;
+            }
+
+            $this->errors[] = sprintf(
+                'Directory "%s" is reserved for the language "%s": its pages are built from "<field>.%s.<ext>" files.',
+                $this->display($relative),
+                $first,
+                $first
+            );
+        }
     }
 
     /**
@@ -205,61 +304,68 @@ final class SiteTreeLoader
      */
     private function validateFencedDivs(ContentDirectory $directory): void
     {
-        /** @var array<string, true> $divs names already taken by divs of this directory */
+        /** Base fields are taken in every language: the resolver reads them before any div. */
+        $base = $directory->fields;
+        /** @var array<string, array<string, true>> $divs language => names already taken by divs */
         $divs = [];
 
-        foreach ($directory->fields as $field) {
-            if (!$field->isMarkdown()) {
-                continue;
-            }
+        foreach (array_merge([null], array_keys($directory->translations)) as $lang) {
+            $language = $lang ?? '';
+            $fields = $lang === null ? $base : ($directory->translations[$lang] ?? []);
 
-            $file = $directory->relative === ''
-                ? basename($field->file)
-                : $directory->relative . '/' . basename($field->file);
-
-            $stat = $this->stat($field->file);
-            $names = $stat === null ? null : $this->divCache?->names($file, $stat[0], $stat[1]);
-
-            if ($names === null) {
-                $contents = file_get_contents($field->file);
-
-                if ($contents === false) {
-                    $this->errors[] = sprintf('Cannot read field "%s".', $this->display($file));
+            foreach ($fields as $field) {
+                if (!$field->isMarkdown()) {
                     continue;
                 }
 
-                try {
-                    $names = Markdown::divNames($contents, $this->display($file));
-                } catch (ForkGenException $error) {
-                    $this->errors[] = $error->getMessage();
-                    continue;
+                $file = $directory->relative === ''
+                    ? basename($field->file)
+                    : $directory->relative . '/' . basename($field->file);
+
+                $stat = $this->stat($field->file);
+                $names = $stat === null ? null : $this->divCache?->names($file, $stat[0], $stat[1]);
+
+                if ($names === null) {
+                    $contents = file_get_contents($field->file);
+
+                    if ($contents === false) {
+                        $this->errors[] = sprintf('Cannot read field "%s".', $this->display($file));
+                        continue;
+                    }
+
+                    try {
+                        $names = Markdown::divNames($contents, $this->display($file));
+                    } catch (ForkGenException $error) {
+                        $this->errors[] = $error->getMessage();
+                        continue;
+                    }
+
+                    if ($stat !== null) {
+                        $this->divCache?->remember($file, $stat[0], $stat[1], $names);
+                    }
                 }
 
-                if ($stat !== null) {
-                    $this->divCache?->remember($file, $stat[0], $stat[1], $names);
-                }
-            }
+                foreach ($names as $name) {
+                    if (FieldNames::isReserved($name)) {
+                        $this->errors[] = sprintf(
+                            'Field name "%s" is reserved in "%s".',
+                            $name,
+                            $this->display($directory->relative)
+                        );
+                        continue;
+                    }
 
-            foreach ($names as $name) {
-                if (FieldNames::isReserved($name)) {
-                    $this->errors[] = sprintf(
-                        'Field name "%s" is reserved in "%s".',
-                        $name,
-                        $this->display($directory->relative)
-                    );
-                    continue;
-                }
+                    if (isset($base[$name]) || isset($fields[$name]) || isset($divs[$language][$name])) {
+                        $this->errors[] = sprintf(
+                            'Duplicate field "%s" in "%s".',
+                            $lang === null ? $name : $name . '.' . $lang,
+                            $this->display($directory->relative)
+                        );
+                        continue;
+                    }
 
-                if ($directory->field($name) !== null || isset($divs[$name])) {
-                    $this->errors[] = sprintf(
-                        'Duplicate field "%s" in "%s".',
-                        $name,
-                        $this->display($directory->relative)
-                    );
-                    continue;
+                    $divs[$language][$name] = true;
                 }
-
-                $divs[$name] = true;
             }
         }
     }
@@ -285,6 +391,9 @@ final class SiteTreeLoader
      * the collections, which no directory can match: a collection route describes the URL of
      * a value (section 26.5). The virtual directories join the tree under their model paths,
      * so an index page lists them like real subdirectories.
+     * A site with several languages holds a mirror of a directory under "<lang>/" (section
+     * 27.4). Mirrors are matched by the path of the directory they mirror, so "/en/blog"
+     * answers the route of "/blog" and its pages differ only in prefix, data and language.
      */
     private function match(Schema $schema, CollectionIndex $index): SiteTree
     {
@@ -300,20 +409,37 @@ final class SiteTreeLoader
             $directories[$path] ??= $virtual;
         }
 
+        foreach ($this->languageMirrors($directories, $index) as $path => $mirror) {
+            $directories[$path] = $mirror;
+        }
+
         ksort($directories, SORT_STRING);
 
         /** Directories of the tree, used to count the items of paginated collections. */
         $tree = new SiteTree($directories, [], [], []);
 
-        foreach ($content as $directory) {
-            if ($directory->service) {
+        foreach ($directories as $directory) {
+            // A value gets its pages from its collection route, never from a route of its
+            // own path (section 26.5).
+            if ($directory->service || $directory->virtual) {
                 continue;
             }
 
-            $route = $schema->routeFor($directory->path());
+            $route = $schema->routeFor($directory->routePath());
 
             if ($route === null) {
-                $skipped[] = $directory->url();
+                // A version without a route of its own is no loss: the directory it mirrors
+                // is reported once, under its own URL.
+                if ($directory->lang === null) {
+                    $skipped[] = $directory->url();
+                }
+
+                continue;
+            }
+
+            // "page_file" routes write an artifact of the site ("/feed", "/not-found"), not
+            // a page a language could translate (section 27.7).
+            if ($directory->lang !== null && $route->pageFile !== null) {
                 continue;
             }
 
@@ -322,7 +448,7 @@ final class SiteTreeLoader
             }
         }
 
-        foreach ($this->collectionPages($schema, $index) as $page) {
+        foreach ($this->collectionPages($schema, $index, $directories) as $page) {
             $pages[] = $page;
         }
 
@@ -330,6 +456,7 @@ final class SiteTreeLoader
         sort($skipped, SORT_STRING);
 
         $this->checkForkKeys($pages);
+        $this->fillAlternates($pages);
 
         if ($this->errors !== []) {
             throw new ForkGenException(implode(PHP_EOL, $this->errors));
@@ -358,55 +485,69 @@ final class SiteTreeLoader
             }
         }
 
+        foreach ($this->config->languages as $language) {
+            if ($language !== $this->config->defaultLanguage() && !$this->hasPages($pages, $language)) {
+                $warnings[] = sprintf('language "%s" has no pages', $language);
+            }
+        }
+
         return new SiteTree($directories, $pages, $skipped, $warnings, $index);
     }
 
     /**
      * Pages of the collection routes: one per value, not one per directory (section 26.5).
      * The page renders the virtual directory of the value, which the tree holds under the
-     * same path, so "data" and "relative" agree here and a later language version can move
-     * them apart (section 26.1).
+     * same path, so "data" and "relative" agree here.
+     *
+     * A value with a language version gets a page per language: "data" is the mirror
+     * ("en/tags/php"), "relative" and "path" carry the prefix, "routePath" is the path of the
+     * value it stands for, so the page keeps the pagination of its collection (section 27.5).
+     *
+     * @param array<string, ContentDirectory> $directories real directories, values and mirrors
      *
      * @return list<Page>
      */
-    private function collectionPages(Schema $schema, CollectionIndex $index): array
+    private function collectionPages(Schema $schema, CollectionIndex $index, array $directories): array
     {
         $pages = [];
 
-        foreach ($schema->collections as $name => $collection) {
-            $route = $schema->collectionRoute($name);
+        foreach ($directories as $directory) {
+            if (!$directory->virtual) {
+                continue;
+            }
+
+            $value = $index->valueAt(ltrim($directory->routePath(), '/'));
+
+            if ($value === null) {
+                continue;
+            }
+
+            $route = $schema->collectionRoute($value['name']);
 
             if ($route === null) {
                 continue;
             }
 
-            foreach ($index->slugs($name) as $slug) {
-                $directory = $index->directory($name, $slug);
+            $records = count($value['records']);
+            $total = $route->perPage === null
+                ? 1
+                : max(1, (int) ceil($records / $route->perPage));
 
-                if ($directory === null) {
-                    continue;
-                }
-
-                $value = $index->value($name, $slug);
-                $records = count($index->records($name, $slug));
-                $total = $route->perPage === null
-                    ? 1
-                    : max(1, (int) ceil($records / $route->perPage));
-
-                for ($number = 1; $number <= $total; $number++) {
-                    $pages[] = new Page(
-                        path: $directory->path(),
-                        relative: $directory->relative,
-                        source: $directory->source,
-                        pagination: $route->perPage === null
-                            ? null
-                            : new Pagination($number, $total, $directory->relative),
-                        data: $directory->relative,
-                        collection: $name,
-                        slug: $slug,
-                        value: $value,
-                    );
-                }
+            for ($number = 1; $number <= $total; $number++) {
+                $pages[] = new Page(
+                    path: $directory->path(),
+                    relative: $directory->relative,
+                    source: $directory->source,
+                    pagination: $route->perPage === null
+                        ? null
+                        : new Pagination($number, $total, $directory->relative),
+                    data: $directory->relative,
+                    collection: $value['name'],
+                    slug: $value['slug'],
+                    value: $value['value'],
+                    lang: $directory->lang,
+                    routePath: $directory->routePath(),
+                );
             }
         }
 
@@ -423,7 +564,14 @@ final class SiteTreeLoader
     private function pagesOf(ContentDirectory $directory, Route $route, SiteTree $tree): array
     {
         if ($route->perPage === null) {
-            return [new Page($directory->path(), $directory->relative, $directory->source, null, $route->pageFile)];
+            return [new Page(
+                path: $directory->path(),
+                relative: $directory->relative,
+                source: $directory->source,
+                pageFile: $route->pageFile,
+                lang: $directory->lang,
+                routePath: $directory->routePath(),
+            )];
         }
 
         $items = count(Subdirectories::of($tree, $directory));
@@ -433,14 +581,136 @@ final class SiteTreeLoader
 
         for ($number = 1; $number <= $total; $number++) {
             $pages[] = new Page(
-                $directory->path(),
-                $directory->relative,
-                $directory->source,
-                new Pagination($number, $total, $directory->relative),
+                path: $directory->path(),
+                relative: $directory->relative,
+                source: $directory->source,
+                pagination: new Pagination($number, $total, $directory->relative),
+                lang: $directory->lang,
+                routePath: $directory->routePath(),
             );
         }
 
         return $pages;
+    }
+
+    /**
+     * Language versions of the directories (section 27.4): a mirror exists where a directory
+     * has a file of that language, and every ancestor of a mirror is a mirror too, so the
+     * root of a language is a page like the root of the site. A value of a collection gets a
+     * version where at least one of its records is translated (section 27.5).
+     *
+     * A mirror keeps the fields, the assets, the source and the mtime of the directory it
+     * mirrors, so a version costs one struct per language and no second read of the content.
+     *
+     * @param array<string, ContentDirectory> $directories real directories and values, keyed by model path
+     *
+     * @return array<string, ContentDirectory> mirrors, keyed by their model path
+     */
+    private function languageMirrors(array $directories, CollectionIndex $index): array
+    {
+        $mirrors = [];
+
+        foreach ($this->config->languages as $language) {
+            if ($language === $this->config->defaultLanguage()) {
+                continue;
+            }
+
+            foreach ($directories as $path => $directory) {
+                if ($directory->service || $directory->lang !== null) {
+                    continue;
+                }
+
+                if ($directory->virtual) {
+                    foreach ($index->recordsAt((string) $path) ?? [] as $record) {
+                        if (isset($record->translations[$language])) {
+                            $this->addMirror($mirrors, $directories, $language, (string) $path);
+                            break;
+                        }
+                    }
+
+                    continue;
+                }
+
+                if (isset($directory->translations[$language])) {
+                    $this->addMirror($mirrors, $directories, $language, (string) $path);
+                }
+            }
+        }
+
+        return $mirrors;
+    }
+
+    /**
+     * Adds a mirror and the mirrors of its ancestors, each built from the directory of the
+     * same path: "/en/blog/hello" needs "/en/blog" and "/en", which may have no translation
+     * of their own and fall back to their base fields (section 27.4).
+     *
+     * @param array<string, ContentDirectory> $mirrors
+     * @param array<string, ContentDirectory> $directories
+     */
+    private function addMirror(array &$mirrors, array $directories, string $language, string $path): void
+    {
+        $segments = $path === '' ? [] : explode('/', $path);
+
+        for ($length = count($segments); $length >= 0; $length--) {
+            $base = implode('/', array_slice($segments, 0, $length));
+            $mirror = $language . ($base === '' ? '' : '/' . $base);
+
+            if (isset($mirrors[$mirror]) || !isset($directories[$base])) {
+                continue;
+            }
+
+            $mirrors[$mirror] = $directories[$base]->mirror($language);
+        }
+    }
+
+    /**
+     * Fills Page::$alternates once every page is known (section 27.9). Two pages are versions
+     * of each other when they answer the same route path and the same page number, which is
+     * what "routePath" and the pagination hold; every configured language gets an entry, an
+     * empty string where the page has no version in that language, so a switcher renders no
+     * link instead of a broken one.
+     *
+     * @param list<Page> $pages
+     */
+    private function fillAlternates(array $pages): void
+    {
+        $default = $this->config->defaultLanguage();
+
+        if ($default === null) {
+            return;
+        }
+
+        /** @var array<string, array<string, Page>> $versions path and page number => language => page */
+        $versions = [];
+
+        foreach ($pages as $page) {
+            $key = $page->routePath() . '#' . ($page->pagination?->number ?? 1);
+            $versions[$key][$page->lang ?? $default] = $page;
+        }
+
+        foreach ($versions as $group) {
+            foreach ($group as $page) {
+                foreach ($this->config->languages as $language) {
+                    $version = $group[$language] ?? null;
+                    $page->alternates[$language] = $version === null ? '' : $version->url();
+                }
+            }
+        }
+    }
+
+    /**
+     * @param list<Page> $pages
+     */
+    private function hasPages(array $pages, string $language): bool
+    {
+        foreach ($pages as $page) {
+            if ($page->lang === $language) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

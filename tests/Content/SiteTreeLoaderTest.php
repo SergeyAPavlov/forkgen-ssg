@@ -52,7 +52,7 @@ final class SiteTreeLoaderTest extends TestCase
         self::assertSame('blog-hello', $tree->page('/blog/hello')?->forkKey());
         self::assertSame($this->contentDir(), $tree->page('/')?->source);
         self::assertSame(['title'], array_keys($tree->directory('')?->fields ?? []));
-        self::assertSame([$this->contentPath('blog/hello/cover.jpg')], $tree->assets());
+        self::assertSame(['blog/hello' => [$this->contentPath('blog/hello/cover.jpg')]], $tree->assets());
         self::assertSame([], $tree->warnings);
         self::assertSame(['/blog/'], $tree->skipped);
     }
@@ -567,9 +567,11 @@ final class SiteTreeLoaderTest extends TestCase
         self::assertSame(['body', 'raw', 'title'], array_keys($tree->directory('')?->fields ?? []));
         self::assertSame(
             [
-                $this->contentPath('cover.jpg'),
-                $this->contentPath('logo.svg'),
-                $this->contentPath('readme'),
+                '' => [
+                    $this->contentPath('cover.jpg'),
+                    $this->contentPath('logo.svg'),
+                    $this->contentPath('readme'),
+                ],
             ],
             $tree->assets()
         );
@@ -761,24 +763,394 @@ final class SiteTreeLoaderTest extends TestCase
         );
     }
 
-    private function tree(string $yaml, ?BuildCache $cache = null): SiteTree
+    /**
+     * A language version of the site lives under "/<code>/": a directory gets a mirror where
+     * it has a translated field, and every ancestor of a mirror is a mirror too, so "/de/" is
+     * the root of the German site (docs/spec.md, section 27.4).
+     */
+    public function testTranslatedDirectoriesGetAMirrorUnderTheLanguagePrefix(): void
     {
-        return $this->loader($cache)->load($this->schema($yaml));
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/title.de.md', 'Startseite');
+        $this->write('site/content/about/title.md', 'About');
+        $this->write('site/content/blog/title.md', 'Blog');
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/title.de.md', 'Hallo');
+
+        $tree = $this->tree(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+              - path: /about
+                blocks:
+                  - { name: body }
+              - path: /blog
+                blocks:
+                  - { name: body }
+              - path: /blog/*
+                blocks:
+                  - { name: body }
+            YAML, null, ['en', 'de']);
+
+        self::assertSame(
+            ['/', '/about', '/blog', '/blog/hello', '/de', '/de/blog', '/de/blog/hello'],
+            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+        );
+
+        $page = $tree->page('/de/blog/hello');
+
+        self::assertNotNull($page);
+        self::assertSame('de/blog/hello', $page->relative);
+        self::assertSame('de/blog/hello', $page->data);
+        self::assertSame('/de/blog/hello/', $page->url());
+        self::assertSame('/blog/hello', $page->routePath());
+        self::assertSame('de', $page->lang);
+        self::assertSame('de-blog-hello', $page->forkKey());
+        self::assertNull($page->pagination);
+
+        $directory = $tree->directory('de/blog/hello');
+
+        self::assertNotNull($directory);
+        self::assertSame('de', $directory->lang);
+        self::assertSame('hello', $directory->name());
+        self::assertSame('/de/blog/hello', $directory->path());
+        self::assertSame('/blog/hello', $directory->routePath());
+        self::assertSame($this->contentPath('blog/hello'), $directory->source);
+        self::assertSame(['title'], array_keys($directory->fields));
+        self::assertSame(['de'], array_keys($directory->translations));
+        self::assertSame(
+            $this->contentPath('blog/hello/title.de.md'),
+            $directory->translation('title', 'de')?->file
+        );
+
+        // "/de/blog" is an ancestor of the mirror and has no translation of its own: it is a
+        // page that falls back to "blog/title.md" (section 27.6).
+        $parent = $tree->directory('de/blog');
+
+        self::assertNotNull($parent);
+        self::assertSame([], $parent->translations);
+        self::assertSame(['title'], array_keys($parent->fields));
+
+        // "about" is not translated, so the German site has no version of it
+        self::assertSame([], $tree->pagesFor('de/about'));
+        self::assertNull($tree->directory('de/about'));
+
+        // a mirror without a route of its own is no loss: only real directories are
+        // reported as skipped, so every route of the site still matched something
+        self::assertSame([], $tree->skipped);
+        self::assertSame([], $tree->warnings);
     }
 
-    private function loader(?BuildCache $cache = null): SiteTreeLoader
+    /**
+     * The translated file of a field never shadows the base file: the default language keeps
+     * reading "title.md" while the version reads "title.de.md" (docs/spec.md, section 27.3).
+     */
+    public function testTranslationsAreKeptApartFromTheBaseFields(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/title.de.md', 'Startseite');
+        $this->write('site/content/body.md', 'Body');
+
+        $tree = $this->tree($this->rootRoute(), null, ['en', 'de']);
+        $directory = $tree->directory('');
+
+        self::assertNotNull($directory);
+        self::assertSame(['body', 'title'], array_keys($directory->fields));
+        self::assertSame($this->contentPath('title.md'), $directory->fields['title']->file);
+        self::assertNull($directory->fields['title']->lang);
+        self::assertSame(['de'], array_keys($directory->translations));
+        self::assertSame('title', $directory->translations['de']['title']->name);
+        self::assertSame('de', $directory->translations['de']['title']->lang);
+        self::assertSame(
+            $this->contentPath('title.de.md'),
+            $directory->translations['de']['title']->file
+        );
+        self::assertNull($directory->translation('title', 'en'));
+        self::assertNull($directory->translation('title', 'fr'));
+        self::assertNull($directory->translation('body', 'de'));
+    }
+
+    /**
+     * The assets of a directory are copied next to the version as well, so "cover.jpg" is
+     * reachable below "/de/blog/hello/" too (docs/spec.md, section 27.8).
+     */
+    public function testAMirrorCopiesTheAssetsOfItsDirectoryUnderThePrefix(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/title.de.md', 'Hallo');
+        $this->write('site/content/blog/hello/cover.jpg', 'jpeg');
+
+        $tree = $this->tree(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+              - path: /blog/*
+                blocks:
+                  - { name: body }
+            YAML, null, ['en', 'de']);
+
+        self::assertSame(
+            [
+                'blog/hello' => [$this->contentPath('blog/hello/cover.jpg')],
+                'de/blog/hello' => [$this->contentPath('blog/hello/cover.jpg')],
+            ],
+            $tree->assets()
+        );
+    }
+
+    /**
+     * Two pages are versions of each other when they answer the same route path and the same
+     * page number; a page without a version gets an empty entry, so a switcher renders no
+     * broken link (docs/spec.md, section 27.9).
+     */
+    public function testAlternatesPairPagesOfTheSameRouteAndPageNumber(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/title.de.md', 'Startseite');
+        $this->write('site/content/blog/a/title.md', 'A');
+        $this->write('site/content/blog/a/title.de.md', 'A DE');
+        $this->write('site/content/blog/b/title.md', 'B');
+
+        $tree = $this->tree(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+              - path: /blog
+                paginate: { per_page: 1 }
+                blocks:
+                  - { name: posts, path: "[]", repeat: page }
+              - path: /blog/*
+                blocks:
+                  - { name: body }
+            YAML, null, ['en', 'de']);
+
+        self::assertSame(
+            ['/blog/', '/blog/page/2/'],
+            array_map(static fn (Page $page): string => $page->url(), $tree->pagesFor('blog'))
+        );
+
+        self::assertSame(['en' => '/', 'de' => '/de/'], $tree->page('/')?->alternates);
+        self::assertSame(['en' => '/', 'de' => '/de/'], $tree->page('/de')?->alternates);
+
+        // only "a" is translated, so the German blog has one page while the English blog has
+        // two: the second page has no version in German
+        self::assertSame(['en' => '/blog/', 'de' => '/de/blog/'], $tree->page('/blog')?->alternates);
+        self::assertSame(['en' => '/blog/page/2/', 'de' => ''], $tree->pagesFor('blog')[1]->alternates);
+        self::assertSame(['en' => '/blog/', 'de' => '/de/blog/'], $tree->page('/de/blog')?->alternates);
+        self::assertSame(1, $tree->page('/de/blog')?->pagination?->total);
+
+        self::assertSame(['en' => '/blog/a/', 'de' => '/de/blog/a/'], $tree->page('/blog/a')?->alternates);
+        self::assertSame(['en' => '/blog/a/', 'de' => '/de/blog/a/'], $tree->page('/de/blog/a')?->alternates);
+        self::assertSame(['en' => '/blog/b/', 'de' => ''], $tree->page('/blog/b')?->alternates);
+    }
+
+    /**
+     * A value of a collection gets a version where at least one of its records is translated:
+     * "de/tags/php" lists the German pages of the records, while a value without a translated
+     * record has no version (docs/spec.md, section 27.5).
+     */
+    public function testCollectionValuesGetAVersionWhereARecordIsTranslated(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/blog/a/title.md', 'A');
+        $this->write('site/content/blog/a/title.de.md', 'A DE');
+        $this->write('site/content/blog/a/tags.md', 'php');
+        $this->write('site/content/blog/b/title.md', 'B');
+        $this->write('site/content/blog/b/tags.md', 'tools');
+
+        $tree = $this->tree(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+              - path: /blog/*
+                blocks:
+                  - { name: body }
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML, null, ['en', 'de']);
+
+        self::assertSame(
+            ['/', '/blog/a', '/blog/b', '/de', '/de/blog/a', '/de/tags/php', '/tags/php', '/tags/tools'],
+            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+        );
+
+        $page = $tree->page('/de/tags/php');
+
+        self::assertNotNull($page);
+        self::assertSame('de/tags/php', $page->relative);
+        self::assertSame('de/tags/php', $page->data);
+        self::assertSame('/tags/php', $page->routePath());
+        self::assertSame('de', $page->lang);
+        self::assertSame('tags', $page->collection);
+        self::assertSame('php', $page->slug);
+        self::assertNull($tree->page('/de/tags/tools'));
+
+        // no route matches "/blog" itself, so neither the base nor the mirror is a page
+        self::assertSame(['/blog/'], $tree->skipped);
+    }
+
+    /**
+     * "page_file" routes write an artifact of the site ("/feed", "/not-found"), not a page a
+     * language could translate (docs/spec.md, section 27.7).
+     */
+    public function testPageFileRoutesAreNotMirrored(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/feed/title.md', 'Feed');
+        $this->write('site/content/feed/title.de.md', 'Feed DE');
+
+        $tree = $this->tree(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+              - path: /feed
+                page_file: feed.xml
+                blocks:
+                  - { name: body }
+            YAML, null, ['en', 'de']);
+
+        self::assertSame(
+            ['/', '/de', '/feed'],
+            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+        );
+        self::assertNull($tree->page('/de/feed'));
+        self::assertSame(['en' => '/feed.xml', 'de' => ''], $tree->page('/feed')?->alternates);
+    }
+
+    public function testRejectsADirectoryThatIsReservedForALanguage(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/title.de.md', 'Startseite');
+        $this->write('site/content/de/title.md', 'Startseite');
+
+        self::assertSame(
+            [
+                'Directory "content/de" is reserved for the language "de":'
+                . ' its pages are built from "<field>.de.<ext>" files.',
+            ],
+            $this->errors($this->rootRoute(), null, ['en', 'de'])
+        );
+    }
+
+    public function testRejectsATranslationOfTheDefaultLanguage(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/title.en.md', 'Home EN');
+
+        self::assertSame(
+            [
+                'Invalid name "content/title.en.md": "en" is the default language'
+                . ' and keeps the base files, use "content/title.md".',
+            ],
+            $this->errors($this->rootRoute(), null, ['en', 'de'])
+        );
+    }
+
+    /**
+     * A typo of a language code is far more likely than a dotted field name on a site of
+     * several languages, so the message names the configured codes (section 27.9).
+     */
+    public function testRejectsAFieldOfAnUnknownLanguage(): void
+    {
+        $this->write('site/content/title.fr.md', 'Accueil');
+
+        self::assertSame(
+            [
+                'Invalid name "content/title.fr.md": "fr" is not a configured language'
+                . ' (languages: en, de), use "content/title-fr.md".',
+            ],
+            $this->errors($this->rootRoute(), null, ['en', 'de'])
+        );
+
+        // a site of one language has no language suffix at all: the dots rule of section 3.2
+        // reports the name
+        self::assertSame(
+            [
+                'Invalid name "content/title.fr.md": dots are not allowed in field names,'
+                . ' use "content/title-fr.md".',
+            ],
+            $this->errors($this->rootRoute(), null, ['en'])
+        );
+    }
+
+    public function testRejectsTwoTranslationsOfOneField(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/title.de.md', 'Startseite');
+        $this->write('site/content/title.de.txt', 'Startseite');
+
+        self::assertSame(
+            ['Duplicate field "title.de" in "content".'],
+            $this->errors($this->rootRoute(), null, ['en', 'de'])
+        );
+    }
+
+    /**
+     * A configured language nobody translated is not an error: the site still builds, and the
+     * warning names the code so the config can lose it (docs/spec.md, section 27.2).
+     */
+    public function testWarnsAboutALanguageWithoutPages(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/body.md', 'Body');
+
+        $tree = $this->tree(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+              - path: /about
+                blocks:
+                  - { name: body }
+            YAML, null, ['en', 'de', 'ru']);
+
+        self::assertSame(
+            [
+                'route "/about" matched nothing',
+                'language "de" has no pages',
+                'language "ru" has no pages',
+            ],
+            $tree->warnings
+        );
+        self::assertSame(['/'], array_map(static fn (Page $page): string => $page->path, $tree->pages));
+    }
+
+    private function tree(string $yaml, ?BuildCache $cache = null, array $languages = []): SiteTree
+    {
+        return $this->loader($cache, $languages)->load($this->schema($yaml));
+    }
+
+    /**
+     * @param list<string> $languages codes of "languages"; empty for a site of one language
+     */
+    private function loader(?BuildCache $cache = null, array $languages = []): SiteTreeLoader
     {
         $this->directory('site/content');
         $this->directory('site/templates');
-        $this->write('site/config.php', <<<'PHP'
-            <?php
 
-            return [
-                'content_dir' => __DIR__ . '/content',
-                'templates_dir' => __DIR__ . '/templates',
-                'output_dir' => __DIR__ . '/../build',
-            ];
-            PHP);
+        $lines = [
+            "'content_dir' => __DIR__ . '/content',",
+            "'templates_dir' => __DIR__ . '/templates',",
+            "'output_dir' => __DIR__ . '/../build',",
+        ];
+
+        if ($languages !== []) {
+            $lines[] = "'languages' => ['" . implode("', '", $languages) . "'],";
+        }
+
+        $this->write('site/config.php', "<?php\n\nreturn [\n    " . implode("\n    ", $lines) . "\n];\n");
 
         return new SiteTreeLoader(SiteConfig::fromFile($this->path('site/config.php')), $cache);
     }
@@ -791,12 +1163,14 @@ final class SiteTreeLoaderTest extends TestCase
     }
 
     /**
+     * @param list<string> $languages codes of "languages"
+     *
      * @return list<string>
      */
-    private function errors(string $yaml, ?BuildCache $cache = null): array
+    private function errors(string $yaml, ?BuildCache $cache = null, array $languages = []): array
     {
         try {
-            $this->tree($yaml, $cache);
+            $this->tree($yaml, $cache, $languages);
         } catch (ForkGenException $error) {
             return explode(PHP_EOL, $error->getMessage());
         }

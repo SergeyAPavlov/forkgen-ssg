@@ -413,10 +413,122 @@ final class SiteGeneratorTest extends TestCase
         self::assertSame(2, $report->reused);
     }
 
+    /**
+     * A language version is written under its prefix, copies the assets of the directory it
+     * mirrors, and names its own language (docs/spec.md, sections 27.4 to 27.9).
+     */
+    public function testBuildsLanguageVersionsUnderThePrefix(): void
+    {
+        $this->writePage('', 'Home');
+        $this->writePage('about', 'About');
+        $this->write('content/title.de.md', "# Startseite\n");
+        $this->write('content/about/title.de.md', "# Über uns\n");
+        $this->write('content/about/cover.jpg', 'jpeg');
+        $this->write(
+            'templates/page.html',
+            '<html lang="{{ page.lang }}">{{ page.alternate.en }}|{{ page.alternate.de }}</html>'
+        );
+        $this->writeRoutes(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: hero, template: page }
+              - path: /about
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
+
+        $report = $this->generator(languages: ['en', 'de'])->build();
+
+        self::assertFalse($report->hasFailures());
+        self::assertSame(['/', '/about/', '/de/', '/de/about/'], $report->written);
+        self::assertSame('<html lang="en">/|/de/</html>', $this->read('build/index.html'));
+        self::assertSame('<html lang="de">/|/de/</html>', $this->read('build/de/index.html'));
+        self::assertSame(
+            '<html lang="en">/about/|/de/about/</html>',
+            $this->read('build/about/index.html')
+        );
+        self::assertSame(
+            '<html lang="de">/about/|/de/about/</html>',
+            $this->read('build/de/about/index.html')
+        );
+        self::assertSame('jpeg', $this->read('build/about/cover.jpg'));
+        self::assertSame('jpeg', $this->read('build/de/about/cover.jpg'));
+        self::assertSame([], $report->warnings);
+    }
+
+    /**
+     * A translation is content of its own: editing "title.de.md" rebuilds the German version
+     * and leaves the default language alone (docs/spec.md, sections 25.3 and 27.6).
+     */
+    public function testIncrementalBuildRebuildsOnlyTheChangedLanguageVersion(): void
+    {
+        $this->writePage('', 'Home');
+        $this->writePage('about', 'About');
+        $this->write('content/title.de.md', "# Startseite\n");
+        $this->write('templates/page.html', '<html lang="{{ page.lang }}">{{ title }}</html>');
+        $this->writeRoutes(<<<'YAML'
+            routes:
+              - path: /**
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
+
+        $this->generator(incremental: true, languages: ['en', 'de'])->build();
+
+        $this->write('content/title.de.md', "# Willkommen\n");
+
+        $report = $this->generator(incremental: true, languages: ['en', 'de'])->build();
+
+        self::assertSame(['/de/'], $report->written);
+        self::assertSame(2, $report->reused);
+        self::assertStringContainsString('Willkommen', $this->read('build/de/index.html'));
+        self::assertStringContainsString('Home', $this->read('build/index.html'));
+    }
+
+    /**
+     * A listing is sorted by the field the page shows: the German version of a repeater is
+     * ordered by the German titles, the default version by the base ones, so one order can
+     * never be the order of another language (docs/spec.md, section 27.6). The items show
+     * "dir.name", otherwise the sorted text would be the sort key in any order.
+     */
+    public function testLanguageVersionSortsByItsOwnFields(): void
+    {
+        $this->writePage('', 'Home');
+        $this->write('content/title.de.md', "# Startseite\n");
+        $this->write('content/_shared/a/title.md', "# Apple\n");
+        $this->write('content/_shared/a/title.de.md', "# Zitrone\n");
+        $this->write('content/_shared/b/title.md', "# Zitrone\n");
+        $this->write('content/_shared/b/title.de.md', "# Apfel\n");
+        $this->write('templates/page.html', '{{ title }}');
+        $this->write('templates/item.html', '{{ dir.name }}');
+        $this->writeRoutes(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: hero, template: page }
+                  - name: list
+                    path: "/_shared[]"
+                    repeat: all
+                    sort: title
+                    template: item
+                    separator: "|"
+            YAML);
+
+        $report = $this->generator(languages: ['en', 'de'])->build();
+
+        self::assertFalse($report->hasFailures(), implode("\n", $report->failures));
+        self::assertSame(['/', '/de/'], $report->written);
+        self::assertStringContainsString('a|b', $this->read('build/index.html'));
+        self::assertStringContainsString('<h1>Startseite</h1>', $this->read('build/de/index.html'));
+        self::assertStringContainsString('b|a', $this->read('build/de/index.html'));
+    }
+
     private function generator(
         ?string $assetsDir = null,
         ?string $outputDir = null,
         bool $incremental = false,
+        array $languages = [],
     ): SiteGenerator
     {
         $this->writeDefaultSite();
@@ -428,6 +540,7 @@ final class SiteGeneratorTest extends TestCase
             routesFile: $this->path('routes.yaml'),
             assetsDir: $assetsDir,
             incremental: $incremental,
+            languages: $languages,
         ));
     }
 

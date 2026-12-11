@@ -228,7 +228,7 @@ final class PageFingerprintTest extends TestCase
         self::assertTrue($php['cacheable']);
         self::assertSame($php, $this->fingerprintOf('tags/php'));
         self::assertNotSame($php['key'], $tools['key']);
-        self::assertSame(4, PageFingerprint::VERSION);
+        self::assertSame(5, PageFingerprint::VERSION);
     }
 
     /**

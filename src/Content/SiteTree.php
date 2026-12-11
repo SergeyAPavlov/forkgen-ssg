@@ -71,26 +71,24 @@ final class SiteTree
     }
 
     /**
-     * Files of the content tree that are copied to the output as is (section 10.2):
-     * service and hidden directories are excluded.
+     * Files of the content tree that are copied to the output as is (section 10.2), keyed by
+     * the path of the directory they belong to; service and hidden directories are excluded.
+     * A language version copies the assets of the directory it mirrors under its prefix, so
+     * "cover.jpg" sits next to "/en/blog/hello/" as well (section 27.8).
      *
-     * @return list<string> absolute paths
+     * @return array<string, list<string>> directory relative path => absolute asset paths
      */
     public function assets(): array
     {
         $assets = [];
 
-        foreach ($this->directories as $directory) {
-            if ($directory->service) {
+        foreach ($this->directories as $relative => $directory) {
+            if ($directory->service || $directory->assets === []) {
                 continue;
             }
 
-            foreach ($directory->assets as $asset) {
-                $assets[] = $asset;
-            }
+            $assets[(string) $relative] = $directory->assets;
         }
-
-        sort($assets);
 
         return $assets;
     }

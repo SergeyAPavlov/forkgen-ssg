@@ -388,7 +388,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Undefined built-in value "page.foo" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url).'
+            'Undefined built-in value "page.foo" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url, page.lang, page.alternate.<code>).'
         );
 
         $this->resolver()->html('page.foo', $this->scope('blog', null, null, null, new Pagination(1, 2, 'blog')));
@@ -524,6 +524,149 @@ final class FieldResolverTest extends TestCase
     }
 
     /**
+     * The translated file wins in a version, the base file stays the field of the default
+     * language, and a field without a translation falls back to the base file
+     * (docs/spec.md, section 27.6).
+     */
+    public function testTranslationWinsOverTheBaseField(): void
+    {
+        $this->write('site/content/blog/hello/title.md', "# Hello\n");
+        $this->write('site/content/blog/hello/title.de.md', "# Hallo\n");
+        $this->write('site/content/blog/hello/body.md', "Body\n");
+        $resolver = $this->resolver([], ["'languages' => ['en', 'de'],"]);
+        $base = $this->scope('blog/hello');
+        $german = $this->scope('de/blog/hello');
+
+        self::assertSame("<h1>Hello</h1>\n", $resolver->html('title', $base));
+        self::assertSame('Hello', $resolver->text('title', $base));
+        self::assertSame("<h1>Hallo</h1>\n", $resolver->html('title', $german));
+        self::assertSame('Hallo', $resolver->text('title', $german));
+
+        // "body.md" has no translation: the version renders the base field
+        self::assertSame("<p>Body</p>\n", $resolver->html('body', $german));
+
+        self::assertTrue($resolver->has('title', $german));
+        self::assertTrue($resolver->has('body', $german));
+    }
+
+    /**
+     * A fenced div of a translated field replaces the div of the same name in the base field:
+     * both languages may name one section "note" (docs/spec.md, section 27.6).
+     */
+    public function testTranslatedFencedDivReplacesTheBaseDiv(): void
+    {
+        $this->write('site/content/blog/hello/body.md', "# Hello\n\n::: note\nEnglish note.\n:::\n");
+        $this->write('site/content/blog/hello/body.de.md', "# Hallo\n\n::: note\nDeutscher Hinweis.\n:::\n");
+        $resolver = $this->resolver([], ["'languages' => ['en', 'de'],"]);
+
+        self::assertStringContainsString(
+            'English note.',
+            $resolver->html('note', $this->scope('blog/hello'))
+        );
+        self::assertStringContainsString(
+            'Deutscher Hinweis.',
+            $resolver->html('note', $this->scope('de/blog/hello'))
+        );
+        self::assertStringNotContainsString(
+            'English note.',
+            $resolver->html('note', $this->scope('de/blog/hello'))
+        );
+        self::assertStringContainsString('Hallo', $resolver->html('body', $this->scope('de/blog/hello')));
+    }
+
+    /**
+     * "site.lang" is the default language, "page.lang" the language of the page being
+     * rendered (docs/spec.md, section 27.7).
+     */
+    public function testSiteLangAndPageLang(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/title.de.md', 'Startseite');
+        $resolver = $this->resolver([], ["'languages' => ['en', 'de'],"]);
+
+        $home = $this->scope('', pageObject: $this->tree?->page('/'));
+        $german = $this->scope('de', pageObject: $this->tree?->page('/de'));
+
+        self::assertSame('en', $resolver->html('site.lang', $home));
+        self::assertSame('en', $resolver->html('page.lang', $home));
+        self::assertSame('en', $resolver->html('site.lang', $german));
+        self::assertSame('de', $resolver->html('page.lang', $german));
+    }
+
+    /**
+     * "page.alternate.<code>" is the link to the version of the page in another language, and
+     * empty where the page has no version (docs/spec.md, section 27.9).
+     */
+    public function testAlternateLinksOfAPage(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/title.de.md', 'Startseite');
+        $this->write('site/content/about/title.md', 'About');
+        $resolver = $this->resolver([], ["'languages' => ['en', 'de'],"]);
+
+        $home = $this->scope('', pageObject: $this->tree?->page('/'));
+        $german = $this->scope('de', pageObject: $this->tree?->page('/de'));
+        $about = $this->scope('about', pageObject: $this->tree?->page('/about'));
+
+        self::assertSame('/de/', $resolver->html('page.alternate.de', $home));
+        self::assertSame('/', $resolver->html('page.alternate.en', $home));
+        self::assertSame('/', $resolver->html('page.alternate.en', $german));
+        self::assertSame('/de/', $resolver->html('page.alternate.de', $german));
+
+        // "about" is not translated: the German switcher gets no link for it
+        self::assertSame('/about/', $resolver->html('page.alternate.en', $about));
+        self::assertSame('', $resolver->html('page.alternate.de', $about));
+    }
+
+    public function testAlternateRequiresAConfiguredLanguage(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $resolver = $this->resolver([], ["'languages' => ['en', 'de'],"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Undefined built-in value "page.alternate.fr" (known: page.alternate.en, page.alternate.de).'
+        );
+
+        $resolver->html('page.alternate.fr', $this->scope('', pageObject: $this->tree?->page('/')));
+    }
+
+    public function testAlternateRequiresALanguage(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $resolver = $this->resolver([], ["'languages' => ['en', 'de'],"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Built-in value "page.alternate" requires a language (known: page.alternate.en, page.alternate.de).'
+        );
+
+        $resolver->html('page.alternate', $this->scope('', pageObject: $this->tree?->page('/')));
+    }
+
+    public function testLanguageBuiltinsRequireLanguages(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $resolver = $this->resolver();
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Built-in value "site.lang" requires "languages" in the config.');
+
+        $resolver->html('site.lang', $this->scope(''));
+    }
+
+    public function testAlternateWithoutLanguagesInTheConfigThrows(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $resolver = $this->resolver();
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Built-in value "page.alternate" requires "languages" in the config.');
+
+        $resolver->html('page.alternate.de', $this->scope(''));
+    }
+
+    /**
      * Site with a tags collection and the pages of its values (docs/spec.md, section 26.4).
      */
     private function collectionResolver(): FieldResolver
@@ -640,6 +783,7 @@ final class FieldResolverTest extends TestCase
         ?int $index = null,
         ?int $count = null,
         ?Pagination $pagination = null,
+        ?Page $pageObject = null,
     ): FieldScope {
         self::assertNotNull($this->tree);
 
@@ -649,7 +793,14 @@ final class FieldResolverTest extends TestCase
         self::assertNotNull($blockDirectory);
         self::assertNotNull($pageDirectory);
 
-        return new FieldScope($blockDirectory, $pageDirectory, $index, $count, $pagination);
+        return new FieldScope(
+            $blockDirectory,
+            $pageDirectory,
+            $index,
+            $count,
+            $pagination,
+            page: $pageObject,
+        );
     }
 
     private function directory(string $relative): string

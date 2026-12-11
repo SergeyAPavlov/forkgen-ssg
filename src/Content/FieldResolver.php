@@ -42,6 +42,9 @@ final class FieldResolver
 
     /**
      * Field value as HTML: Markdown is rendered, ".html" is kept as is, ".txt" becomes paragraphs.
+     *
+     * The language of the scope decides which file wins (section 27.6): the translation
+     * "<field>.<lang>.<ext>" when the directory has one, the base field otherwise.
      */
     public function html(string $name, FieldScope $scope): string
     {
@@ -51,16 +54,16 @@ final class FieldResolver
             return $builtin;
         }
 
-        $this->divValues($scope->directory);
-
-        $field = $scope->directory->field($name);
+        $lang = $scope->lang();
+        $divs = $this->divValues($scope->directory, $lang);
+        $field = self::field($scope->directory, $name, $lang);
 
         if ($field !== null) {
             return $this->document($field)['html'];
         }
 
-        if (isset($this->divs[$scope->directory->source][$name])) {
-            return $this->divs[$scope->directory->source][$name];
+        if (isset($divs[$name])) {
+            return $divs[$name];
         }
 
         throw new ForkGenException(sprintf(
@@ -118,11 +121,42 @@ final class FieldResolver
             return true;
         }
 
-        if ($scope->directory->field($name) !== null) {
+        $lang = $scope->lang();
+
+        if (self::field($scope->directory, $name, $lang) !== null) {
             return true;
         }
 
-        return isset($this->divValues($scope->directory)[$name]);
+        return isset($this->divValues($scope->directory, $lang)[$name]);
+    }
+
+    /**
+     * Field file of a scope language: the translation when the directory has one, the base
+     * field otherwise (section 27.6). Null is the default language, whose fields are the
+     * base files.
+     */
+    private static function field(ContentDirectory $directory, string $name, ?string $lang): ?FieldFile
+    {
+        if ($lang !== null) {
+            $translation = $directory->translation($name, $lang);
+
+            if ($translation !== null) {
+                return $translation;
+            }
+        }
+
+        return $directory->field($name);
+    }
+
+    /**
+     * Fields of one language of a directory: the base fields, or the files that translate
+     * them (section 27.5).
+     *
+     * @return array<string, FieldFile>
+     */
+    private static function fields(ContentDirectory $directory, ?string $lang): array
+    {
+        return $lang === null ? $directory->fields : ($directory->translations[$lang] ?? []);
     }
 
     private function builtin(string $name, FieldScope $scope): ?string
@@ -140,6 +174,10 @@ final class FieldResolver
 
             if ($key === 'assets_url') {
                 return $this->assetsUrl($scope);
+            }
+
+            if ($key === 'lang') {
+                return $this->defaultLanguage('site.lang');
             }
 
             if ($key !== '' && array_key_exists($key, $this->schema->vars)) {
@@ -227,12 +265,14 @@ final class FieldResolver
     }
 
     /**
-     * "page.base", "page.index", "page.url" and "page.value" exist on every page: they are
-     * the origin of the link form of section 22.4, the canonical URL of section 24.2 and the
-     * value of a collection page (section 26.6). "page.number", "page.total",
-     * "page.prev_url" and "page.next_url" exist only on a paginated route (section 19.1);
-     * the URLs are canonical in the model and converted here, so "file" style page links
-     * carry "index.html" and stay empty on the first and the last page.
+     * "page.base", "page.index", "page.url", "page.value", "page.lang" and
+     * "page.alternate.<code>" exist on every page: they are the origin of the link form of
+     * section 22.4, the canonical URL of section 24.2, the value of a collection page
+     * (section 26.6), the language of the page and the URLs of its other versions (section
+     * 27.9). "page.number", "page.total", "page.prev_url" and "page.next_url" exist only on
+     * a paginated route (section 19.1); the URLs are canonical in the model and converted
+     * here, so "file" style page links carry "index.html" and stay empty on the first and
+     * the last page.
      */
     private function pageValue(string $key, FieldScope $scope): string
     {
@@ -252,6 +292,14 @@ final class FieldResolver
                 $this->config->basePath,
                 $pageUrl
             );
+        }
+
+        if ($key === 'lang') {
+            return $scope->page?->lang ?? $scope->lang() ?? $this->defaultLanguage('page.lang');
+        }
+
+        if ($key === 'alternate' || str_starts_with($key, 'alternate.')) {
+            return $this->alternate($key, $scope, $pageUrl);
         }
 
         if ($key === 'value') {
@@ -281,10 +329,74 @@ final class FieldResolver
             'prev_url' => $this->urls->link($pagination->prevUrl(), $pageUrl),
             'next_url' => $this->urls->link($pagination->nextUrl(), $pageUrl),
             default => throw new ForkGenException(sprintf(
-                'Undefined built-in value "page.%s" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url).',
+                'Undefined built-in value "page.%s" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url, page.lang, page.alternate.<code>).',
                 $key
             )),
         };
+    }
+
+    /**
+     * "page.alternate.<code>": the link-form URL of the same page in another language
+     * (section 27.9). A page without a version in that language answers with an empty
+     * string, so a switcher renders no link instead of a broken one; the page of that
+     * language itself answers with its own URL, so the switcher can mark it as current.
+     * The set of codes is the closed set of "languages": a code that is not configured is
+     * an error with the known codes, not a silent empty string.
+     */
+    private function alternate(string $key, FieldScope $scope, string $pageUrl): string
+    {
+        $languages = $this->config->languages;
+
+        if ($languages === []) {
+            throw new ForkGenException(
+                'Built-in value "page.alternate" requires "languages" in the config.'
+            );
+        }
+
+        $known = implode(', ', array_map(
+            static fn (string $code): string => 'page.alternate.' . $code,
+            $languages
+        ));
+
+        $language = $key === 'alternate' ? '' : substr($key, strlen('alternate.'));
+
+        if ($language === '') {
+            throw new ForkGenException(sprintf(
+                'Built-in value "page.alternate" requires a language (known: %s).',
+                $known
+            ));
+        }
+
+        if (!in_array($language, $languages, true)) {
+            throw new ForkGenException(sprintf(
+                'Undefined built-in value "page.alternate.%s" (known: %s).',
+                $language,
+                $known
+            ));
+        }
+
+        $url = $scope->page?->alternates[$language] ?? '';
+
+        return $url === '' ? '' : $this->urls->link($url, $pageUrl);
+    }
+
+    /**
+     * Code of the default language for "site.lang" and "page.lang": without "languages"
+     * there is no language to name, and an empty string would be a broken "lang"
+     * attribute instead of a diagnostic (section 27.7).
+     */
+    private function defaultLanguage(string $builtin): string
+    {
+        $language = $this->config->defaultLanguage();
+
+        if ($language === null) {
+            throw new ForkGenException(sprintf(
+                'Built-in value "%s" requires "languages" in the config.',
+                $builtin
+            ));
+        }
+
+        return $language;
     }
 
     private function itemValue(string $name, FieldScope $scope): string
@@ -356,60 +468,75 @@ final class FieldResolver
     }
 
     /**
-     * Divs of one directory, keyed by name. A broken div, a reserved name and a collision
-     * are already rejected by the validation phase (SiteTreeLoader::validateFencedDivs());
-     * the checks below stay as a guard for resolvers built without a validated tree.
+     * Divs of one language of a directory, keyed by name. A broken div, a reserved name and
+     * a collision are already rejected by the validation phase
+     * (SiteTreeLoader::validateFencedDivs()); the checks below stay as a guard for resolvers
+     * built without a validated tree.
+     *
+     * The base divs come first, then the translated ones: a translated div shadows a base
+     * div of the same name, and a collision is only an error inside one language (section
+     * 27.6).
      *
      * @return array<string, string>
      */
-    private function divValues(ContentDirectory $directory): array
+    private function divValues(ContentDirectory $directory, ?string $lang = null): array
     {
-        if (isset($this->divs[$directory->source])) {
-            return $this->divs[$directory->source];
+        $key = $directory->source . "\0" . ($lang ?? '');
+
+        if (isset($this->divs[$key])) {
+            return $this->divs[$key];
         }
 
         $divs = [];
+        $base = $directory->fields;
 
-        foreach ($directory->fields as $field) {
-            if (!$field->isMarkdown()) {
-                continue;
-            }
+        foreach ($lang === null ? [null] : [null, $lang] as $current) {
+            $fields = self::fields($directory, $current);
+            $names = [];
 
-            foreach ($this->document($field)['divs'] as $div) {
-                if (FieldNames::isReserved($div['name'])) {
-                    throw new ForkGenException(sprintf(
-                        'Field name "%s" is reserved in "%s".',
-                        $div['name'],
-                        $this->displayDirectory($directory)
-                    ));
+            foreach ($fields as $field) {
+                if (!$field->isMarkdown()) {
+                    continue;
                 }
 
-                if ($directory->field($div['name']) !== null || isset($divs[$div['name']])) {
-                    throw new ForkGenException(sprintf(
-                        'Duplicate field "%s" in "%s".',
-                        $div['name'],
-                        $this->displayDirectory($directory)
-                    ));
-                }
+                foreach ($this->document($field)['divs'] as $div) {
+                    if (FieldNames::isReserved($div['name'])) {
+                        throw new ForkGenException(sprintf(
+                            'Field name "%s" is reserved in "%s".',
+                            $div['name'],
+                            $this->displayDirectory($directory)
+                        ));
+                    }
 
-                $divs[$div['name']] = $div['html'];
+                    if (isset($base[$div['name']]) || isset($fields[$div['name']]) || isset($names[$div['name']])) {
+                        throw new ForkGenException(sprintf(
+                            'Duplicate field "%s" in "%s".',
+                            $div['name'],
+                            $this->displayDirectory($directory)
+                        ));
+                    }
+
+                    $names[$div['name']] = true;
+                    $divs[$div['name']] = $div['html'];
+                }
             }
         }
 
-        return $this->divs[$directory->source] = $divs;
+        return $this->divs[$key] = $divs;
     }
 
     /**
-     * Names a template may use in this scope, in report order: fields and fenced divs
-     * sorted, then the built-in groups available here.
+     * Names of a template may use in this scope, in report order: fields — base and
+     * translated — and fenced divs sorted, then the built-in groups available here.
      *
      * @return list<string>
      */
     public function known(FieldScope $scope): array
     {
-        $known = array_keys($scope->directory->fields);
+        $lang = $scope->lang();
+        $known = array_keys(self::fields($scope->directory, $lang) + $scope->directory->fields);
 
-        foreach ($this->divValues($scope->directory) as $name => $html) {
+        foreach ($this->divValues($scope->directory, $lang) as $name => $html) {
             $known[] = $name;
         }
 
@@ -426,6 +553,10 @@ final class FieldResolver
             $known[] = 'site.*';
         }
 
+        if ($this->config->languages !== []) {
+            $known[] = 'site.lang';
+        }
+
         if ($this->config->env !== []) {
             $known[] = 'env.*';
         }
@@ -437,7 +568,8 @@ final class FieldResolver
         }
 
         // "page.base" and "page.index" exist on every page, the pagination values on a
-        // paginated route only (sections 8 and 22.4).
+        // paginated route only (sections 8 and 22.4), the alternates where there are
+        // languages (section 27.9).
         $known[] = 'page.*';
 
         return $known;

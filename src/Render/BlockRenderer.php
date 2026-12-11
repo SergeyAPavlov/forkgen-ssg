@@ -77,23 +77,30 @@ final class BlockRenderer
             throw new BlockRenderException(
                 blockNumber: $number,
                 blockName: $block->name,
-                source: $this->fieldSource($directory, $block->name),
+                source: $this->fieldSource($directory, $block->name, $scope->lang()),
                 reason: $error->getMessage(),
             );
         }
     }
 
     /**
-     * Source of a field block for the report: the field file, or the file the field would
-     * have had (docs/spec.md, section 12.2 shows "content/blog/hello/body.md").
+     * Source of a field block for the report: the field file — the translation when the page
+     * is rendered in another language — or the file the field would have had
+     * (docs/spec.md, section 12.2 shows "content/blog/hello/body.md").
      */
-    private function fieldSource(ContentDirectory $directory, string $name): string
+    private function fieldSource(ContentDirectory $directory, string $name, ?string $lang): string
     {
-        $field = $directory->field($name);
+        $field = ($lang === null ? null : $directory->translation($name, $lang)) ?? $directory->field($name);
 
-        return $field === null
-            ? $this->displayDirectory($directory) . '/' . $name . '.md'
-            : $this->resolver->displayFile($field->file);
+        if ($field !== null) {
+            return $this->resolver->displayFile($field->file);
+        }
+
+        // A language version shows the path below the real directory, not the prefix it is
+        // served from: the hint names a file the author could create (section 27.6).
+        $base = $this->tree->directory(ltrim($directory->routePath(), '/')) ?? $directory;
+
+        return $this->displayDirectory($base) . '/' . $name . ($lang === null ? '' : '.' . $lang) . '.md';
     }
 
     /**
@@ -148,7 +155,7 @@ final class BlockRenderer
         $items = $block->collection === null
             ? Subdirectories::of($this->tree, $this->directory($route, $block, $page))
             : $this->collectionRecords($route, $block, $page);
-        $items = $this->sort($items, $block, $pageDirectory, $number);
+        $items = $this->sort($items, $block, $pageDirectory, $number, $page->lang);
         $items = $block->paginated
             ? self::pageSlice($items, $route, $page, $block)
             : self::slice($items, $block->range);
@@ -283,7 +290,7 @@ final class BlockRenderer
                 blockNumber: $number,
                 blockName: $block->name,
                 itemPath: $item->path(),
-                source: $this->fieldSource($item, $block->name),
+                source: $this->fieldSource($item, $block->name, $scope->lang()),
                 reason: $error->getMessage(),
             );
         }
@@ -293,16 +300,25 @@ final class BlockRenderer
      * Items sorted by the sort key; ties are resolved by "dir.name" ascending, so the
      * order never depends on the file system (docs/spec.md, section 9.3).
      *
+     * "language" is the language of the page (section 27.6): the items are sorted by the
+     * field the page shows, so a German listing is ordered by German titles and not by the
+     * default-language ones. Items of a mirror bring their language themselves.
+     *
      * @param list<ContentDirectory> $items
      *
      * @return list<ContentDirectory>
      */
-    private function sort(array $items, BlockDefinition $block, ContentDirectory $pageDirectory, int $number): array
-    {
+    private function sort(
+        array $items,
+        BlockDefinition $block,
+        ContentDirectory $pageDirectory,
+        int $number,
+        ?string $language = null,
+    ): array {
         $keys = [];
 
         foreach ($items as $item) {
-            $keys[$item->source] = $this->sortValue($block->sort, $item, $pageDirectory, $block, $number);
+            $keys[$item->source] = $this->sortValue($block->sort, $item, $pageDirectory, $block, $number, $language);
         }
 
         usort($items, static function (ContentDirectory $left, ContentDirectory $right) use ($keys, $block): int {
@@ -324,6 +340,7 @@ final class BlockRenderer
         ContentDirectory $pageDirectory,
         BlockDefinition $block,
         int $number,
+        ?string $language = null,
     ): string {
         $builtin = match ($key) {
             'dir.name' => $item->name(),
@@ -337,7 +354,7 @@ final class BlockRenderer
             return $builtin;
         }
 
-        $scope = new FieldScope($item, $pageDirectory);
+        $scope = new FieldScope($item, $pageDirectory, lang: $language);
 
         try {
             if (!$this->resolver->has($key, $scope)) {

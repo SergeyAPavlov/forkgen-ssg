@@ -17,8 +17,14 @@ namespace ForkGen\Content;
  * "relative" is the model path — URL, output file, fork key, pagination segments — and
  * "data" is the directory the page renders (section 26.1). The two differ only for a
  * page without its own content directory: a collection page ("tags/php" renders the
- * generated directory of the same path) and, later, a language version
- * ("/en/blog/hello/" renders "blog/hello").
+ * generated directory of the same path) and a language version ("/en/blog/hello/"
+ * renders the mirror "en/blog/hello", section 27.5). "routePath" is the path a route
+ * matched: the model path without the language prefix, so a language version matches the
+ * route of the directory it mirrors.
+ *
+ * "alternates" maps a language code to the URL of the version of the same page: the tree
+ * loader fills it once every page is known (section 27.9). Every configured code has an
+ * entry, an empty string where the page has no version in that language.
  */
 final class Page
 {
@@ -27,6 +33,9 @@ final class Page
      * for a page built from a collection or from a translation (section 26.1).
      */
     public readonly string $data;
+
+    /** @var array<string, string> language code => URL of the same page in that language */
+    public array $alternates = [];
 
     public function __construct(
         public readonly string $path,
@@ -38,8 +47,22 @@ final class Page
         public readonly ?string $collection = null,
         public readonly ?string $slug = null,
         public readonly ?string $value = null,
+        public readonly ?string $lang = null,
+        ?string $routePath = null,
     ) {
         $this->data = $data ?? $relative;
+        $this->routePath = $routePath ?? $path;
+    }
+
+    private readonly string $routePath;
+
+    /**
+     * Path a route matches (section 27.5): the model path for the default language, the
+     * mirrored path for a language version ("/en/blog" matches the route of "/blog").
+     */
+    public function routePath(): string
+    {
+        return $this->routePath;
     }
 
     /**
