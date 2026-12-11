@@ -7,7 +7,6 @@ namespace ForkGen\Schema;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Render\TemplateScanner;
-use ForkGen\Support\Path;
 use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -30,24 +29,11 @@ final class SchemaLoader
 
     private const ROUTE_KEYS = ['path', 'paginate', 'blocks', 'page_file', 'collection'];
 
-    private const BLOCK_KEYS = [
-        'name', 'path', 'template', 'repeat', 'sort', 'order', 'wrap', 'empty', 'separator',
-        'collection',
-    ];
-
-    private const COLLECTION_KEYS = ['source', 'field', 'group'];
-
-    private const REPEATER_KEYS = ['sort', 'order', 'wrap', 'empty', 'separator'];
-
-    private const RESERVED_NAMES = ['site', 'dir', 'env', 'now', 'item', 'page'];
-
     /**
      * Top-level var names owned by built-in values (docs/spec.md, section 8): a var
      * "base_path" would be shadowed by "site.base_path", so it is rejected instead.
      */
     private const RESERVED_VARS = ['base_path', 'assets_url'];
-
-    private const DIR_SORT_KEYS = ['dir.name', 'dir.path', 'dir.url', 'dir.mtime'];
 
     /** @var list<string> */
     private array $errors = [];
@@ -55,11 +41,14 @@ final class SchemaLoader
     /** @var list<string> */
     private array $warnings = [];
 
-    /** @var array<string, true> collections already used by a route (section 26.4) */
-    private array $collectionRoutes = [];
+    private readonly CollectionLoader $collections;
+
+    private readonly BlockLoader $blocks;
 
     public function __construct(private readonly SiteConfig $config)
     {
+        $this->collections = new CollectionLoader();
+        $this->blocks = new BlockLoader($config);
     }
 
     public function load(): Schema
@@ -79,7 +68,6 @@ final class SchemaLoader
 
         $this->errors = [];
         $this->warnings = [];
-        $this->collectionRoutes = [];
 
         $vars = [];
         $routes = [];
@@ -98,7 +86,7 @@ final class SchemaLoader
 
             $vars = array_key_exists('vars', $data) ? $this->vars($data['vars'], $file) : [];
             $collections = array_key_exists('collections', $data)
-                ? $this->collections($data['collections'], $file)
+                ? $this->collections->collections($data['collections'], $file, $this->errors)
                 : [];
             $routes = $this->routes($data['routes'] ?? null, $file, $collections);
         }
@@ -207,7 +195,7 @@ final class SchemaLoader
             }
 
             if (is_array($leaf)) {
-                if (array_is_list($leaf) || $leaf === []) {
+                if (array_is_list($leaf)) {
                     $this->errors[] = sprintf('Var "%s" in "%s" must be a scalar, lists are not allowed.', $path, $file);
 
                     continue;
@@ -233,248 +221,6 @@ final class SchemaLoader
             $flat[$path] = $leaf;
         }
     }
-
-    /**
-     * "collections": a map "name => description" (section 26.4). A collection names the
-     * directories that hold records, the field with the values and, optionally, a date
-     * group: the same field turns into month or year pages.
-     *
-     * @return array<string, Collection>
-     */
-    private function collections(mixed $value, string $file): array
-    {
-        if (!is_array($value) || array_is_list($value)) {
-            $this->errors[] = sprintf('Schema "%s": "collections" must be a map.', $file);
-
-            return [];
-        }
-
-        $collections = [];
-
-        foreach ($value as $name => $data) {
-            $collection = $this->collection((string) $name, $data, $file);
-
-            if ($collection !== null) {
-                $collections[$collection->name] = $collection;
-            }
-        }
-
-        return $collections;
-    }
-
-    private function collection(string $name, mixed $data, string $file): ?Collection
-    {
-        if (!Route::isDirectoryName($name)) {
-            $this->errors[] = sprintf('Invalid collection name "%s" in "%s".', $name, $file);
-
-            return null;
-        }
-
-        if (!is_array($data) || ($data !== [] && array_is_list($data))) {
-            $this->errors[] = sprintf('Collection "%s" in "%s" must be a map.', $name, $file);
-
-            return null;
-        }
-
-        foreach (array_keys($data) as $key) {
-            if (!in_array($key, self::COLLECTION_KEYS, true)) {
-                $this->errors[] = sprintf('Unknown key "%s" in collection "%s".', (string) $key, $name);
-            }
-        }
-
-        $source = $this->collectionSource($data['source'] ?? null, $name);
-        $field = $this->collectionField($data['field'] ?? null, $name);
-        $group = $this->collectionGroup($data, $name);
-
-        if ($source === null || $field === null) {
-            return null;
-        }
-
-        return new Collection($name, $source, $field, $group);
-    }
-
-    /**
-     * "source": the pattern of the record directories, the same patterns as a route path
-     * (section 4.3). Returns null when the key is absent or broken.
-     */
-    private function collectionSource(mixed $value, string $name): ?string
-    {
-        if (!is_string($value) || trim($value) === '') {
-            $this->errors[] = sprintf('Collection "%s" must declare "source".', $name);
-
-            return null;
-        }
-
-        $reason = Route::pathError($value);
-
-        if ($reason !== null) {
-            $this->errors[] = sprintf('Invalid "source" "%s" in collection "%s": %s.', $value, $name, $reason);
-
-            return null;
-        }
-
-        return Route::normalizePath($value);
-    }
-
-    /**
-     * "field": the name of the field whose values build the collections of the records.
-     * Returns null when the key is absent or broken.
-     */
-    private function collectionField(mixed $value, string $name): ?string
-    {
-        if (!is_string($value) || trim($value) === '') {
-            $this->errors[] = sprintf('Collection "%s" must declare "field".', $name);
-
-            return null;
-        }
-
-        if (!self::isFieldName(trim($value))) {
-            $this->errors[] = sprintf('Invalid field name "%s" in collection "%s".', trim($value), $name);
-
-            return null;
-        }
-
-        return trim($value);
-    }
-
-    /**
-     * "group": "month" or "year" turns the values into date periods; without it a value is
-     * a value (tags). Returns null when the key is absent or broken.
-     *
-     * @param array<mixed> $data
-     */
-    private function collectionGroup(array $data, string $name): ?string
-    {
-        if (!array_key_exists('group', $data)) {
-            return null;
-        }
-
-        $group = $data['group'];
-
-        if ($group === Collection::GROUP_MONTH || $group === Collection::GROUP_YEAR) {
-            return $group;
-        }
-
-        $this->errors[] = sprintf(
-            'Invalid "group" "%s" in collection "%s": expected "month" or "year".',
-            is_scalar($group) ? (string) $group : gettype($group),
-            $name
-        );
-
-        return null;
-    }
-
-    /**
-     * "collection" of a route: the name of a declared collection. The path of the route is
-     * the form of a value, so it must repeat the value in wildcard segments, has no "**"
-     * and one collection generates the pages of one route (section 26.4). Returns null when
-     * the key is broken.
-     *
-     * @param array<string, Collection> $collections
-     */
-    private function routeCollection(mixed $value, string $label, ?string $path, array $collections): ?string
-    {
-        if (!is_string($value) || trim($value) === '') {
-            $this->errors[] = sprintf('Route %s: "collection" must be a non-empty string.', $label);
-
-            return null;
-        }
-
-        $name = trim($value);
-        $collection = $collections[$name] ?? null;
-
-        if ($collection === null) {
-            $this->errors[] = sprintf('Unknown collection "%s" in route %s.', $name, $label);
-
-            return null;
-        }
-
-        if ($path !== null) {
-            $this->checkCollectionPath($path, $collection);
-        }
-
-        if (isset($this->collectionRoutes[$name])) {
-            $this->errors[] = sprintf('Collection "%s" is used by more than one route.', $name);
-        }
-
-        $this->collectionRoutes[$name] = true;
-
-        return $name;
-    }
-
-    /**
-     * The path of a collection route is the URL form of a value: one wildcard segment per
-     * segment of the value, no "**" (a value is not a tree).
-     */
-    private function checkCollectionPath(string $path, Collection $collection): void
-    {
-        $wildcards = 0;
-
-        foreach (Route::segments($path) as $segment) {
-            if ($segment === '**') {
-                $this->errors[] = sprintf(
-                    'Route "%s" generates collection "%s": "**" is not allowed.',
-                    $path,
-                    $collection->name
-                );
-
-                return;
-            }
-
-            if ($segment === '*') {
-                $wildcards++;
-            }
-        }
-
-        $expected = $collection->segments();
-
-        if ($wildcards !== $expected) {
-            $this->errors[] = sprintf(
-                'Route "%s" generates collection "%s"%s and must have %d wildcard segment%s.',
-                $path,
-                $collection->name,
-                $collection->group === null ? '' : sprintf(' with "group: %s"', $collection->group),
-                $expected,
-                $expected === 1 ? '' : 's'
-            );
-        }
-    }
-
-    /**
-     * "collection" of a block: its items are the records of the current collection page
-     * (section 26.6), so the block has no path of its own. The unknown name and the missing
-     * "repeat" are reported, but the name is returned as is: the block is unusable, yet the
-     * remaining blocks must still be checked.
-     *
-     * @param array<string, Collection> $collections
-     */
-    private function blockCollection(mixed $value, string $display, string $routePath, array $collections): ?string
-    {
-        if (!is_string($value) || trim($value) === '') {
-            $this->errors[] = sprintf(
-                'Block %s in route "%s": "collection" must be a non-empty string.',
-                $display,
-                $routePath
-            );
-
-            return null;
-        }
-
-        $name = trim($value);
-
-        if (!isset($collections[$name])) {
-            $this->errors[] = sprintf(
-                'Unknown collection "%s" in block %s of route "%s".',
-                $name,
-                $display,
-                $routePath
-            );
-        }
-
-        return $name;
-    }
-
-
 
     /**
      * @param array<string, Collection> $collections
@@ -564,7 +310,7 @@ final class SchemaLoader
         $perPage = $paginate ? $this->perPage($entry['paginate'], $label) : null;
 
         $collection = array_key_exists('collection', $entry)
-            ? $this->routeCollection($entry['collection'], $label, $path, $collections)
+            ? $this->collections->routeCollection($entry['collection'], $label, $path, $collections, $this->errors)
             : null;
 
         $pageFile = $this->pageFile($entry, $label, $paginate, $collection);
@@ -656,7 +402,7 @@ final class SchemaLoader
             return [];
         }
 
-        return $this->blocks($blocksValue, $path, $collections);
+        return $this->blocks->blocks($blocksValue, $path, $collections, $this->errors);
     }
 
     /**
@@ -741,468 +487,10 @@ final class SchemaLoader
     }
 
     /**
-     * @param list<mixed>               $blocks
-     * @param array<string, Collection> $collections
-     *
-     * @return list<BlockDefinition>
-     */
-    private function blocks(array $blocks, string $routePath, array $collections): array
-    {
-        if ($blocks === []) {
-            $this->errors[] = sprintf('Route "%s" has no blocks.', $routePath);
-
-            return [];
-        }
-
-        $result = [];
-        $names = [];
-
-        foreach ($blocks as $index => $data) {
-            $number = $index + 1;
-
-            if (!is_array($data) || array_is_list($data)) {
-                $this->errors[] = sprintf('Block #%d in route "%s" must be a map.', $number, $routePath);
-
-                continue;
-            }
-
-            $definition = $this->block($data, $number, $routePath, $names, $collections);
-
-            if ($definition !== null) {
-                $result[] = $definition;
-            }
-        }
-
-        return $result;
-    }
-
-    /**
-     * @param array<mixed>              $data
-     * @param array<string, true>       $names       names already used in this route
-     * @param array<string, Collection> $collections
-     */
-    private function block(array $data, int $number, string $routePath, array &$names, array $collections): ?BlockDefinition
-    {
-        $name = $data['name'] ?? null;
-        $display = sprintf('#%d', $number);
-        $validName = false;
-
-        if (!is_string($name) || $name === '') {
-            $this->errors[] = sprintf('Block #%d in route "%s" requires a non-empty string "name".', $number, $routePath);
-        } else {
-            $display = sprintf('"%s"', $name);
-
-            if (in_array($name, self::RESERVED_NAMES, true)) {
-                $this->errors[] = sprintf('Block name "%s" is reserved in route "%s".', $name, $routePath);
-            } elseif (!self::isFieldName($name)) {
-                $this->errors[] = sprintf('Invalid block name "%s" in route "%s".', $name, $routePath);
-            } elseif (isset($names[$name])) {
-                $this->errors[] = sprintf('Duplicate block name "%s" in route "%s".', $name, $routePath);
-            } else {
-                $names[$name] = true;
-                $validName = true;
-            }
-        }
-
-        foreach (array_keys($data) as $key) {
-            if (!in_array($key, self::BLOCK_KEYS, true)) {
-                $this->errors[] = sprintf('Unknown key "%s" in block %s of route "%s".', $key, $display, $routePath);
-            }
-        }
-
-        [$path, $isList] = $this->blockPath($data['path'] ?? null, $display, $routePath);
-
-        $collection = array_key_exists('collection', $data)
-            ? $this->blockCollection($data['collection'], $display, $routePath, $collections)
-            : null;
-
-        if ($collection !== null && ($path !== '' || $isList)) {
-            $this->errors[] = sprintf(
-                'Block %s of route "%s" has "collection" and "path"; choose one.',
-                $display,
-                $routePath
-            );
-        }
-
-        $template = array_key_exists('template', $data)
-            ? $this->templateName($data['template'], 'template', $display, $routePath)
-            : null;
-
-        $wrap = array_key_exists('wrap', $data)
-            ? $this->templateName($data['wrap'], 'wrap', $display, $routePath)
-            : null;
-
-        $empty = array_key_exists('empty', $data)
-            ? $this->templateName($data['empty'], 'empty', $display, $routePath)
-            : null;
-
-        [$repeats, $range, $paginated] = $this->repeat(
-            $data['repeat'] ?? null,
-            $isList || $collection !== null,
-            $display,
-            $routePath
-        );
-
-        if ($collection !== null && !array_key_exists('repeat', $data)) {
-            $this->errors[] = sprintf(
-                'Block %s of route "%s" has "collection" without "repeat".',
-                $display,
-                $routePath
-            );
-
-            $repeats = false;
-        }
-
-        $sort = array_key_exists('sort', $data)
-            ? $this->sortKey($data['sort'], $display, $routePath)
-            : 'dir.name';
-
-        $order = array_key_exists('order', $data)
-            ? $this->order($data['order'], $display, $routePath)
-            : 'asc';
-
-        $separator = "\n";
-
-        if (array_key_exists('separator', $data)) {
-            if (is_string($data['separator'])) {
-                $separator = $data['separator'];
-            } else {
-                $this->errors[] = sprintf(
-                    'Block %s in route "%s": "separator" must be a string.',
-                    $display,
-                    $routePath
-                );
-            }
-        }
-
-        if (!$repeats) {
-            foreach (self::REPEATER_KEYS as $key) {
-                if (array_key_exists($key, $data)) {
-                    $this->errors[] = sprintf(
-                        'Block %s in route "%s": "%s" requires a repeat block.',
-                        $display,
-                        $routePath,
-                        $key
-                    );
-                }
-            }
-        }
-
-        if (!$validName) {
-            return null;
-        }
-
-        return new BlockDefinition(
-            name: (string) $name,
-            path: $path,
-            isList: $isList,
-            template: $template,
-            repeats: $repeats,
-            range: $range,
-            sort: $sort,
-            order: $order,
-            wrap: $wrap,
-            empty: $empty,
-            separator: $separator,
-            paginated: $paginated,
-            collection: $collection,
-        );
-    }
-
-    /**
-     * @return array{0: bool, 1: array{0: int, 1: int}|null, 2: bool}
-     *         repeats flag, the 1-based range and the "repeat: page" flag
-     */
-    private function repeat(mixed $value, bool $isList, string $display, string $routePath): array
-    {
-        if ($value === null) {
-            return [$isList, null, false];
-        }
-
-        if (!is_string($value)) {
-            $this->errors[] = sprintf(
-                'Block %s in route "%s": "repeat" must be a string.',
-                $display,
-                $routePath
-            );
-
-            return [$isList, null, false];
-        }
-
-        if ($value === 'all') {
-            if (!$isList) {
-                $this->errors[] = sprintf(
-                    'Block %s in route "%s": "repeat" requires a list path ("[]").',
-                    $display,
-                    $routePath
-                );
-            }
-
-            return [true, null, false];
-        }
-
-        if ($value === 'page') {
-            if (!$isList) {
-                $this->errors[] = sprintf(
-                    'Block %s in route "%s": "repeat" requires a list path ("[]").',
-                    $display,
-                    $routePath
-                );
-            }
-
-            return [true, null, true];
-        }
-
-        if (preg_match('/^range\[([1-9]\d*):([1-9]\d*)\]$/', $value, $matches) === 1) {
-            if (!$isList) {
-                $this->errors[] = sprintf(
-                    'Block %s in route "%s": "repeat" requires a list path ("[]").',
-                    $display,
-                    $routePath
-                );
-            }
-
-            return [true, [(int) $matches[1], (int) $matches[2]], false];
-        }
-
-        $this->errors[] = sprintf(
-            'Block %s in route "%s": invalid repeat "%s", expected "all", "range[start:end]" or "page".',
-            $display,
-            $routePath,
-            $value
-        );
-
-        return [$isList, null, false];
-    }
-
-    private function sortKey(mixed $value, string $display, string $routePath): string
-    {
-        if (!is_string($value) || trim($value) === '') {
-            $this->errors[] = sprintf(
-                'Block %s in route "%s": "sort" must be a non-empty string.',
-                $display,
-                $routePath
-            );
-
-            return 'dir.name';
-        }
-
-        $sort = trim($value);
-
-        if (in_array($sort, self::DIR_SORT_KEYS, true)) {
-            return $sort;
-        }
-
-        if (self::isFieldName($sort) && !in_array($sort, self::RESERVED_NAMES, true)) {
-            return $sort;
-        }
-
-        $this->errors[] = sprintf(
-            'Sort key "%s" is not supported in block %s of route "%s".',
-            $sort,
-            $display,
-            $routePath
-        );
-
-        return 'dir.name';
-    }
-
-    private function order(mixed $value, string $display, string $routePath): string
-    {
-        if ($value === 'asc' || $value === 'desc') {
-            return $value;
-        }
-
-        $this->errors[] = sprintf(
-            'Block %s in route "%s": invalid order "%s", expected "asc" or "desc".',
-            $display,
-            $routePath,
-            is_scalar($value) ? (string) $value : gettype($value)
-        );
-
-        return 'asc';
-    }
-
-    /**
-     * Resolves a template name to "<templates_dir>/<name>.html" and checks the file.
-     */
-    private function templateName(mixed $value, string $option, string $display, string $routePath): ?string
-    {
-        if (!is_string($value) || trim($value) === '') {
-            $this->errors[] = sprintf(
-                'Block %s in route "%s": "%s" must be a non-empty string.',
-                $display,
-                $routePath,
-                $option
-            );
-
-            return null;
-        }
-
-        $name = trim($value);
-
-        if (str_contains($name, '\\') || str_starts_with($name, '/')) {
-            return $this->invalidTemplate($name, $display, $routePath);
-        }
-
-        foreach (explode('/', $name) as $segment) {
-            if ($segment === '' || $segment[0] === '.') {
-                return $this->invalidTemplate($name, $display, $routePath);
-            }
-        }
-
-        if (str_contains($name, '.')) {
-            $this->errors[] = sprintf(
-                'Template name must omit the extension: "%s".',
-                substr($name, 0, (int) strrpos($name, '.'))
-            );
-
-            return null;
-        }
-
-        $file = $this->config->templateFile($name);
-        $root = realpath($this->config->templatesDir);
-        $real = realpath($file);
-
-        if (!is_file($file) || $root === false || $real === false || !Path::isInside($root, $real)) {
-            $this->errors[] = sprintf(
-                'Template "%s" was not found in "%s".',
-                $name,
-                $this->config->templatesDir
-            );
-
-            return null;
-        }
-
-        return $name;
-    }
-
-    private function invalidTemplate(string $name, string $display, string $routePath): ?string
-    {
-        $this->errors[] = sprintf(
-            'Invalid template name "%s" in block %s of route "%s".',
-            $name,
-            $display,
-            $routePath
-        );
-
-        return null;
-    }
-
-    /**
-     * @return array{0: string, 1: bool} normalized path and whether it is a list ("[]")
-     */
-    private function blockPath(mixed $value, string $display, string $routePath): array
-    {
-        if ($value === null) {
-            return ['', false];
-        }
-
-        if (!is_string($value)) {
-            $this->errors[] = sprintf(
-                'Block %s in route "%s": "path" must be a string.',
-                $display,
-                $routePath
-            );
-
-            return ['', false];
-        }
-
-        $path = trim($value);
-        $isList = str_ends_with($path, '[]');
-
-        if ($isList) {
-            $path = substr($path, 0, -2);
-        }
-
-        if (str_contains($path, '\\')) {
-            $this->errors[] = sprintf(
-                'Block %s in route "%s": path "%s" must use "/" as the separator.',
-                $display,
-                $routePath,
-                $value
-            );
-
-            return ['', $isList];
-        }
-
-        if (str_contains($path, '[') || str_contains($path, ']')) {
-            $this->errors[] = sprintf(
-                'Block %s in route "%s": "[]" is allowed only at the end of "%s".',
-                $display,
-                $routePath,
-                $value
-            );
-
-            return ['', $isList];
-        }
-
-        if ($path === '' || $path === '.') {
-            return ['', $isList];
-        }
-
-        $absolute = str_starts_with($path, '/');
-        $segments = [];
-
-        foreach (explode('/', $path) as $segment) {
-            if ($segment === '' || $segment === '.') {
-                continue;
-            }
-
-            if ($segment === '..') {
-                $last = $segments === [] ? null : $segments[count($segments) - 1];
-
-                if ($last === null || $last === '..') {
-                    if ($absolute) {
-                        $this->errors[] = sprintf(
-                            'Block %s in route "%s": path "%s" escapes the content root.',
-                            $display,
-                            $routePath,
-                            $value
-                        );
-
-                        return ['', $isList];
-                    }
-
-                    $segments[] = '..';
-
-                    continue;
-                }
-
-                array_pop($segments);
-
-                continue;
-            }
-
-            if (!Route::isDirectoryName($segment)) {
-                $this->errors[] = sprintf(
-                    'Block %s in route "%s": path "%s" contains an invalid directory name "%s".',
-                    $display,
-                    $routePath,
-                    $value,
-                    $segment
-                );
-
-                return ['', $isList];
-            }
-
-            $segments[] = $segment;
-        }
-
-        if ($segments === []) {
-            return ['', $isList];
-        }
-
-        $normalized = implode('/', $segments);
-
-        return [$absolute ? '/' . $normalized : $normalized, $isList];
-    }
-
-    /**
      * Field and block names follow docs/spec.md, section 6.1: a lowercase letter, then
      * lowercase letters, digits, "-" and "_".
      */
-    private static function isFieldName(string $name): bool
+    public static function isFieldName(string $name): bool
     {
         return preg_match('/^\p{Ll}[\p{Ll}\p{Nd}_-]*$/u', $name) === 1;
     }

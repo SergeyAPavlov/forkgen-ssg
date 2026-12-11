@@ -45,7 +45,7 @@ final class Application
             'serve' => $this->serve(array_slice($argv, 2), $stdout, $stderr),
             'help', '--help', '-h' => $this->help($stdout),
             '--version', '-V' => $this->version($stdout),
-            default => $this->unknown($argv[1] ?? '', $stdout, $stderr),
+            default => $this->unknown($argv[1], $stdout, $stderr),
         };
     }
 

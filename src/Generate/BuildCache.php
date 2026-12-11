@@ -118,7 +118,7 @@ final class BuildCache implements DivCache
     public function remember(string $key, int $size, int $mtime, array $names): void
     {
         $this->checked[$key] = true;
-        $this->divs[$key] = ['size' => $size, 'mtime' => $mtime, 'names' => array_values($names)];
+        $this->divs[$key] = ['size' => $size, 'mtime' => $mtime, 'names' => $names];
     }
 
     /**
