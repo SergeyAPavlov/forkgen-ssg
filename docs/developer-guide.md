@@ -1,18 +1,18 @@
-# ForkGen — инструкция разработчика
+# ForkGen — developer guide
 
-Как устроен код, почему приняты те или иные решения в спеке, какие есть ограничения и как
-добавлять функциональность. Версия 0.9.1. Нормативный источник — [`spec.md`](spec.md);
-внутренний журнал — [`../NOTES.md`](../NOTES.md).
+How the code is organized, why the specification makes the decisions it makes, what the
+limitations are, and how to add functionality. Version 0.9.1. The normative source is
+[`spec.md`](spec.md) (in Russian); the internal journal is [`../NOTES.md`](../NOTES.md).
 
-## 1. Обзор архитектуры
+## 1. Architecture overview
 
-Генератор строго слоистый: данные текут в одном направлении, каждый слой ничего не знает
-о слоях выше.
+The generator is strictly layered: data flows in one direction and each layer knows nothing
+about the layers above it.
 
 ```
-bin/forkgen                  точка входа CLI, ищет autoload
-src/Console/Application.php  build/serve/help/version, разбор опций, коды выхода 0/1/2
-src/Config/                  SiteConfig (чтение и валидация config.php), UrlStyle
+bin/forkgen                  CLI entry point, finds the autoloader
+src/Console/Application.php  build/serve/help/version, option parsing, exit codes 0/1/2
+src/Config/                  SiteConfig (config loading/validation), UrlStyle
 src/Schema/                  SchemaLoader, CollectionLoader, BlockLoader, Schema, Route,
                              BlockDefinition, Collection
 src/Content/                 SiteTreeLoader, SiteTree, ContentDirectory, CollectionIndex,
@@ -23,132 +23,137 @@ src/Render/                  TemplateRenderer, TemplateScanner, BlockRenderer, P
                              BlockRenderException, IncludeRenderException
 src/Generate/                SiteGenerator, PageFingerprint, BuildCache, BuildReport, Sitemap
 src/Serve/                   DevServer, TreeWatcher
-src/Support/                 Path (вложенность путей через realpath)
-src/Exceptions/              ForkGenException (базовое исключение)
+src/Support/                 Path (path containment via realpath)
+src/Exceptions/              ForkGenException (base exception)
 ```
 
-Ключевой архитектурный приём — **форк на страницу**: `SiteGenerator` рендерит каждую
-страницу в отдельном процессе через `ForkJoin::all()` из пакета `sergeyapavlov/php-fork-join`.
-Поэтому ошибка в одном шаблоне изолирована в своём форке и не ломает остальные страницы.
-Include-партиалы рендерятся **дочерними** форками страницы (`ForkKey::child()`), так что
-`forkCount` в отчёте — реальная работа.
+The key architectural move is **one fork per page**: `SiteGenerator` renders each page in its
+own process via `ForkJoin::all()` from `sergeyapavlov/php-fork-join`. A broken template is
+therefore isolated in its own fork and does not break the other pages. Include partials are
+rendered in **child** forks of the page (`ForkKey::child()`), so `forkCount` in the report is
+real work.
 
-## 2. Модель выполнения (фазы)
+## 2. Execution model (phases)
 
-1. **Валидация** — `SiteConfig` → `SchemaLoader` (разбор и валидация `routes.yaml`) →
-   `SiteTreeLoader` (обход `content/`, имена, симлинки, fenced div'ы, матчинг роутов,
-   страницы коллекций и зеркала языков). Все ошибки собираются и печатаются до сборки
-   (код 1); `--clean` выполняется только после успешной валидации, чтобы сломанный конфиг
-   не стёр прошлую сборку.
-2. **Ключи страниц** — `PageFingerprint` даёт каждой странице SHA-256 от материала
-   (поля, элементы повторителей, шаблоны с include-замыканием, `routes.yaml`, значения
-   `env`-allowlist).
-3. **Переиспользование кэша** — `BuildCache` сверяет ключ и существующий `index.html`;
-   совпавшая страница не рендерится (`reused`).
-4. **Форки** — `ForkJoin::all()` рендерит оставшиеся страницы параллельно.
-5. **Запись** — успешные страницы пишутся в `output_dir`, затем атомарно обновляется кэш.
-6. **Ассеты** — файлы контента и `assets_dir` копируются после страниц.
-7. **Отчёт** — `BuildReport` печатает сводку, `failed`, `skipped`, `warnings`.
+1. **Validation** — `SiteConfig` → `SchemaLoader` (parse and validate `routes.yaml`) →
+   `SiteTreeLoader` (walk `content/`, names, symlinks, fenced divs, route matching,
+   collection pages and language mirrors). All errors are collected and printed before the
+   build (code 1); `--clean` runs only after a successful validation, so a broken config
+   does not wipe the previous build.
+2. **Page keys** — `PageFingerprint` gives each page a SHA-256 over its material (fields,
+   repeater items, templates with their include closure, `routes.yaml`, `env`-allowlist
+   values).
+3. **Cache reuse** — `BuildCache` compares the key and the existing `index.html`; a matching
+   page is not rendered (`reused`).
+4. **Forks** — `ForkJoin::all()` renders the remaining pages in parallel.
+5. **Write** — successful pages are written to `output_dir`, then the cache is updated
+   atomically.
+6. **Assets** — content files and `assets_dir` are copied after the pages.
+7. **Report** — `BuildReport` prints the summary, `failed`, `skipped`, `warnings`.
 
-## 3. Ответственность ключевых классов
+## 3. Responsibilities of key classes
 
-- **`SiteConfig`** — читает `config.php`, валидирует ключи и инварианты расположения,
-  нормализует `base_path`/`url_style`, резолвит пути от каталога конфига.
-- **`SchemaLoader`** — парсит `routes.yaml`, собирает ошибки схемы. Коллекции вынесены в
-  `CollectionLoader`, блоки — в `BlockLoader`; оба пишут ошибки в общий список по ссылке.
-- **`SiteTreeLoader`** — обходит дерево, валидирует имена и fenced div'ы, матчит роуты,
-  строит страницы коллекций и заполняет `Page::$alternates`. Зеркала языков — в
+- **`SiteConfig`** — reads `config.php`, validates keys and location invariants, normalizes
+  `base_path`/`url_style`, resolves paths against the config directory.
+- **`SchemaLoader`** — parses `routes.yaml`, collects schema errors. Collections live in
+  `CollectionLoader`, blocks in `BlockLoader`; both push errors into a shared list by
+  reference.
+- **`SiteTreeLoader`** — walks the tree, validates names and fenced divs, matches routes,
+  builds collection pages and fills `Page::$alternates`. Language mirrors live in
   `LanguageMirror`.
-- **`FieldResolver`** — порядок резолва имени: встроенное значение → файл → fenced div →
-  ошибка; кэш полей; конвертация URL на границе рендера.
-- **`TemplateRenderer`** — текстовые шаблоны `{{ name }}`; `TemplateScanner` проверяет
-  include и `usesBuildTime` при валидации схемы.
-- **`BlockRenderer`** — блок-поле, блок-шаблон, повторители (sort/range/page/wrap/empty);
-  `PageRenderer` конкатенирует блоки без разделителей.
-- **`SiteGenerator`** — оркестратор: фазы выше, `--clean`, ассеты, sitemap.
-- **`PageFingerprint`/`BuildCache`** — инкрементальная сборка; `BuildCache` также хранит
-  кэш имён fenced div'ов (секция `divs`).
-- **`DevServer`/`TreeWatcher`** — dev-режим: `php -S` дочерним процессом + опрос изменений.
+- **`FieldResolver`** — name resolution order: built-in value → file → fenced div → error;
+  field cache; URL conversion at the render boundary.
+- **`TemplateRenderer`** — text templates `{{ name }}`; `TemplateScanner` checks includes and
+  `usesBuildTime` during schema validation.
+- **`BlockRenderer`** — field block, template block, repeaters (sort/range/page/wrap/empty);
+  `PageRenderer` concatenates blocks without separators.
+- **`SiteGenerator`** — the orchestrator: the phases above, `--clean`, assets, sitemap.
+- **`PageFingerprint`/`BuildCache`** — incremental builds; `BuildCache` also keeps the fenced
+  div name cache (the `divs` section).
+- **`DevServer`/`TreeWatcher`** — dev mode: `php -S` as a child process + change polling.
 
-## 4. Конвенции кода
+## 4. Code conventions
 
-- `declare(strict_types=1)`, PSR-12, `final` классы, `readonly`-свойства.
-- Исключения наследуются от `ForkGenException`.
-- Полные типы + PHPDoc `list<…>`; `phpstan analyse src --level=6` чист (0 замечаний).
-- Сообщения об ошибках — строго по каталогу §12.3 спеки; тесты сверяют их дословно.
-- Версия — в трёх местах (`Application::VERSION`, `composer.json`, README); совпадение
-  первых двух проверяет `ApplicationTest::testVersionMatchesComposerJson`.
-- Спека — источник истины: если код расходится со спекой, сначала правится спека, потом код.
-- Диалоги, NOTES и коммиты — на русском; код и сообщения программы — на английском.
+- `declare(strict_types=1)`, PSR-12, `final` classes, `readonly` properties.
+- Exceptions extend `ForkGenException`.
+- Full types plus `list<…>` PHPDoc; `phpstan analyse src --level=6` is clean (0 findings).
+- Error messages follow the catalog of spec section 12.3 verbatim; tests assert them
+  word-for-word.
+- The version lives in three places (`Application::VERSION`, `composer.json`, README); the
+  first two are checked by `ApplicationTest::testVersionMatchesComposerJson`.
+- The spec is the source of truth: when code and spec disagree, fix the spec first, then the
+  code.
+- Dialogues, NOTES and commits are in Russian; code and program messages are in English.
 
-## 5. Принятые в спеке решения (и почему)
+## 5. Decisions made in the spec (and why)
 
-- **Каталог = страница, файл = поле, без front matter.** URL обязан совпадать с именем
-  каталога, поэтому метаданные и структура вынесены в отдельную YAML-схему `routes.yaml`.
-- **Закрытый набор встроенных значений** (`site.*`, `dir.*`, `item.*`, `page.*`, `env.*`,
-  `now`): чего нет в таблице, того нет — ошибка, а не пустая строка.
-- **Шаблоны без логики.** Условий, циклов и выражений нет; повторение/сортировку/пагинацию
-  задаёт схема. Это делает рендер предсказуемым и простым (цена — нет `{{ if }}`).
-- **Регистр проверяется, а не нормализуется.** Иначе URL разошёлся бы с именем каталога,
-  а на регистронезависимой ФС `EN` и `en` были бы одним каталогом.
-- **Fail-fast валидация.** Сначала все ошибки конфига/схемы/дерева, только потом `--clean`
-  и сборка — битый конфиг не стирает прошлую сборку.
-- **Детерминированная сортировка.** Порядок файловой системы не наблюдается: всегда
-  `sort`/`order`, ничьи — по `dir.name` asc.
-- **Форк на страницу** вместо try/catch внутри одного процесса: изоляция на уровне
-  процесса надёжнее (нет утечек состояния между страницами).
-- **Переносимая адресация** (`url_style`/`base_path`): модель хранит канонические URL,
-  конвертация происходит только в `FieldResolver` на границе рендера.
-- **Инкрементальная сборка по содержимому**, а не по mtime: ключ — SHA-256 материала
-  страницы, кэш не переносится между машинами.
+- **Directory = page, file = field, no front matter.** The URL must equal the directory name,
+  so metadata and structure live in a separate YAML schema (`routes.yaml`).
+- **A closed set of built-in values** (`site.*`, `dir.*`, `item.*`, `page.*`, `env.*`,
+  `now`): anything not in the table is an error, not an empty string.
+- **Templates without logic.** No conditions, loops or expressions; repetition/sorting/
+  pagination is declared in the schema. Rendering stays predictable and simple (the cost is
+  no `{{ if }}`).
+- **Case is checked, not normalized.** Otherwise the URL would disagree with the directory
+  name, and on a case-insensitive filesystem `EN` and `en` would be one directory.
+- **Fail-fast validation.** All config/schema/tree errors first, only then `--clean` and the
+  build — a broken config never wipes the previous build.
+- **Deterministic sorting.** The filesystem order is never observed: always `sort`/`order`,
+  ties by `dir.name` asc.
+- **One fork per page** instead of try/catch in one process: process-level isolation is
+  stronger (no state leaks between pages).
+- **Portable addressing** (`url_style`/`base_path`): the model keeps canonical URLs, and the
+  conversion happens only in `FieldResolver` at the render boundary.
+- **Content-based incremental builds**, not mtime: the key is a SHA-256 over the page
+  material, the cache does not travel between machines.
 
-## 6. Ограничения (сознательные)
+## 6. Limitations (deliberate)
 
-- **Нет плагинов и тем** — расширение только правкой ядра и спеки.
-- **Нет условий и циклов в шаблонах** (см. §5); include не принимает аргументов и не имеет
-  собственных полей.
-- **Нет вложенных повторителей** — блоки плоские, шаблон элемента не содержит других блоков.
-- **Нет live-reload** в `serve` — страницу обновляет пользователь; осиротевшие `index.html`
-  чистятся только `build --clean`.
-- **Нет автогенерации меню** — навигация это партиал с рукописными ссылками.
-- **Коллекции читают только базовые поля**: перевод поля-коллекции не создаёт новых значений
-  и не меняет slug; значения существуют только из `tags.md` (без `tags.en.md`).
-- **`page_file` не имеет языковых версий** (артефакт сайта, а не страница).
-- **Нет составной адресации** (`body.element`), нет `site.pages`-подобного доступа.
-- **Кэш локальный** (`cache.json`), не переносится между машинами/CI; страницы с
-  `now`/`dir.mtime` не кэшируются.
-- **Нет `<lastmod>`** в `sitemap.xml` (mtime не воспроизводится после клона).
+- **No plugins or themes** — extension is only via core and spec changes.
+- **No conditions or loops in templates** (see §5); includes take no arguments and have no
+  fields of their own.
+- **No nested repeaters** — blocks are flat, an item template contains no other blocks.
+- **No live reload** in `serve` — refresh the page manually; orphaned `index.html` files are
+  cleaned only by `build --clean`.
+- **No auto-generated menus** — navigation is a partial with hand-written links.
+- **Collections read only base fields**: a translated collection field creates no new values
+  and no new slugs; values exist only from `tags.md` (not `tags.en.md`).
+- **`page_file` has no language versions** (a site artifact, not a page).
+- **No composite addressing** (`body.element`), no `site.pages`-style access.
+- **The cache is local** (`cache.json`), not meant to travel between machines/CI; pages with
+  `now`/`dir.mtime` are never cached.
+- **No `<lastmod>`** in `sitemap.xml` (mtime is not reproducible after a clone).
 
-## 7. Тестирование
+## 7. Testing
 
-- PHPUnit 10; запуск — `composer test` (единственный suite `tests`, 3 симлинк-скипа на
-  Windows).
-- Временные каталоги — через трейты `tests/Support/TempDirectory.php` и
-  `FixtureDirectory.php`; fixture-сайты лежат в `tests/Fixtures` (`demo` — копия демо,
-  `failing` — намеренно битые кейсы).
-- Тесты сверяют сообщения об ошибках дословно (по §12.3), поэтому любая правка формулировки
-  должна править и тест, и каталог сообщений.
-- Перед коммитом — `composer test` и `composer demo` (сборка демо-сайта).
+- PHPUnit 10; run `composer test` (a single `tests` suite, 3 symlink skips on Windows).
+- Temporary directories via the `tests/Support/TempDirectory.php` and `FixtureDirectory.php`
+  traits; fixture sites live in `tests/Fixtures` (`demo` — a copy of the demo, `failing` —
+  deliberately broken cases).
+- Tests assert error messages verbatim (per §12.3), so any wording change must also update
+  the test and the message catalog.
+- Before a commit: `composer test` and `composer demo` (build the demo site).
 
-## 8. Как добавить функциональность
+## 8. How to add functionality
 
-1. **Сначала раздел спеки** в `docs/spec.md` (границы, ключи, поведение, ошибки в §12.3,
-   этапы и тесты) — и только потом код. Если спека врёт, сначала правится спека.
-2. **Код** по слоям, следуя конвенциям §4; сообщения — только из каталога.
-3. **Тесты** на каждый кейс валидации/поведения; старые тесты должны остаться зелёными.
-4. **Документация**: README (публичное, на английском), NOTES (журнал, на русском),
-   при необходимости — `user-guide.md`/`developer-guide.md`.
-5. **Проверка**: `composer test`, `composer demo`, `phpstan analyse src --level=6`.
-6. **Один коммит** на код + тесты + документацию; релиз — отдельным коммитом с версией
-   и тегом.
+1. **First a spec section** in `docs/spec.md` (boundaries, keys, behavior, errors in §12.3,
+   stages and tests) — and only then code. If the spec is wrong, fix the spec first.
+2. **Code** layer by layer, following §4; messages only from the catalog.
+3. **Tests** for every validation/behavior case; existing tests must stay green.
+4. **Documentation**: README (public, English), NOTES (journal, Russian), and when relevant
+   `user-guide.md`/`developer-guide.md`.
+5. **Check**: `composer test`, `composer demo`, `phpstan analyse src --level=6`.
+6. **One commit** for code + tests + documentation; a release is a separate commit with a
+   version and a tag.
 
-## 9. Статика и качество
+## 9. Static analysis and quality
 
-- `phpstan analyse src --level=6` — чисто (0 замечаний); уровни 7–8 ничего не добавляют
-  (типизация полная).
-- Измерения объёма/сложности (phploc, PhpMetrics) и их числа — в локальном
-  `STATISTICS.md` (в git не входит, `.gitignore`).
-- Ядро — ≈8 700 строк в 40 классах; средняя сложность метода ≈4,3; после декомпозиции
-  пиковая CCN класса — 104 (`SiteTreeLoader`), остальное — в «жёлтой зоне» или выше.
-- Сравнение с Hugo и Jekyll — [`../COMPARISON.md`](../COMPARISON.md).
+- `phpstan analyse src --level=6` is clean (0 findings); levels 7–8 add nothing (the typing
+  is complete).
+- Size/complexity measurements (phploc, PhpMetrics) and their numbers live in the local
+  `STATISTICS.md` (not in git, `.gitignore`).
+- The core is ≈8 700 lines in 40 classes; average method complexity ≈4.3; after the
+  decomposition the peak class CCN is 104 (`SiteTreeLoader`), the rest in the "yellow zone"
+  or higher.
+- The comparison with Hugo and Jekyll is in [`../COMPARISON.md`](../COMPARISON.md).
 

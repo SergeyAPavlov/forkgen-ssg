@@ -1,23 +1,23 @@
-# ForkGen — инструкция пользователя
+# ForkGen — user guide
 
-Как собрать статический сайт **без изменения кода**: модель контента, схема маршрутов,
-шаблоны, конфигурация и команды. Версия 0.9.1. Это пользовательский документ — полная
-нормативная спецификация лежит в [`spec.md`](spec.md).
+How to build a static site **without changing any code**: the content model, the routing
+schema, templates, configuration and commands. Version 0.9.1. This is a user-facing document;
+the full normative specification is [`spec.md`](spec.md) (in Russian).
 
-## 1. Что это и что нужно
+## 1. What it is and what you need
 
-ForkGen — статический генератор на PHP 8.1+. Дерево каталогов `content/` превращается в
-HTML: **каталог — это страница, файл — это поле**. Каждая страница рендерится в отдельном
-процессе (форке), поэтому сломанный шаблон ломает только свою страницу, а остальные
-пишутся. PHP в шаблонах и контенте не исполняется.
+ForkGen is a static site generator for PHP 8.1+. A `content/` directory tree becomes HTML:
+**a directory is a page, a file is a field**. Every page is rendered in its own process
+(a fork), so a broken template fails only its own page while the others are still written.
+PHP is never executed in templates or content.
 
-Требования: PHP 8.1+ и Composer. Установка зависимостей:
+Requirements: PHP 8.1+ and Composer. Install the dependencies:
 
 ```bash
 composer install
 ```
 
-## 2. Команды
+## 2. Commands
 
 ```bash
 php bin/forkgen build [--config=site/config.php] [--clean] [--now=2026-01-01T00:00:00Z]
@@ -26,22 +26,22 @@ php bin/forkgen help
 php bin/forkgen --version
 ```
 
-| Команда/опция | Смысл |
+| Command/option | Meaning |
 |---|---|
-| `build` | собрать сайт в `output_dir` |
-| `serve` | dev-режим: собрать, поднять `php -S`, пересобирать при изменении источников |
-| `--config=PATH` | файл конфига (по умолчанию `site/config.php`) |
-| `--clean` | стереть `output_dir` и кэш перед сборкой (только `build`) |
-| `--now=VALUE` | зафиксировать «сейчас», ISO-8601, для воспроизводимой сборки |
-| `--port=N` | порт dev-сервера, 1–65535, по умолчанию 8000 (только `serve`) |
+| `build` | build the site into `output_dir` |
+| `serve` | dev mode: build, start `php -S`, rebuild when sources change |
+| `--config=PATH` | config file (default `site/config.php`) |
+| `--clean` | wipe `output_dir` and the cache before the build (build only) |
+| `--now=VALUE` | freeze "now", ISO-8601, for a reproducible build |
+| `--port=N` | dev-server port, 1–65535, default 8000 (serve only) |
 
-Отчёт печатается в stdout, ошибки — в stderr с префиксом `forkgen: `. Коды выхода: `0` —
-всё собрано, `1` — ошибка конфига/схемы/сборки, `2` — ошибка CLI (неизвестная команда или
-опция, неверный `--now`/`--port`).
+The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes: `0` —
+everything built, `1` — config/schema/build error, `2` — CLI error (unknown command or
+option, an invalid `--now`/`--port`).
 
-## 3. Минимальный сайт
+## 3. A minimal site
 
-Дерево:
+Tree:
 
 ```
 site/
@@ -77,7 +77,7 @@ routes:
 `site/content/title.md`:
 
 ```markdown
-# Привет
+# Hello
 ```
 
 `site/templates/page.html`:
@@ -88,35 +88,35 @@ routes:
 {{ body }}
 ```
 
-Запуск:
+Run:
 
 ```bash
 php bin/forkgen build --config=site/config.php
 ```
 
-Результат — `build/index.html` с `<h1>Привет</h1>`. Каталог `content/` без роута не
-собирается; если ни один каталог не совпал с роутом, сборка падает с кодом 1.
+The result is `build/index.html` with `<h1>Hello</h1>`. A `content/` directory without a route
+is not built; if no directory matches any route, the build fails with code 1.
 
-## 4. Конфигурация `site/config.php`
+## 4. Configuration `site/config.php`
 
-Файл возвращает массив. Относительные пути считаются от каталога конфига.
+The file returns an array. Relative paths are resolved against the directory of the config.
 
-| Ключ | Обяз. | Смысл |
+| Key | Req. | Meaning |
 |---|---|---|
-| `content_dir` | да | корень дерева контента |
-| `templates_dir` | да | каталог шаблонов блоков |
-| `output_dir` | да | каталог сборки (создаётся) |
-| `routes_file` | нет | файл схемы; по умолчанию `routes.yaml` рядом с конфигом |
-| `assets_dir` | нет | каталог статики; копируется в `<output>/<basename>/` |
-| `env` | нет | список имён переменных окружения, доступных как `env.NAME` |
-| `incremental` | нет | переиспользовать неизменённые страницы; строго `bool`, по умолч. `false` |
-| `cache_dir` | нет | каталог кэша ключей; по умолчанию `var` рядом с конфигом |
-| `base_path` | нет | URL-префикс сборки ниже корня домена; по умолчанию `/` |
-| `url_style` | нет | форма ссылок: `absolute` (по умолч.), `relative`, `file` |
-| `sitemap` | нет | писать `<output>/sitemap.xml`; строго `bool`, по умолчанию `false` |
-| `languages` | нет | коды языковых версий; непустой список, первый — язык по умолчанию |
+| `content_dir` | yes | root of the content tree |
+| `templates_dir` | yes | directory of block templates |
+| `output_dir` | yes | build directory (created) |
+| `routes_file` | no | schema file; defaults to `routes.yaml` next to the config |
+| `assets_dir` | no | static directory; copied to `<output>/<basename>/` |
+| `env` | no | names of environment variables available as `env.NAME` |
+| `incremental` | no | reuse unchanged pages; strict `bool`, default `false` |
+| `cache_dir` | no | key cache directory; defaults to `var` next to the config |
+| `base_path` | no | URL prefix for a build below the domain root; default `/` |
+| `url_style` | no | link form: `absolute` (default), `relative`, `file` |
+| `sitemap` | no | write `<output>/sitemap.xml`; strict `bool`, default `false` |
+| `languages` | no | language codes; non-empty list, first is the default language |
 
-Пример (из демо):
+Example (from the demo):
 
 ```php
 return [
@@ -130,86 +130,85 @@ return [
 ];
 ```
 
-Правила и инварианты:
+Rules and invariants:
 
-- Неизвестный ключ — ошибка (`Unknown config key "…"`).
-- `content_dir` и `templates_dir` должны существовать; `output_dir` и `cache_dir`
-  создаются.
-- `output_dir` не может лежать внутри источников, источники — внутри `output_dir`,
-  источники попарно не вкладываются, `cache_dir` не пересекается с `output_dir` и
-  источниками.
-- `base_path` нормализуется до `/my-site/`; сегменты — только строчные буквы, цифры,
-  `-`, `_`, `.`, `~`; `..`, `//`, `\` — ошибка. `base_path` требует `url_style: absolute`.
-- Имя `assets_dir` — URL-сегмент (те же правила), иначе ссылка `site.assets_url`
-  разошлась бы с именем каталога.
-- `languages` — коды вида `^[a-z]{2,8}(-[a-z0-9]{1,8})*$` (`en`, `pt-br`); `EN`, `en_US`,
-  пустой список и дубли — ошибка.
-- `incremental` и `sitemap` должны быть настоящими `bool` (`"yes"` — ошибка).
+- An unknown key is an error (`Unknown config key "…"`).
+- `content_dir` and `templates_dir` must exist; `output_dir` and `cache_dir` are created.
+- `output_dir` must not sit inside the sources, sources must not sit inside `output_dir`,
+  sources must not contain each other, and `cache_dir` must not overlap `output_dir` or the
+  sources.
+- `base_path` is normalized to `/my-site/`; segments are lowercase letters, digits, `-`, `_`,
+  `.`, `~`; `..`, `//`, `\` are errors. `base_path` requires `url_style: absolute`.
+- The `assets_dir` name is a URL segment (same rules), otherwise the `site.assets_url` link
+  would disagree with the directory name.
+- `languages` are codes like `^[a-z]{2,8}(-[a-z0-9]{1,8})*$` (`en`, `pt-br`); `EN`, `en_US`,
+  an empty list and duplicates are errors.
+- `incremental` and `sitemap` must be real booleans (`"yes"` is an error).
 
-## 5. Модель контента
+## 5. Content model
 
-### 5.1 Каталог — страница, файл — поле
+### 5.1 A directory is a page, a file is a field
 
-Каталог `content/blog/hello/` — это страница `/blog/hello/`. Поля страницы — файлы в
-каталоге:
+`content/blog/hello/` is the page `/blog/hello/`. The page's fields are the files in that
+directory:
 
-| Расширение | Роль |
+| Extension | Role |
 |---|---|
-| `.md` | поле: Markdown (CommonMark + GFM: таблицы, `~~зачёркнуто~~`, автолинки) |
-| `.html` | поле: разметка как есть, байт в байт |
-| `.txt` | поле: простой текст, абзацы в `<p>`, экранирование `& < > "` |
-| остальные | ассет: копируется в выход с тем же относительным путём |
+| `.md` | field: Markdown (CommonMark + GFM: tables, `~~strikethrough~~`, autolinks) |
+| `.html` | field: markup as is, byte for byte |
+| `.txt` | field: plain text, paragraphs in `<p>`, escaping `& < > "` |
+| anything else | asset: copied to the output with the same relative path |
 
-Базовое имя файла = имя поля: `content/about/title.md` → поле `title`. Поле ищется только
-в собственном каталоге, без рекурсии. `title.md`, `title.html` и `title.txt` одновременно —
-ошибка `Duplicate field`.
+The base name of a file is the field name: `content/about/title.md` → field `title`. A field
+is looked up only in its own directory, without recursion. `title.md`, `title.html` and
+`title.txt` at once is a `Duplicate field` error.
 
-### 5.2 Fenced div'ы
+### 5.2 Fenced divs
 
-Внутри `.md`-поля можно выделить именованный блок, который становится отдельным полем:
+Inside a `.md` field you can name a block that becomes a field of its own:
 
 ```markdown
-# Заголовок
+# Heading
 
 ::: note
-Текст заметки.
+Note text.
 :::
 ```
 
-`{{ note }}` отдаёт содержимое без обёртки, `{{ body }}` — весь документ, где div остался
-`<div class="note">…</div>`. Незакрытый или вложенный div, `:::` без имени, дубль имени —
-ошибка валидации до сборки.
+`{{ note }}` returns the contents without the wrapper; `{{ body }}` returns the whole document
+where the div stays `<div class="note">…</div>`. An unclosed or nested div, `:::` without a
+name, a duplicate name — all fail validation before the build.
 
-### 5.3 Имена
+### 5.3 Names
 
-Одно правило для всех каталогов и файлов: строчные буквы (включая кириллицу), цифры,
-`-`, `_`; в именах файлов ещё `.` как разделитель расширения. Заглавные буквы, пробелы и
-`# ? % & " ' < > | \ * :` — ошибка с предложенным исправлением
-(`Invalid name "content/Blog": uppercase is not allowed, use "blog".`). Регистр
-проверяется, а не нормализуется — иначе URL разошёлся бы с именем каталога.
+One rule for every directory and file: lowercase letters (Cyrillic included), digits, `-`,
+`_`; file names additionally allow `.` as the extension separator. Uppercase letters, spaces
+and `# ? % & " ' < > | \ * :` are errors with a suggested fix
+(`Invalid name "content/Blog": uppercase is not allowed, use "blog".`). Case is checked, not
+normalized — otherwise the URL would disagree with the directory name.
 
-### 5.4 Служебные каталоги (`_`)
+### 5.4 Service directories (`_`)
 
-Каталог или файл с именем, начинающимся с `_`, — служебный: не попадает в страницы, в
-`skipped` и в копирование ассетов. Блок может явно указать его в `path` (`/_shared`,
-`/_shared[]`) — удобно для общих кусков контента и черновиков.
+A directory or file whose name starts with `_` is a service entry: it is never routed, never
+listed in `skipped`, and never copied. A block may point at it explicitly via `path`
+(`/_shared`, `/_shared[]`) — handy for shared content and drafts.
 
-### 5.5 Ассеты
+### 5.5 Assets
 
-Все файлы контента, кроме `md`/`html`/`txt`, копируются в выход с тем же путём
-(`content/blog/hello/cover.jpg` → `build/blog/hello/cover.jpg`). Скрытые файлы и каталоги
-(начинающиеся с `.`) игнорируются.
+Every content file other than `md`/`html`/`txt` is copied to the output with the same path
+(`content/blog/hello/cover.jpg` → `build/blog/hello/cover.jpg`). Hidden files and directories
+(starting with `.`) are ignored.
 
-## 6. Схема `site/routes.yaml`
+## 6. The `site/routes.yaml` schema
 
-Схема решает, какие каталоги становятся страницами и из каких блоков страница состоит.
+The schema decides which directories become pages and which blocks a page is made of.
 
 ```yaml
 vars:
   title: ForkGen demo
   base_url: https://example.test
   author:
-    name: Sergey          # вложенность расплющивается: site.author.name
+    name: Sergey          # nesting flattens with dots: site.author.name
 
 routes:
   - path: /
@@ -219,57 +218,57 @@ routes:
 
 ### 6.1 `vars`
 
-Необязательный map. Листья — `string`, `int`, `bool`, `float`; списки и `null` — ошибка.
-Вложенные map «расплющиваются» точками и становятся `site.*` (см. §7). Имена
-`base_path` и `assets_url` зарезервированы встроенными значениями.
+An optional map. Leaves are `string`, `int`, `bool`, `float`; lists and `null` are errors.
+Nested maps flatten with dots and become `site.*` (see §7). The names `base_path` and
+`assets_url` are reserved by built-in values.
 
-### 6.2 Запись роута
+### 6.2 A route record
 
-| Ключ | Тип | Обяз. | Смысл |
+| Key | Type | Req. | Meaning |
 |---|---|---|---|
-| `path` | string | да | паттерн пути каталога |
-| `paginate` | map | нет | `per_page: N` — пагинация списка роута |
-| `page_file` | string | нет | имя файла в корне выхода вместо `<каталог>/index.html` |
-| `blocks` | list | да | непустой список блоков |
+| `path` | string | yes | directory path pattern |
+| `paginate` | map | no | `per_page: N` — pagination of the route's list |
+| `page_file` | string | no | file name in the output root instead of `<directory>/index.html` |
+| `blocks` | list | yes | non-empty list of blocks |
 
-### 6.3 Паттерны `path`
+### 6.3 `path` patterns
 
-Абсолютный, с ведущим `/`; хвостовой `/` нормализуется. `*` — ровно один сегмент, `**` —
-ноль или более, только последним сегментом.
+Absolute, with a leading `/`; a trailing `/` is normalized away. `*` is exactly one segment,
+`**` is zero or more segments, only as the last segment.
 
-| Паттерн | Совпадает | Не совпадает |
+| Pattern | Matches | Does not match |
 |---|---|---|
 | `/` | `/` | `/about` |
 | `/about` | `/about` | `/about/team` |
 | `/blog/*` | `/blog/hello` | `/blog`, `/blog/a/b` |
 | `/blog/**` | `/blog`, `/blog/hello`, `/blog/a/b` | `/`, `/about` |
 
-Первый подходящий роут в порядке списка выигрывает — более специфичный ставьте выше.
-Captures нет: захваченные сегменты в шаблон не передаются (для этого есть `dir.*`).
+The first matching route in list order wins — put the more specific pattern first. There are
+no captures: matched segments are not passed into the template (use `dir.*` instead).
 
-### 6.4 Блоки
+### 6.4 Blocks
 
-| Ключ | Смысл |
+| Key | Meaning |
 |---|---|
-| `name` | имя блока (уникально в роуте; имя поля, если нет `template`) |
-| `path` | каталог-источник; по умолчанию каталог страницы |
-| `template` | шаблон блока; без него блок = одно поле `name` |
-| `repeat` | `all`, `range[x:y]` или `page`; только вместе с `[]` |
-| `sort` | поле или `dir.*` для сортировки элементов |
-| `order` | `asc` (по умолчанию) / `desc` |
-| `wrap` | шаблон-обёртка списка |
-| `empty` | шаблон для пустого списка |
-| `separator` | разделитель между элементами, по умолчанию `"\n"` |
+| `name` | block name (unique in the route; the field name when there is no `template`) |
+| `path` | source directory; defaults to the page directory |
+| `template` | block template; without it the block is one field `name` |
+| `repeat` | `all`, `range[x:y]` or `page`; only together with `[]` |
+| `sort` | field or `dir.*` to sort items by |
+| `order` | `asc` (default) / `desc` |
+| `wrap` | list wrapper template |
+| `empty` | template for an empty list |
+| `separator` | separator between items, default `"\n"` |
 
-`path` формы: `rel`, `../rel`, `/abs`, любая с суффиксом `[]` (список непосредственных
-подкаталогов). `..` сворачивается, выход за корень контента — ошибка. `template` — имя без
-расширения, файл `<templates_dir>/<name>.html`; опечатка — ошибка схемы до сборки.
+`path` forms: `rel`, `../rel`, `/abs`, any with a `[]` suffix (the direct subdirectories).
+`..` is collapsed, escaping the content root is an error. `template` is a name without an
+extension, the file `<templates_dir>/<name>.html`; a typo is a schema error before the build.
 
-Пример блока-повторителя:
+A repeater block example:
 
 ```yaml
 - name: posts
-  path: "[]"           # кавычки обязательны: "[]" — строка
+  path: "[]"           # quotes are required: "[]" is a string
   repeat: all
   sort: date
   order: desc
@@ -279,113 +278,114 @@ Captures нет: захваченные сегменты в шаблон не п
   separator: "\n"
 ```
 
-## 7. Шаблоны и встроенные значения
+## 7. Templates and built-in values
 
-### 7.1 Формат и плейсхолдеры
+### 7.1 Format and placeholders
 
-Текстовый файл `<templates_dir>/<name>.html`; PHP не исполняется. Рендер — замена
-плейсхолдеров, остальной текст копируется байт в байт.
+A text file `<templates_dir>/<name>.html`; PHP is never executed. Rendering is placeholder
+substitution, the rest of the text is copied byte for byte.
 
-| Форма | Результат |
+| Form | Result |
 |---|---|
-| `{{ name }}` | значение как есть (HTML) |
-| `{{ name\|text }}` | plain text: теги сняты, сущности раскрыты, `& < > "` экранированы |
-| `\{{` | литерал `{{` (для JS-шаблонов внутри страницы) |
+| `{{ name }}` | value as is (HTML) |
+| `{{ name\|text }}` | plain text: tags stripped, entities decoded, `& < > "` escaped |
+| `\{{` | a literal `{{` (for JS templates inside a page) |
 
-Пробелы внутри скобок допустимы (`{{title}}` = `{{ title }}`). `|text` обязателен для
-атрибутов (`href`, `alt`, `datetime`) и `<title>`. Других фильтров нет; `{{ a|raw }}`,
-`{{ }}`, `{{ a b }}` — ошибка. Условий, циклов и выражений в шаблонах нет. Неизвестное имя —
-ошибка с перечнем доступных. Партиалы подключаются через
-`{{ include "partials/site-head" }}` (рендерятся дочерним форком страницы).
+Spaces inside the braces are allowed (`{{title}}` = `{{ title }}`). `|text` is required for
+attributes (`href`, `alt`, `datetime`) and `<title>`. There are no other filters;
+`{{ a|raw }}`, `{{ }}`, `{{ a b }}` are errors. There are no conditions, loops or expressions
+in templates. An unknown name is an error listing what is available. Partials are included
+via `{{ include "partials/site-head" }}` (rendered in a child fork of the page).
 
-### 7.2 Встроенные значения (закрытый набор)
+### 7.2 Built-in values (a closed set)
 
-| Значение | Пример | Смысл |
+| Value | Example | Meaning |
 |---|---|---|
-| `site.<path>` | `site.title`, `site.author.name` | листья `vars`, вложенность через точку |
-| `site.base_path` | `/my-site/` | префикс из конфига |
-| `site.assets_url` | `../../static/` | каталог `assets_dir` как ссылка; без него — ошибка |
-| `site.lang` | `ru` | язык по умолчанию (нужен `languages`) |
-| `dir.name` | `hello` | имя каталога (у корня — пустая строка) |
-| `dir.path` | `/blog/hello` | путь каталога без хвостового `/` |
-| `dir.url` | `/blog/hello/` | URL каталога с хвостовым `/`, форма по `url_style` |
-| `dir.mtime` | `2026-12-10T09:15:00Z` | время изменения каталога, ISO-8601 UTC |
-| `item.index` | `3` | номер элемента с 1 (только в повторителе) |
-| `item.first` | `true` | первый элемент (только в повторителе) |
-| `item.last` | `false` | последний элемент (только в повторителе) |
-| `page.dir.*` | `/blog/` | то же для каталога страницы, в любом контексте |
-| `page.number` | `2` | номер страницы пагинации (только с `paginate`) |
-| `page.total` | `3` | всего страниц пагинации |
-| `page.prev_url` | `/blog/` | ссылка на предыдущую; на первой — пустая строка |
-| `page.next_url` | `/blog/page/3/` | ссылка на следующую; на последней — пустая строка |
-| `page.base` | `../../` | префикс от страницы к корню сайта |
-| `page.index` | `index.html` | имя файла в `file`-режиме, иначе пустая строка |
-| `page.url` | `https://…` | абсолютный канонический URL (нужен `base_url`) |
-| `page.value` | `PHP` | значение коллекции (только на странице коллекции) |
-| `dir.value` | `PHP` | значение для элемента на индексе `/tags/` |
-| `dir.count` | `2` | число записей значения |
-| `page.lang` | `en` | язык страницы (нужен `languages`) |
-| `page.lang_prefix` | `en/` | префикс языка в URL: `""` или `"<lang>/"` |
-| `page.alternate.<code>` | `/en/blog/` | ссылка на ту же страницу в языке `<code>` |
-| `env.<NAME>` | `production` | переменная окружения из allowlist `env` |
-| `now` | `2026-12-10T12:34:56Z` | момент начала сборки, одно значение на сборку |
+| `site.<path>` | `site.title`, `site.author.name` | `vars` leaves, nesting via dots |
+| `site.base_path` | `/my-site/` | the config prefix |
+| `site.assets_url` | `../../static/` | the `assets_dir` as a link; error without it |
+| `site.lang` | `ru` | default language (needs `languages`) |
+| `dir.name` | `hello` | directory name (empty at the content root) |
+| `dir.path` | `/blog/hello` | directory path without a trailing `/` |
+| `dir.url` | `/blog/hello/` | directory URL with a trailing `/`, form per `url_style` |
+| `dir.mtime` | `2026-12-10T09:15:00Z` | directory modification time, ISO-8601 UTC |
+| `item.index` | `3` | 1-based item number (repeater only) |
+| `item.first` | `true` | first item (repeater only) |
+| `item.last` | `false` | last item (repeater only) |
+| `page.dir.*` | `/blog/` | same, for the page directory, in any context |
+| `page.number` | `2` | pagination page number (only with `paginate`) |
+| `page.total` | `3` | total pagination pages |
+| `page.prev_url` | `/blog/` | previous page link; empty on the first |
+| `page.next_url` | `/blog/page/3/` | next page link; empty on the last |
+| `page.base` | `../../` | prefix from the page to the site root |
+| `page.index` | `index.html` | file name in `file` mode, empty otherwise |
+| `page.url` | `https://…` | absolute canonical URL (needs `base_url`) |
+| `page.value` | `PHP` | collection value (collection page only) |
+| `dir.value` | `PHP` | value of an item on the `/tags/` index |
+| `dir.count` | `2` | record count of a value |
+| `page.lang` | `en` | page language (needs `languages`) |
+| `page.lang_prefix` | `en/` | language URL prefix: `""` or `"<lang>/"` |
+| `page.alternate.<code>` | `/en/blog/` | link to the same page in language `<code>` |
+| `env.<NAME>` | `production` | environment variable from the `env` allowlist |
+| `now` | `2026-12-10T12:34:56Z` | build moment, one value per build |
 
-Время всегда ISO-8601 UTC. `now` одно на сборку и переопределяется `--now=…`. Значения
-`site.*` и `env.*` вставляются как HTML — в атрибутах используйте `|text`.
+Times are always ISO-8601 UTC. `now` is one per build and overridden by `--now=…`. `site.*`
+and `env.*` values are inserted as HTML — use `|text` in attributes.
 
-### 7.3 Контексты
+### 7.3 Contexts
 
-| Шаблон | Каталог для полей | Дополнительно |
+| Template | Directory for fields | Additionally |
 |---|---|---|
-| блока | каталог блока (страница или `path`) | — |
-| элемента повторителя | каталог элемента | `item.index`, `item.first`, `item.last` |
-| обёртки (`wrap`) | каталог страницы | `items`, `count` |
-| пустого списка (`empty`) | каталог страницы | `count` = 0 |
+| block | block directory (page or `path`) | — |
+| repeater item | item directory | `item.index`, `item.first`, `item.last` |
+| wrapper (`wrap`) | page directory | `items`, `count` |
+| empty list (`empty`) | page directory | `count` = 0 |
 
-`page.dir.*` доступно во всех контекстах и всегда указывает на страницу.
+`page.dir.*` is available in every context and always points at the page.
 
-## 8. Повторители
+## 8. Repeaters
 
-Блок с `path: "[]"` и `repeat` перебирает непосредственные подкаталоги каталога-источника.
+A block with `path: "[]"` and `repeat` walks the direct subdirectories of its source
+directory.
 
-- `repeat: all` — все элементы.
-- `repeat: range[x:y]` — срез, индексы с 1, границы включительно; `x > y` — пусто, выход
-  за границы обрезается.
-- `repeat: page` — элементы текущей страницы пагинации (требует `paginate` у роута).
+- `repeat: all` — all items.
+- `repeat: range[x:y]` — a slice, 1-based inclusive indices; `x > y` is empty, out-of-bounds
+  is clamped.
+- `repeat: page` — the items of the current pagination page (needs `paginate` on the route).
 
-Порядок операций жёсткий: **сбор элементов → сортировка → range/срез страницы → рендер**.
-`sort` — поле или `dir.*`, по умолчанию `dir.name`; `order` — `asc`/`desc`. Числа
-сравниваются как числа, строки — естественно без учёта регистра (`post-2` < `post-10`),
-ничьи решаются по `dir.name`. Отсутствующий ключ сортировки — ошибка страницы.
+The operation order is fixed: **collect items → sort → range/page slice → render**. `sort`
+is a field or `dir.*`, default `dir.name`; `order` is `asc`/`desc`. Numbers compare
+numerically, strings compare naturally without case (`post-2` < `post-10`), ties fall back to
+`dir.name`. A missing sort key is a page error.
 
-`wrap` получает уже соединённые `items` и `count`; пустой список рендерит `empty` (или
-пустую строку, если `empty` не задан); `separator` вставляется только между элементами.
-Вложенных повторителей нет.
+`wrap` receives the already-joined `items` and `count`; an empty list renders `empty` (or an
+empty string without it); `separator` is inserted only between items. There are no nested
+repeaters.
 
-## 9. Коллекции (теги и архивы)
+## 9. Collections (tags and archives)
 
-Коллекция превращает одно поле каждой записи в набор страниц. Объявляется рядом с `vars`:
+A collection turns one field of every record into pages. Declare it next to `vars`:
 
 ```yaml
 collections:
   tags:
-    source: /blog/*     # какие каталоги — записи
-    field: tags         # поле со значениями (запятая или перевод строки)
+    source: /blog/*     # which directories are the records
+    field: tags         # the field holding the values (comma or newline)
   archive:
     source: /blog/*
     field: date
-    group: month        # 2026-01, 2025-12 (без group — просто значения)
+    group: month        # 2026-01, 2025-12 (without group — plain values)
 ```
 
-Значения живут в контенте (`content/blog/hello/tags.md` → `php, fork-join`), каталоги под
-значения не создаются — страницы виртуальны. Роут значения указывает коллекцию:
+Values live in the content (`content/blog/hello/tags.md` → `php, fork-join`), no directories
+are created for them — the pages are virtual. A value route names the collection:
 
 ```yaml
 - path: /tags/*
   collection: tags
   blocks:
     - name: posts
-      collection: tags     # записи этого значения
+      collection: tags     # the records of this value
       repeat: all
       template: post-item
       sort: date
@@ -393,24 +393,25 @@ collections:
       wrap: value-list
 ```
 
-Индекс значений (`/tags/`) — обычный роут по реальному каталогу `content/tags/`, чьи
-элементы — виртуальные каталоги значений (`dir.value`, `dir.count`). На странице значения
-`page.value` даёт само значение. Slug из значения (`PHP 8` → `/tags/php-8/`), коллизия
-slug'ов — ошибка. `page_file` у роута коллекции недопустим.
+The value index (`/tags/`) is an ordinary route over the real `content/tags/` directory whose
+items are the virtual value directories (`dir.value`, `dir.count`). On a value page
+`page.value` gives the value itself. Values are slugged for URLs (`PHP 8` → `/tags/php-8/`);
+a slug collision is an error. `page_file` is not allowed on a collection route.
 
-## 10. Языковые версии
+## 10. Language versions
 
-`'languages' => ['ru', 'en']` включает многоязычность. Первый код — язык по умолчанию: его
-файлы без суффикса (`title.md`), его адреса без префикса (`/blog/`). Перевод — файл с
-суффиксом языка: `content/about/title.en.md` рядом с `title.md`. Отсутствующий перевод
-молча падает на базовый файл (частичный перевод легален).
+`'languages' => ['ru', 'en']` turns the site multilingual. The first code is the default
+language: its files carry no suffix (`title.md`) and its URLs carry no prefix (`/blog/`). A
+translation is a file with the language suffix: `content/about/title.en.md` next to
+`title.md`. A missing translation silently falls back to the base file (a partial translation
+is legal).
 
-Каждый каталог с хотя бы одним файлом языка получает зеркало под префиксом:
-`/blog/hello/` → `/en/blog/hello/` (со своим `index.html`, ассетами и форк-ключом).
-Родители зеркалируются автоматически. Роуты языков не упоминают: `/blog` отвечает и за
-`/blog/`, и за `/en/blog/`.
+Every directory with at least one file of a language gets a mirror under the prefix:
+`/blog/hello/` → `/en/blog/hello/` (with its own `index.html`, assets and fork key). Parents
+are mirrored automatically. Routes never mention the language: `/blog` serves both `/blog/`
+and `/en/blog/`.
 
-В шаблоне:
+In the template:
 
 ```html
 <html lang="{{ page.lang }}">
@@ -419,53 +420,53 @@ slug'ов — ошибка. `page_file` у роута коллекции нед�
 <a href="{{ page.alternate.en }}">English</a>
 ```
 
-`site.lang` — язык по умолчанию, `page.lang` — язык страницы, `page.alternate.<code>` —
-ссылка на ту же страницу в другом языке (`""`, если версии нет). Навигация внутри языка —
-через `page.lang_prefix` (`""` или `"en/"`): `{{ page.base }}{{ page.lang_prefix }}about/`
-ведёт в тот же язык на любой странице.
+`site.lang` is the default language, `page.lang` is the page language,
+`page.alternate.<code>` is the link to the same page in another language (`""` when that
+version does not exist). In-language navigation is via `page.lang_prefix` (`""` or `"en/"`):
+`{{ page.base }}{{ page.lang_prefix }}about/` stays in the current language on every page.
 
-## 11. SEO-файлы
+## 11. SEO files
 
-- **`page_file`** — страница в файле корня выхода вместо `<каталог>/index.html`:
-  `page_file: 404.html`, `page_file: feed.xml`. Имя — один сегмент (строчные буквы, цифры,
-  `.`, `-`, `_`), несовместимо с `paginate` и коллекциями.
-- **`page.url`** — абсолютный канонический URL страницы (`base_url` + `base_path` + адрес);
-  требует `base_url` в `vars`. Используется в `<link rel="canonical">`.
-- **`'sitemap' => true`** — пишет `<output>/sitemap.xml` со всеми HTML-страницами в порядке
-  модели (страницы с `page_file` и упавшие — не входят; `<lastmod>` нет намеренно).
+- **`page_file`** — a page in a file of the output root instead of `<directory>/index.html`:
+  `page_file: 404.html`, `page_file: feed.xml`. The name is one segment (lowercase letters,
+  digits, `.`, `-`, `_`), incompatible with `paginate` and collections.
+- **`page.url`** — the absolute canonical URL of a page (`base_url` + `base_path` + address);
+  requires `base_url` in `vars`. Used in `<link rel="canonical">`.
+- **`'sitemap' => true`** — writes `<output>/sitemap.xml` with every HTML page in model order
+  (pages with `page_file` and failed pages are not included; `<lastmod>` is deliberately
+  absent).
 
-## 12. Адресация ссылок
+## 12. Link addressing
 
-Модель хранит канонические URL; форму, записанную в HTML, задаёт `url_style`:
+The model keeps canonical URLs; the form written into the HTML comes from `url_style`:
 
-| `url_style` | ссылка на `/about/` из шаблона `/blog/hello/` | когда |
+| `url_style` | a link to `/about/` built in `/blog/hello/` | use it when |
 |---|---|---|
-| `absolute` (по умолч.) | `/about/` | сайт владеет корнем домена |
-| `relative` | `../../about/` | `output_dir` могут двигать/отдавать из подкаталога |
-| `file` | `../../about/index.html` | вывод открывается с диска, без сервера |
+| `absolute` (default) | `/about/` | the site owns the domain root |
+| `relative` | `../../about/` | `output_dir` may move or be served from a subdirectory |
+| `file` | `../../about/index.html` | the output opens from disk, without a server |
 
-`base_path` добавляет префикс к корневым ссылкам (`/my-site/about/`) для выкладки ниже
-корня домена; требует `url_style: absolute`. Встроенные значения следуют режиму:
-`dir.url`/`page.dir.url` остаются URL каталога (`{{ dir.url }}pic.png` работает везде),
-`page.prev_url`/`page.next_url` уже готовы к `href`, а `page.base` + `page.index` собирают
-ссылку на любую страницу: `{{ page.base }}about/{{ page.index }}`. `site.assets_url` —
-`<page.base><имя assets_dir>/`, поэтому `{{ site.assets_url }}css/site.css` работает с
-любой глубины. Рукописные ссылки генератор не переписывает.
+`base_path` prefixes site-root links (`/my-site/about/`) for a build deployed below the domain
+root; it requires `url_style: absolute`. The built-in values follow the mode:
+`dir.url`/`page.dir.url` stay directory URLs (`{{ dir.url }}pic.png` works everywhere),
+`page.prev_url`/`page.next_url` are already ready for `href`, and `page.base` + `page.index`
+build a link to any page: `{{ page.base }}about/{{ page.index }}`. `site.assets_url` is
+`<page.base><assets_dir name>/`, so `{{ site.assets_url }}css/site.css` works from any depth.
+Hand-written links are not rewritten.
 
-## 13. Инкрементальная сборка и dev-сервер
+## 13. Incremental builds and the dev server
 
-`'incremental' => true` хранит в `<cache_dir>/cache.json` ключ каждой страницы (SHA-256 от
-содержимого полей, шаблонов с include-замыканием, `routes.yaml` и значений `env`-allowlist).
-Если ключ совпал и `index.html` на месте, страница не рендерится — в отчёте `reused: N`.
-Страницы, читающие `now`/`dir.mtime`, не кэшируются (`uses now`). `--clean` чистит и выход,
-и кэш.
+`'incremental' => true` keeps a per-page key in `<cache_dir>/cache.json` (SHA-256 over the
+content of fields, templates with their include closure, `routes.yaml` and the `env`-allowlist
+values). If the key matches and `index.html` is in place, the page is not rendered — the
+report shows `reused: N`. Pages that read `now`/`dir.mtime` are never cached (`uses now`).
+`--clean` wipes both the output and the cache.
 
-`forkgen serve` собирает сайт инкрементально, поднимает `php -S 127.0.0.1:<port> -t
-<output_dir>` и пересобирает при изменении источников (опрос раз в 250 мс). Live-reload
-нет — страницу обновляет пользователь. Упавшая сборка печатается, сервер продолжает
-работать.
+`forkgen serve` builds incrementally, starts `php -S 127.0.0.1:<port> -t <output_dir>` and
+rebuilds when a source changes (polling every 250 ms). There is no live reload — refresh the
+page manually. A failing build is printed and the server keeps running.
 
-## 14. Отчёт и ошибки
+## 14. The report and errors
 
 ```
 Built 1 of 4 page(s) in 0.005 s (forks: 3, reused: 1).
@@ -477,11 +478,10 @@ warnings:
   route "/shop/**" matched nothing
 ```
 
-Валидация собирает **все** ошибки и печатает их до сборки (код 1); ошибки рендера относятся
-к странице — она попадает в `failed`, остальные пишутся (код 1). `skipped` перечисляет
-причины (`no route`, `unchanged`, `uses now`), `warnings` — нефатальные предупреждения.
-Полный каталог сообщений — §12.3 спеки.
-
+Validation collects **all** errors and prints them before the build (code 1); render errors
+belong to the page — it goes into `failed`, the others are written (code 1). `skipped` lists
+the reasons (`no route`, `unchanged`, `uses now`), `warnings` are non-fatal. The full message
+catalog is section 12.3 of the spec.
 
 
 

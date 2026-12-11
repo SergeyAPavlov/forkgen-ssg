@@ -21,6 +21,17 @@ names the block and the source file, and the CLI exits with code `1`.
 > [docs/spec.md](docs/spec.md) (Russian). [NOTES.md](NOTES.md) is the internal development
 > journal.
 
+## Documentation
+
+- [docs/spec.md](docs/spec.md) — the full specification (Russian).
+- [docs/user-guide.md](docs/user-guide.md) — how to build a site without touching the code;
+  [docs/user-guide.ru.md](docs/user-guide.ru.md) — the same in Russian.
+- [docs/developer-guide.md](docs/developer-guide.md) — code organization, decisions and
+  limitations; [docs/developer-guide.ru.md](docs/developer-guide.ru.md) — the same in Russian.
+- [README.RU.md](README.RU.md) — this README in Russian.
+- [COMPARISON.md](COMPARISON.md) — a comparison with Hugo and Jekyll (Russian).
+- [NOTES.md](NOTES.md) — the internal development journal (Russian).
+
 ## How it works
 
 1. A directory of the content tree is a page: `content/blog/hello/` becomes `/blog/hello/`.
