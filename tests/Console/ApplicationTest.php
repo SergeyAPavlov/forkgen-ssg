@@ -156,6 +156,16 @@ final class ApplicationTest extends TestCase
     }
 
 
+    public function testVersionMatchesComposerJson(): void
+    {
+        $file = dirname(__DIR__, 2) . '/composer.json';
+        $composer = json_decode((string) file_get_contents($file), true);
+
+        self::assertIsArray($composer, 'composer.json must be valid JSON');
+        self::assertArrayHasKey('version', $composer);
+        self::assertSame($composer['version'], Application::VERSION);
+    }
+
     /**
      * @return array{int, string, string} exit code, stdout, stderr
      */

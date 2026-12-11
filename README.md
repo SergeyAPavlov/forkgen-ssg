@@ -190,9 +190,16 @@ composer test
 
 ## Roadmap
 
-Not in 0.2: automatic navigation, pagination and collections, composite addressing
-(`file.item`), nested repeaters, incremental builds, `serve`/watch, sitemap/404/RSS,
-i18n, nested forks, more template filters, percent-encoded URLs.
+0.3 is planned in `docs/spec.md` (sections 19–21):
+
+- collections and pagination (`paginate`, `repeat: page`, `page.number`/`page.total`);
+- nested forks: `{{ include "partials/site-head" }}` renders a child fork, so layouts and
+  partials produce a real fork tree;
+- incremental builds (`incremental`, `cache_dir`, `reused` in the report).
+
+Not planned yet: tags and archives, RSS/sitemap/404, `serve`/watch, i18n, plugins and events,
+asset minification and hashed filenames, composite addressing (`file.item`), nested
+repeaters, percent-encoded URLs.
 
 ## License
 
