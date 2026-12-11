@@ -24,7 +24,7 @@ final class Application
 {
     public const NAME = 'forkgen';
 
-    public const VERSION = '0.9.1';
+    public const VERSION = '1.0.0';
 
     private const FLAGS = ['clean'];
 

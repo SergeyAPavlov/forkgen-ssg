@@ -1,7 +1,7 @@
 # ForkGen — developer guide
 
 How the code is organized, why the specification makes the decisions it makes, what the
-limitations are, and how to add functionality. Version 0.9.1. The normative source is
+limitations are, and how to add functionality. Version 1.0.0. The normative source is
 [`spec.md`](spec.md) (in Russian); the internal journal is [`../NOTES.md`](../NOTES.md).
 
 ## 1. Architecture overview
