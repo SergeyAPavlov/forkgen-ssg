@@ -258,6 +258,63 @@ final class SiteTreeLoaderTest extends TestCase
         );
     }
 
+    public function testRejectsUnclosedFencedDivBeforeTheBuild(): void
+    {
+        $this->write('site/content/body.md', "::: note\nText\n");
+
+        self::assertSame(
+            ['Unclosed fenced div "note" in "content/body.md" (line 1).'],
+            $this->errors($this->rootRoute())
+        );
+    }
+
+    public function testRejectsReservedFencedDivName(): void
+    {
+        $this->write('site/content/body.md', "::: site\nText\n:::\n");
+
+        self::assertSame(
+            ['Field name "site" is reserved in "content".'],
+            $this->errors($this->rootRoute())
+        );
+    }
+
+    public function testRejectsAFencedDivThatDuplicatesAFieldFile(): void
+    {
+        $this->write('site/content/note.md', 'Field');
+        $this->write('site/content/body.md', "::: note\nDiv\n:::\n");
+
+        self::assertSame(
+            ['Duplicate field "note" in "content".'],
+            $this->errors($this->rootRoute())
+        );
+    }
+
+    public function testRejectsOneFencedDivNameInTwoMarkdownFiles(): void
+    {
+        $this->write('site/content/body.md', "::: note\nOne\n:::\n");
+        $this->write('site/content/intro.md', "::: note\nTwo\n:::\n");
+
+        self::assertSame(
+            ['Duplicate field "note" in "content".'],
+            $this->errors($this->rootRoute())
+        );
+    }
+
+    public function testCollectsFencedDivErrorsWithNameErrors(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/Bad.md', 'Bad');
+        $this->write('site/content/about/body.md', "::: note\nText\n");
+
+        self::assertSame(
+            [
+                'Invalid name "content/Bad.md": uppercase is not allowed, use "content/bad.md".',
+                'Unclosed fenced div "note" in "content/about/body.md" (line 1).',
+            ],
+            $this->errors($this->rootRoute())
+        );
+    }
+
     public function testRejectsForkKeyCollision(): void
     {
         $this->write('site/content/blog/hello/title.md', 'Hello');

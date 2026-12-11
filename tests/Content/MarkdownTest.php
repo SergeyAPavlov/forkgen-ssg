@@ -108,6 +108,35 @@ final class MarkdownTest extends TestCase
         self::assertStringNotContainsString("\r", $html);
     }
 
+    public function testListsDivNamesWithoutRendering(): void
+    {
+        $markdown = <<<'MD'
+            # Post
+
+            ::: note
+            Text
+            :::
+
+            ```text
+            ::: ignored
+            ```
+
+            ::: aside
+            More
+            :::
+            MD;
+
+        self::assertSame(['note', 'aside'], Markdown::divNames($markdown, self::FILE));
+    }
+
+    public function testDivNamesRejectsABrokenDiv(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf('":::" requires a name in "%s" (line 1).', self::FILE));
+
+        Markdown::divNames(":::\nText\n:::\n", self::FILE);
+    }
+
     public function testUnclosedDivThrows(): void
     {
         $this->expectException(ForkGenException::class);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ForkGen\Config;
 
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Support\Path;
 
 /**
  * Site configuration loaded from a PHP file that returns an array.
@@ -264,11 +265,11 @@ final class SiteConfig
         }
 
         foreach ($sources as $key => $directory) {
-            if (self::isInside($directory, $outputDir)) {
+            if (Path::isInside($directory, $outputDir)) {
                 $errors[] = sprintf('output_dir must not be inside %s.', $key);
             }
 
-            if (self::isInside($outputDir, $directory)) {
+            if (Path::isInside($outputDir, $directory)) {
                 $errors[] = sprintf('%s must not be inside output_dir.', $key);
             }
         }
@@ -280,8 +281,8 @@ final class SiteConfig
                 continue;
             }
 
-            if (self::isInside($sources[$first], $sources[$second])
-                || self::isInside($sources[$second], $sources[$first])
+            if (Path::isInside($sources[$first], $sources[$second])
+                || Path::isInside($sources[$second], $sources[$first])
             ) {
                 $errors[] = sprintf('%s and %s must not be nested.', $first, $second);
             }
@@ -295,40 +296,14 @@ final class SiteConfig
         $locations = ['output_dir' => $outputDir] + $sources;
 
         foreach ($locations as $key => $directory) {
-            if (self::isInside($directory, $cacheDir)) {
+            if (Path::isInside($directory, $cacheDir)) {
                 $errors[] = sprintf('cache_dir must not be inside %s.', $key);
             }
 
-            if (self::isInside($cacheDir, $directory)) {
+            if (Path::isInside($cacheDir, $directory)) {
                 $errors[] = sprintf('%s must not be inside cache_dir.', $key);
             }
         }
-    }
-
-    private static function isInside(string $parentPath, string $path): bool
-    {
-        $parentPath = self::comparablePath($parentPath);
-        $path = self::comparablePath($path);
-
-        if ($path === $parentPath) {
-            return true;
-        }
-
-        return str_starts_with($path, rtrim($parentPath, '/') . '/');
-    }
-
-    private static function comparablePath(string $path): string
-    {
-        $real = realpath($path);
-
-        $path = str_replace('\\', '/', $real !== false ? $real : $path);
-        $path = rtrim($path, '/');
-
-        if ($path === '') {
-            return '/';
-        }
-
-        return DIRECTORY_SEPARATOR === '\\' ? strtolower($path) : $path;
     }
 
     private static function resolve(string $baseDir, string $path): string

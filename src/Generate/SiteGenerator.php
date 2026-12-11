@@ -15,6 +15,7 @@ use ForkGen\Render\BlockRenderer;
 use ForkGen\Render\PageRenderer;
 use ForkGen\Render\TemplateRenderer;
 use ForkGen\Schema\SchemaLoader;
+use ForkGen\Support\Path;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SergeyAPavlov\PhpForkJoin\ForkJoin;
@@ -27,8 +28,8 @@ use Throwable;
 /**
  * Builds the site of the 0.3 model (docs/spec.md, sections 10, 13 and 19.3).
  *
- * Validation runs first and completely: a broken config, routes file, content name or
- * template stops the build before anything is cleaned or written (section 12.1). Then
+ * Validation runs first and completely: a broken config, routes file, content name, fenced
+ * div or template stops the build before anything is cleaned or written (section 12.1). Then
  * every page is rendered in its own fork and includes render in child forks of that page
  * (section 19.2), so a broken block fails only its own page; the rest are written, the
  * error lands in BuildReport::failures() and the CLI returns 1.
@@ -192,7 +193,7 @@ final class SiteGenerator
 
             if (isset($reused[$page->url()])) {
                 // A reused page still owns its file: an asset must not overwrite it.
-                $files[self::comparablePath($page->outputFile($this->config->outputDir))] = true;
+                $files[Path::comparable($page->outputFile($this->config->outputDir))] = true;
 
                 continue;
             }
@@ -210,7 +211,7 @@ final class SiteGenerator
 
             $file = $page->outputFile($this->config->outputDir);
             $this->write($file, (string) $result->value);
-            $files[self::comparablePath($file)] = true;
+            $files[Path::comparable($file)] = true;
             $written[] = $page->url();
 
             if (isset($pageKeys[$page->url()])) {
@@ -250,7 +251,7 @@ final class SiteGenerator
         $root = realpath($this->config->outputDir);
         $real = realpath($directory);
 
-        if ($root === false || $real === false || !self::isInside($root, $real)) {
+        if ($root === false || $real === false || !Path::isInside($root, $real)) {
             throw new ForkGenException(sprintf(
                 'Refusing to write "%s": it is outside the output directory "%s".',
                 $file,
@@ -338,7 +339,7 @@ final class SiteGenerator
      */
     private function copyFile(string $source, string $destination, string $display, array $files): void
     {
-        if (isset($files[self::comparablePath($destination)]) || is_dir($destination)) {
+        if (isset($files[Path::comparable($destination)]) || is_dir($destination)) {
             throw new ForkGenException(sprintf(
                 'Output collision: "%s" is already written by a page.',
                 $display
@@ -394,7 +395,7 @@ final class SiteGenerator
         foreach ($sources as $source) {
             $sourceReal = realpath($source) ?: $source;
 
-            if (self::isInside($real, $sourceReal)) {
+            if (Path::isInside($real, $sourceReal)) {
                 throw new ForkGenException(sprintf(
                     'Refusing to clean "%s": it contains the site sources "%s".',
                     $target,
@@ -402,7 +403,7 @@ final class SiteGenerator
                 ));
             }
 
-            if (self::isInside($sourceReal, $real)) {
+            if (Path::isInside($sourceReal, $real)) {
                 throw new ForkGenException(sprintf(
                     'Refusing to clean "%s": it is inside the site sources "%s".',
                     $target,
@@ -412,32 +413,6 @@ final class SiteGenerator
         }
 
         $this->removeDirectory($real);
-    }
-
-    private static function isInside(string $parentPath, string $path): bool
-    {
-        $parentPath = self::comparablePath($parentPath);
-        $path = self::comparablePath($path);
-
-        if ($path === $parentPath) {
-            return true;
-        }
-
-        return str_starts_with($path, rtrim($parentPath, '/') . '/');
-    }
-
-    private static function comparablePath(string $path): string
-    {
-        $real = realpath($path);
-
-        $path = str_replace('\\', '/', $real !== false ? $real : $path);
-        $path = rtrim($path, '/');
-
-        if ($path === '') {
-            return '/';
-        }
-
-        return DIRECTORY_SEPARATOR === '\\' ? strtolower($path) : $path;
     }
 
     private function removeDirectory(string $directory): void

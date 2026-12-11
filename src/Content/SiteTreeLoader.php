@@ -8,6 +8,7 @@ use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Schema\Route;
 use ForkGen\Schema\Schema;
+use ForkGen\Support\Path;
 use Normalizer;
 
 /**
@@ -15,6 +16,9 @@ use Normalizer;
  * (docs/spec.md, sections 1, 3, 4 and 11).
  *
  * All name violations are collected and reported together, before any page is built.
+ * Fenced divs of every markdown field are checked here as well (section 6.4): a broken
+ * div, a reserved div name or a name collision is an error of the tree, not of one page,
+ * so it stops the build before the first fork.
  * Service directories (names starting with "_") and hidden entries are never routed;
  * directories that match no route are reported as skipped and are not an error.
  */
@@ -48,6 +52,12 @@ final class SiteTreeLoader
 
         $this->walk($this->config->contentDir, '', false);
 
+        ksort($this->directories, SORT_STRING);
+
+        foreach ($this->directories as $directory) {
+            $this->validateFencedDivs($directory);
+        }
+
         if ($this->errors !== []) {
             throw new ForkGenException(implode(PHP_EOL, $this->errors));
         }
@@ -80,7 +90,7 @@ final class SiteTreeLoader
                 $target = realpath($absolute);
                 $root = realpath($this->config->contentDir);
 
-                if ($target === false || $root === false || !self::within($root, $target)) {
+                if ($target === false || $root === false || !Path::isInside($root, $target)) {
                     $this->errors[] = sprintf(
                         'symlink "%s" escapes the content root',
                         $this->display($childRelative)
@@ -175,6 +185,65 @@ final class SiteTreeLoader
         return new FieldFile($name, $absolute, $extension);
     }
 
+    /**
+     * Checks the fenced divs of every markdown field of one directory (docs/spec.md,
+     * section 6.4): a malformed or unclosed div, a reserved div name, and a div that
+     * collides with a field file or with another div are reported with the messages the
+     * field resolver would use, but here they are collected for the whole site and stop
+     * the build before any page is forked (section 12.1).
+     */
+    private function validateFencedDivs(ContentDirectory $directory): void
+    {
+        /** @var array<string, true> $divs names already taken by divs of this directory */
+        $divs = [];
+
+        foreach ($directory->fields as $field) {
+            if (!$field->isMarkdown()) {
+                continue;
+            }
+
+            $file = $directory->relative === ''
+                ? basename($field->file)
+                : $directory->relative . '/' . basename($field->file);
+
+            $contents = file_get_contents($field->file);
+
+            if ($contents === false) {
+                $this->errors[] = sprintf('Cannot read field "%s".', $this->display($file));
+                continue;
+            }
+
+            try {
+                $names = Markdown::divNames($contents, $this->display($file));
+            } catch (ForkGenException $error) {
+                $this->errors[] = $error->getMessage();
+                continue;
+            }
+
+            foreach ($names as $name) {
+                if (FieldNames::isReserved($name)) {
+                    $this->errors[] = sprintf(
+                        'Field name "%s" is reserved in "%s".',
+                        $name,
+                        $this->display($directory->relative)
+                    );
+                    continue;
+                }
+
+                if ($directory->field($name) !== null || isset($divs[$name])) {
+                    $this->errors[] = sprintf(
+                        'Duplicate field "%s" in "%s".',
+                        $name,
+                        $this->display($directory->relative)
+                    );
+                    continue;
+                }
+
+                $divs[$name] = true;
+            }
+        }
+    }
+
     private function match(Schema $schema): SiteTree
     {
         $pages = [];
@@ -215,8 +284,6 @@ final class SiteTreeLoader
                 $this->config->contentDir
             ));
         }
-
-        ksort($this->directories, SORT_STRING);
 
         $warnings = $schema->warnings;
 
@@ -268,22 +335,6 @@ final class SiteTreeLoader
         }
 
         return false;
-    }
-
-    /**
-     * Prefix comparison for realpath results (docs/spec.md, section 11.3).
-     */
-    private static function within(string $parent, string $path): bool
-    {
-        $parent = rtrim(str_replace('\\', '/', $parent), '/');
-        $path = rtrim(str_replace('\\', '/', $path), '/');
-
-        if (DIRECTORY_SEPARATOR === '\\') {
-            $parent = strtolower($parent);
-            $path = strtolower($path);
-        }
-
-        return $path === $parent || str_starts_with($path, $parent . '/');
     }
 
     /**

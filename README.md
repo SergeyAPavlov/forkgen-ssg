@@ -130,7 +130,9 @@ the navigation and `</html>` into partials, so the blocks above only name the co
 
 - A directory is a page when a route matches it; the URL is the directory path.
 - Fields are files: `title.md`, `body.md`, `date.txt`, `note.html`. Markdown supports GFM
-  and fenced divs (`::: note`), which also become fields.
+  and fenced divs (`::: note`), which also become fields. A broken div — unclosed,
+  malformed, reserved or colliding with a field — fails validation before the build, so
+  a typo in one div does not leave the rest of the site half-built.
 - Directories starting with `_` are service directories: they are never routed or copied,
   but a block can point at them with `path`.
 - Any other file in the tree is an asset and is copied as is.

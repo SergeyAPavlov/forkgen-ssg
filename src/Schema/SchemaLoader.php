@@ -7,6 +7,7 @@ namespace ForkGen\Schema;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Render\TemplateScanner;
+use ForkGen\Support\Path;
 use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -697,7 +698,7 @@ final class SchemaLoader
         $root = realpath($this->config->templatesDir);
         $real = realpath($file);
 
-        if (!is_file($file) || $root === false || $real === false || !self::isInside($root, $real)) {
+        if (!is_file($file) || $root === false || $real === false || !Path::isInside($root, $real)) {
             $this->errors[] = sprintf(
                 'Template "%s" was not found in "%s".',
                 $name,
@@ -838,31 +839,5 @@ final class SchemaLoader
     private static function isFieldName(string $name): bool
     {
         return preg_match('/^\p{Ll}[\p{Ll}\p{Nd}_-]*$/u', $name) === 1;
-    }
-
-    private static function isInside(string $parentPath, string $path): bool
-    {
-        $parentPath = self::comparablePath($parentPath);
-        $path = self::comparablePath($path);
-
-        if ($path === $parentPath) {
-            return true;
-        }
-
-        return str_starts_with($path, rtrim($parentPath, '/') . '/');
-    }
-
-    private static function comparablePath(string $path): string
-    {
-        $real = realpath($path);
-
-        $path = str_replace('\\', '/', $real !== false ? $real : $path);
-        $path = rtrim($path, '/');
-
-        if ($path === '') {
-            return '/';
-        }
-
-        return DIRECTORY_SEPARATOR === '\\' ? strtolower($path) : $path;
     }
 }

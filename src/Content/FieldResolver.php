@@ -270,6 +270,10 @@ final class FieldResolver
     }
 
     /**
+     * Divs of one directory, keyed by name. A broken div, a reserved name and a collision
+     * are already rejected by the validation phase (SiteTreeLoader::validateFencedDivs());
+     * the checks below stay as a guard for resolvers built without a validated tree.
+     *
      * @return array<string, string>
      */
     private function divValues(ContentDirectory $directory): array

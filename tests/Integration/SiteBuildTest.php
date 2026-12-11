@@ -146,6 +146,25 @@ final class SiteBuildTest extends TestCase
         self::assertDirectoryDoesNotExist($this->path('site/build'));
     }
 
+    public function testFencedDivErrorStopsTheBuildBeforeOutput(): void
+    {
+        $config = $this->demoConfig();
+        $this->write('site/content/blog/hello/body.md', "::: note\nBroken\n");
+
+        try {
+            (new SiteGenerator($config))->build();
+
+            self::fail('A broken fenced div must stop the build.');
+        } catch (ForkGenException $error) {
+            self::assertStringContainsString(
+                'Unclosed fenced div "note" in "content/blog/hello/body.md" (line 1).',
+                $error->getMessage()
+            );
+        }
+
+        self::assertDirectoryDoesNotExist($this->path('site/build'));
+    }
+
     public function testForkKeyCollisionStopsTheBuild(): void
     {
         $config = $this->demoConfig();

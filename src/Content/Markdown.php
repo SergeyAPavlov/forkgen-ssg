@@ -46,11 +46,72 @@ final class Markdown
      */
     public function render(string $markdown, string $file): array
     {
-        $lines = explode("\n", self::normalize($markdown));
-        $count = count($lines);
         $html = '';
-        $buffer = [];
         $divs = [];
+
+        foreach (self::segments(explode("\n", self::normalize($markdown)), $file) as $segment) {
+            $inner = $this->convert($segment['lines']);
+
+            if ($segment['div'] === null) {
+                $html .= $inner;
+                continue;
+            }
+
+            $divs[] = ['name' => $segment['div'], 'html' => $inner];
+            $html .= '<div class="' . $segment['div'] . '">' . "\n" . $inner . '</div>' . "\n";
+        }
+
+        return ['html' => $html, 'divs' => $divs];
+    }
+
+    /**
+     * Fenced div names of a document in order, without rendering: the validation phase
+     * reports a broken div before any page is forked (docs/spec.md, sections 6.4 and 12.1).
+     *
+     * @return list<string>
+     *
+     * @throws ForkGenException on malformed fenced divs
+     */
+    public static function divNames(string $markdown, string $file): array
+    {
+        $names = [];
+
+        foreach (self::segments(explode("\n", self::normalize($markdown)), $file) as $segment) {
+            if ($segment['div'] !== null) {
+                $names[] = $segment['div'];
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Normalizes line endings and strips a UTF-8 BOM (docs/spec.md, section 3.2).
+     */
+    public static function normalize(string $text): string
+    {
+        if (str_starts_with($text, "\xEF\xBB\xBF")) {
+            $text = substr($text, 3);
+        }
+
+        return str_replace(["\r\n", "\r"], "\n", $text);
+    }
+
+    /**
+     * Splits a document into top-level segments: plain Markdown lines and fenced divs
+     * (docs/spec.md, section 6.4). Rendering and validation share this single parser, so a
+     * div that renders is a div that validation has already seen.
+     *
+     * @param list<string> $lines
+     *
+     * @return \Generator<int, array{div: string|null, lines: list<string>}>
+     *
+     * @throws ForkGenException on malformed fenced divs
+     */
+    private static function segments(array $lines, string $file): \Generator
+    {
+        $buffer = [];
+        $count = count($lines);
         $fence = null;
 
         for ($index = 0; $index < $count; $index++) {
@@ -72,43 +133,34 @@ final class Markdown
                 continue;
             }
 
-            if (str_starts_with($line, ':::')) {
-                $html .= $this->convert($buffer);
-                $buffer = [];
-
-                [$name, $content] = $this->fencedDiv($lines, $index, $file);
-                $inner = $this->convert($content);
-                $divs[] = ['name' => $name, 'html' => $inner];
-                $html .= '<div class="' . $name . '">' . "\n" . $inner . '</div>' . "\n";
+            if (!str_starts_with($line, ':::')) {
+                $buffer[] = $line;
                 continue;
             }
 
-            $buffer[] = $line;
+            if ($buffer !== []) {
+                yield ['div' => null, 'lines' => $buffer];
+                $buffer = [];
+            }
+
+            yield self::fencedDiv($lines, $index, $file);
         }
 
-        $html .= $this->convert($buffer);
-
-        return ['html' => $html, 'divs' => $divs];
+        if ($buffer !== []) {
+            yield ['div' => null, 'lines' => $buffer];
+        }
     }
 
     /**
-     * Normalizes line endings and strips a UTF-8 BOM (docs/spec.md, section 3.2).
-     */
-    public static function normalize(string $text): string
-    {
-        if (str_starts_with($text, "\xEF\xBB\xBF")) {
-            $text = substr($text, 3);
-        }
-
-        return str_replace(["\r\n", "\r"], "\n", $text);
-    }
-
-    /**
+     * Reads the fenced div that opens at $index and leaves $index on its closing line.
+     *
      * @param list<string> $lines
      *
-     * @return array{0: string, 1: list<string>}
+     * @return array{div: string, lines: list<string>}
+     *
+     * @throws ForkGenException on malformed fenced divs
      */
-    private function fencedDiv(array $lines, int &$index, string $file): array
+    private static function fencedDiv(array $lines, int &$index, string $file): array
     {
         $line = $lines[$index];
 
@@ -165,7 +217,7 @@ final class Markdown
             }
 
             if (preg_match('/^:::\s*$/u', $line) === 1) {
-                return [$name, $content];
+                return ['div' => $name, 'lines' => $content];
             }
 
             if (str_starts_with($line, ':::')) {
