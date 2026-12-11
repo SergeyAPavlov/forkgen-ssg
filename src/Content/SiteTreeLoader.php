@@ -18,7 +18,9 @@ use Normalizer;
  * All name violations are collected and reported together, before any page is built.
  * Fenced divs of every markdown field are checked here as well (section 6.4): a broken
  * div, a reserved div name or a name collision is an error of the tree, not of one page,
- * so it stops the build before the first fork.
+ * so it stops the build before the first fork. With the incremental build the names of an
+ * unchanged file come from DivCache instead of a parse (section 25.2): the file is read
+ * only when its size or modification time moved, and a failed parse leaves no entry.
  * Service directories (names starting with "_") and hidden entries are never routed;
  * directories that match no route are reported as skipped and are not an error.
  */
@@ -34,8 +36,10 @@ final class SiteTreeLoader
     /** @var array<string, ContentDirectory> */
     private array $directories = [];
 
-    public function __construct(private readonly SiteConfig $config)
-    {
+    public function __construct(
+        private readonly SiteConfig $config,
+        private readonly ?DivCache $divCache = null,
+    ) {
     }
 
     /**
@@ -191,6 +195,9 @@ final class SiteTreeLoader
      * collides with a field file or with another div are reported with the messages the
      * field resolver would use, but here they are collected for the whole site and stop
      * the build before any page is forked (section 12.1).
+     *
+     * The file name of the message is also the key of the div cache (section 25.2): the path
+     * from the content directory with "/", so a moved content directory keeps the entries.
      */
     private function validateFencedDivs(ContentDirectory $directory): void
     {
@@ -206,18 +213,27 @@ final class SiteTreeLoader
                 ? basename($field->file)
                 : $directory->relative . '/' . basename($field->file);
 
-            $contents = file_get_contents($field->file);
+            $stat = $this->stat($field->file);
+            $names = $stat === null ? null : $this->divCache?->names($file, $stat[0], $stat[1]);
 
-            if ($contents === false) {
-                $this->errors[] = sprintf('Cannot read field "%s".', $this->display($file));
-                continue;
-            }
+            if ($names === null) {
+                $contents = file_get_contents($field->file);
 
-            try {
-                $names = Markdown::divNames($contents, $this->display($file));
-            } catch (ForkGenException $error) {
-                $this->errors[] = $error->getMessage();
-                continue;
+                if ($contents === false) {
+                    $this->errors[] = sprintf('Cannot read field "%s".', $this->display($file));
+                    continue;
+                }
+
+                try {
+                    $names = Markdown::divNames($contents, $this->display($file));
+                } catch (ForkGenException $error) {
+                    $this->errors[] = $error->getMessage();
+                    continue;
+                }
+
+                if ($stat !== null) {
+                    $this->divCache?->remember($file, $stat[0], $stat[1], $names);
+                }
             }
 
             foreach ($names as $name) {
@@ -242,6 +258,22 @@ final class SiteTreeLoader
                 $divs[$name] = true;
             }
         }
+    }
+
+    /**
+     * Size and modification time of a field file, the key of the div cache (section 25.2).
+     * null when the file cannot be stat()ed: it is read and parsed, and the read reports the
+     * problem with the message of the field.
+     *
+     * @return array{int, int}|null
+     */
+    private function stat(string $file): ?array
+    {
+        // TreeWatcher clears the stat cache of the dev server before every rebuild; a plain
+        // build runs in a new process, so one real stat() is enough here.
+        $stat = @stat($file);
+
+        return $stat === false ? null : [(int) $stat['size'], (int) $stat['mtime']];
     }
 
     private function match(Schema $schema): SiteTree

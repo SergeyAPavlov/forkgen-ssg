@@ -269,6 +269,13 @@ output directory: no fork runs, nothing is written, and the report counts the pa
 Editing `content/blog/hello/title.md` rebuilds that post and the blog listings that show
 its title; editing `templates/partials/site-nav.html` rebuilds every page that includes it.
 
+The same file also keeps the fenced div names of every markdown field (the `divs` section),
+keyed by the file path with its size and modification time. Validation is the phase that runs
+before any fork, so those names are its cache: an unchanged file is not parsed again. The
+section only affects how fast a broken div is reported, never the HTML; an entry is written
+after a successful parse only, and every successful build prunes the entries of files that
+are gone.
+
 `now`, `dir.mtime` and `page.dir.mtime` produce HTML that no content key can predict, so
 pages that render them — or sort a repeater by `dir.mtime` — are always rebuilt and are
 listed as `uses now`:

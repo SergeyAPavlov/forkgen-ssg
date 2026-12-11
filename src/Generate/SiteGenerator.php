@@ -45,6 +45,11 @@ use Throwable;
  * time. The cache is written after the pages, so an interrupted build keeps the previous
  * one and the next build simply renders more.
  *
+ * The 0.7 div cache (section 25.2) is the same file and shortens validation itself: it is
+ * loaded before the content tree, so unchanged markdown is not parsed for div names.
+ * --clean deletes the file, so a cleaning build validates everything and then starts the
+ * section from scratch, which is exactly what "full validation" means.
+ *
  * The SEO release (section 24) adds two output files that are not content directories: a
  * page may name its file with "page_file" ("404.html", "feed.xml"), and "sitemap: true"
  * writes "sitemap.xml" after the pages, before the assets, so an asset cannot overwrite it.
@@ -108,9 +113,15 @@ final class SiteGenerator
     {
         $startedAt = hrtime(true);
         $now = $now === null ? gmdate('Y-m-d\TH:i:s\Z') : self::normalizeNow($now);
+        $incremental = $incremental ?? $this->config->incremental;
+
+        // The div cache of section 25.2 is read before validation, because validation is the
+        // phase it speeds up. --clean deletes the file further down, so a cleaning build
+        // starts from an empty cache instead of reading entries it is about to drop.
+        $cache = $incremental && !$clean ? BuildCache::load($this->config->cacheDirectory()) : null;
 
         $schema = (new SchemaLoader($this->config))->load();
-        $tree = (new SiteTreeLoader($this->config))->load($schema);
+        $tree = (new SiteTreeLoader($this->config, $cache))->load($schema);
 
         // The origin of the sitemap is part of validation: a build without "base_url" must
         // stop before anything is cleaned, written or cached (sections 12.1 and 24.3).
@@ -132,9 +143,10 @@ final class SiteGenerator
 
         $this->prepareDirectory($this->config->outputDir);
 
-        $cache = ($incremental ?? $this->config->incremental)
-            ? BuildCache::load($this->config->cacheDirectory())
-            : null;
+        // A cleaning build has no cache yet: the file was removed, so this is an empty one. It
+        // collects the page keys of the build that started over; the div section of a cleaning
+        // build stays empty and fills on the next one, because validation ran before it.
+        $cache ??= $incremental ? BuildCache::load($this->config->cacheDirectory()) : null;
         $fingerprints = new PageFingerprint($this->config, $tree);
 
         /** @var array<string, string> $skipped path => reason */
@@ -253,6 +265,7 @@ final class SiteGenerator
         }
 
         if ($cache !== null) {
+            $cache->keepDivs();
             $cache->keep($keys);
             $cache->save();
         }

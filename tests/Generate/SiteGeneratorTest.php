@@ -360,7 +360,13 @@ final class SiteGeneratorTest extends TestCase
         self::assertSame(['/'], $report->written);
         self::assertSame(['/' => BuildReport::SKIP_USES_NOW], $report->skipped);
         self::assertStringContainsString('(forks: 1, reused: 0)', $report->summary());
-        self::assertFileDoesNotExist($this->path('var/cache.json'));
+
+        // no page can be reused, so the file holds the div cache of the tree only (25.2)
+        $cache = json_decode($this->read('var/cache.json'), true);
+
+        self::assertIsArray($cache);
+        self::assertSame([], $cache['pages']);
+        self::assertSame(['body.md', 'title.md'], array_keys($cache['divs']));
     }
 
     public function testCleanRemovesTheCacheAndRebuildsEverything(): void

@@ -9,6 +9,7 @@ use ForkGen\Content\Page;
 use ForkGen\Content\SiteTree;
 use ForkGen\Content\SiteTreeLoader;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Generate\BuildCache;
 use ForkGen\Schema\Schema;
 use ForkGen\Schema\SchemaLoader;
 use ForkGen\Tests\Support\TempDirectory;
@@ -315,6 +316,80 @@ final class SiteTreeLoaderTest extends TestCase
         );
     }
 
+    public function testTheDivCacheSkipsTheParseOfAnUnchangedFile(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $body = $this->write('site/content/body.md', "abc\n\n\n");
+        touch($body, 1700000000);
+        clearstatcache(true, $body);
+
+        $cache = BuildCache::load($this->path('var'));
+
+        self::assertCount(1, $this->tree($this->rootRoute(), $cache)->pages);
+
+        $cache->keepDivs();
+        $cache->save();
+
+        $entries = json_decode((string) file_get_contents($this->path('var/cache.json')), true);
+
+        self::assertIsArray($entries);
+        self::assertSame(
+            ['size' => (int) filesize($body), 'mtime' => 1700000000, 'names' => []],
+            $entries['divs']['body.md']
+        );
+
+        // the same size and the same mtime, but the content is now a broken div: the entry
+        // wins, so the file is not parsed and the tree still loads
+        $this->write('site/content/body.md', ":::\n\n\n");
+        touch($body, 1700000000);
+        clearstatcache(true, $body);
+
+        self::assertCount(1, $this->tree($this->rootRoute(), BuildCache::load($this->path('var')))->pages);
+    }
+
+    public function testTheDivCacheReParsesTheFileAfterAnMtimeChange(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $body = $this->write('site/content/body.md', "abc\n\n\n");
+        touch($body, 1700000000);
+        clearstatcache(true, $body);
+
+        $cache = BuildCache::load($this->path('var'));
+        $this->tree($this->rootRoute(), $cache);
+        $cache->keepDivs();
+        $cache->save();
+
+        $this->write('site/content/body.md', ":::\n\n\n");
+        touch($body, 1700000001);
+        clearstatcache(true, $body);
+
+        self::assertSame(
+            ['":::" requires a name in "content/body.md" (line 1).'],
+            $this->errors($this->rootRoute(), BuildCache::load($this->path('var')))
+        );
+    }
+
+    public function testABrokenDivIsNotCached(): void
+    {
+        $body = $this->write('site/content/body.md', ":::\n\n\n");
+        touch($body, 1700000000);
+        clearstatcache(true, $body);
+
+        $cache = BuildCache::load($this->path('var'));
+
+        self::assertSame(
+            ['":::" requires a name in "content/body.md" (line 1).'],
+            $this->errors($this->rootRoute(), $cache)
+        );
+
+        // nothing was remembered: the next build parses the file and reports it again
+        self::assertNull($cache->names('body.md', 6, 1700000000));
+        self::assertSame(
+            ['":::" requires a name in "content/body.md" (line 1).'],
+            $this->errors($this->rootRoute(), $cache)
+        );
+    }
+
     public function testRejectsForkKeyCollision(): void
     {
         $this->write('site/content/blog/hello/title.md', 'Hello');
@@ -514,12 +589,12 @@ final class SiteTreeLoaderTest extends TestCase
         self::assertSame([], $tree->assets());
     }
 
-    private function tree(string $yaml): SiteTree
+    private function tree(string $yaml, ?BuildCache $cache = null): SiteTree
     {
-        return $this->loader()->load($this->schema($yaml));
+        return $this->loader($cache)->load($this->schema($yaml));
     }
 
-    private function loader(): SiteTreeLoader
+    private function loader(?BuildCache $cache = null): SiteTreeLoader
     {
         $this->directory('site/content');
         $this->directory('site/templates');
@@ -533,7 +608,7 @@ final class SiteTreeLoaderTest extends TestCase
             ];
             PHP);
 
-        return new SiteTreeLoader(SiteConfig::fromFile($this->path('site/config.php')));
+        return new SiteTreeLoader(SiteConfig::fromFile($this->path('site/config.php')), $cache);
     }
 
     private function schema(string $yaml): Schema
@@ -546,10 +621,10 @@ final class SiteTreeLoaderTest extends TestCase
     /**
      * @return list<string>
      */
-    private function errors(string $yaml): array
+    private function errors(string $yaml, ?BuildCache $cache = null): array
     {
         try {
-            $this->tree($yaml);
+            $this->tree($yaml, $cache);
         } catch (ForkGenException $error) {
             return explode(PHP_EOL, $error->getMessage());
         }

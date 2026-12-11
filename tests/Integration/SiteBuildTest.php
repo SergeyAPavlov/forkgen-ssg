@@ -361,6 +361,61 @@ final class SiteBuildTest extends TestCase
         self::assertFileExists($this->path('site/build/blog/hello/index.html'));
     }
 
+    /**
+     * The div cache of docs/spec.md, section 25.2 shares the cache file with the page keys:
+     * one entry per markdown field of the content tree, keyed by the path inside it.
+     */
+    public function testIncrementalDemoKeepsTheDivCacheInTheSameFile(): void
+    {
+        $this->demoConfig(incremental: true);
+        (new SiteGenerator($this->config()))->build();
+
+        $cache = json_decode($this->read('site/var/cache.json'), true);
+
+        self::assertIsArray($cache);
+        self::assertSame(1, $cache['version']);
+        self::assertCount(12, $cache['pages']);
+
+        $divs = $cache['divs'];
+
+        self::assertIsArray($divs);
+        self::assertCount(24, $divs);
+        self::assertSame(['note'], $divs['blog/hello/body.md']['names']);
+        self::assertSame(['note'], $divs['blog/pagination/body.md']['names']);
+        // a field without divs is an entry too: the next build does not parse it either
+        self::assertSame([], $divs['about/title.md']['names']);
+        self::assertGreaterThan(0, $divs['about/title.md']['size']);
+        self::assertGreaterThan(0, $divs['about/title.md']['mtime']);
+    }
+
+    /**
+     * --clean deletes the cache, so a cleaning build validates everything and leaves the div
+     * section empty; the next build fills it and reuses every page (section 25.2).
+     */
+    public function testCleanBuildStartsTheDivCacheFromScratch(): void
+    {
+        $this->demoConfig(incremental: true);
+
+        $clean = (new SiteGenerator($this->config()))->build(clean: true);
+
+        self::assertSame(0, $clean->reused);
+        self::assertCount(12, $clean->written);
+
+        $afterClean = json_decode($this->read('site/var/cache.json'), true);
+
+        self::assertIsArray($afterClean);
+        self::assertArrayNotHasKey('divs', $afterClean);
+
+        $second = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame(12, $second->reused);
+
+        $afterSecond = json_decode($this->read('site/var/cache.json'), true);
+
+        self::assertIsArray($afterSecond);
+        self::assertCount(24, $afterSecond['divs']);
+    }
+
     public function testIncrementalDemoRebuildsOnlyTheEditedPage(): void
     {
         $this->demoConfig(incremental: true);
