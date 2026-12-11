@@ -6,12 +6,14 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `0.6.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `0.7.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
 > output file (`page_file`: `404.html`, `feed.xml`), `page.url` gives the canonical URL of a
-> page and `sitemap: true` writes `sitemap.xml` (section 24). The full specification is in
+> page and `sitemap: true` writes `sitemap.xml` (section 24); the incremental cache also
+> keeps the fenced div names of markdown fields, so validation does not re-parse an unchanged
+> file (section 25). The full specification is in
 > [docs/spec.md](docs/spec.md) (Russian). [NOTES.md](NOTES.md) is the internal development
 > journal.
 
