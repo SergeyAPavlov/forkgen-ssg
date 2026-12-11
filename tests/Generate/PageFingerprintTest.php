@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ForkGen\Tests\Generate;
 
 use ForkGen\Config\SiteConfig;
+use ForkGen\Config\UrlStyle;
 use ForkGen\Content\Page;
 use ForkGen\Content\SiteTreeLoader;
 use ForkGen\Generate\PageFingerprint;
@@ -125,11 +126,34 @@ final class PageFingerprintTest extends TestCase
     }
 
     /**
+     * The link addressing of section 22 changes the HTML of every page, so it has to
+     * change the content key; otherwise a rebuild after switching "url_style" would
+     * reuse pages in the old form.
+     */
+    public function testKeyCoversTheLinkAddressing(): void
+    {
+        $this->writeSite();
+
+        $absolute = $this->fingerprintOf('blog/hello')['key'];
+        $relative = $this->fingerprintOf('blog/hello', UrlStyle::Relative)['key'];
+        $file = $this->fingerprintOf('blog/hello', UrlStyle::File)['key'];
+        $basePath = $this->fingerprintOf('blog/hello', UrlStyle::Absolute, '/my-site/')['key'];
+
+        self::assertSame($absolute, $this->fingerprintOf('blog/hello')['key']);
+        self::assertNotSame($absolute, $relative);
+        self::assertNotSame($absolute, $file);
+        self::assertNotSame($absolute, $basePath);
+    }
+
+    /**
      * @return array{key: string, cacheable: bool}
      */
-    private function fingerprintOf(string $relative): array
-    {
-        $config = $this->config();
+    private function fingerprintOf(
+        string $relative,
+        UrlStyle $urlStyle = UrlStyle::Absolute,
+        string $basePath = '/',
+    ): array {
+        $config = $this->config($urlStyle, $basePath);
         $schema = (new SchemaLoader($config))->load();
         $tree = (new SiteTreeLoader($config))->load($schema);
 
@@ -152,13 +176,17 @@ final class PageFingerprintTest extends TestCase
         return (new PageFingerprint($config, $tree))->of($page, $route);
     }
 
-    private function config(): SiteConfig
-    {
+    private function config(
+        UrlStyle $urlStyle = UrlStyle::Absolute,
+        string $basePath = '/',
+    ): SiteConfig {
         return new SiteConfig(
             contentDir: $this->path('content'),
             templatesDir: $this->path('templates'),
             outputDir: $this->path('build'),
             routesFile: $this->path('routes.yaml'),
+            basePath: $basePath,
+            urlStyle: $urlStyle,
         );
     }
 

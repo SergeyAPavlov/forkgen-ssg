@@ -287,6 +287,125 @@ final class SiteBuildTest extends TestCase
         self::assertSame(0, $report->reused);
     }
 
+    /**
+     * Same content, links relative to the page (docs/spec.md, section 22.4): the layout of
+     * the output does not change, only the form of the built-in URLs.
+     */
+    public function testRelativeStyleBuildsTheSameSiteWithLinksFromThePage(): void
+    {
+        $this->demoConfig(extra: ["'url_style' => 'relative',"]);
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertFalse($report->hasFailures());
+        self::assertSame(10, $report->pageCount);
+
+        $home = $this->read('site/build/index.html');
+
+        self::assertStringContainsString('href="./"', $home);
+        self::assertStringContainsString('href="./about/"', $home);
+        self::assertStringContainsString('href="./blog/"', $home);
+
+        $post = $this->read('site/build/blog/hello/index.html');
+
+        self::assertStringContainsString('href="../../"', $post);
+        self::assertStringContainsString('href="../../about/"', $post);
+        self::assertStringContainsString('href="../../blog/"', $post);
+        self::assertStringContainsString('src="cover.jpg"', $post);
+
+        $first = $this->read('site/build/blog/index.html');
+
+        self::assertStringContainsString('href="../blog/hello/"', $first);
+        self::assertStringContainsString('href="../blog/page/2/"', $first);
+
+        $second = $this->read('site/build/blog/page/2/index.html');
+
+        self::assertStringContainsString('href="../../../blog/"', $second);
+        self::assertStringContainsString('href="../../../blog/page/3/"', $second);
+        self::assertStringContainsString('href="../../../blog/', $second);
+    }
+
+    /**
+     * The "file" style adds the file name to page links, so the output opens from disk; the
+     * directory URLs of content stay directories, so asset links next to a page keep working
+     * (docs/spec.md, sections 22.4 and 22.5).
+     */
+    public function testFileStyleBuildsLinksWithTheFileName(): void
+    {
+        $this->demoConfig(extra: ["'url_style' => 'file',"]);
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertFalse($report->hasFailures());
+
+        $home = $this->read('site/build/index.html');
+
+        self::assertStringContainsString('href="./index.html"', $home);
+        self::assertStringContainsString('href="./about/index.html"', $home);
+        self::assertStringContainsString('href="./blog/index.html"', $home);
+
+        $post = $this->read('site/build/blog/hello/index.html');
+
+        self::assertStringContainsString('href="../../index.html"', $post);
+        self::assertStringContainsString('href="../../about/index.html"', $post);
+
+        $first = $this->read('site/build/blog/index.html');
+
+        self::assertStringContainsString('href="../blog/hello/index.html"', $first);
+        self::assertStringContainsString('href="../blog/page/2/index.html"', $first);
+        // the first page has no previous one: the pager keeps an empty href
+        self::assertStringContainsString('class="prev" href=""', $first);
+        // the layout of the output is the one of section 10.1
+        self::assertFileExists($this->path('site/build/blog/hello/index.html'));
+    }
+
+    public function testBasePathPrefixesEveryGeneratedLink(): void
+    {
+        $this->demoConfig(extra: ["'base_path' => '/my-site/',"]);
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertFalse($report->hasFailures());
+
+        $home = $this->read('site/build/index.html');
+
+        self::assertStringContainsString('href="/my-site/"', $home);
+        self::assertStringContainsString('href="/my-site/about/"', $home);
+        self::assertStringContainsString('href="/my-site/blog/"', $home);
+
+        $post = $this->read('site/build/blog/hello/index.html');
+
+        self::assertStringContainsString('href="/my-site/about/"', $post);
+        self::assertStringContainsString('href="/my-site/blog/"', $post);
+        // a handwritten link is not rewritten (section 22.5); site.assets_url comes in stage 3
+        self::assertStringContainsString('href="/static/css/site.css"', $post);
+
+        $first = $this->read('site/build/blog/index.html');
+
+        self::assertStringContainsString('href="/my-site/blog/page/2/"', $first);
+
+        // the report keeps canonical URLs: the prefix is a form of the HTML only
+        self::assertContains('/blog/hello/', $report->written);
+    }
+
+    /**
+     * Switching the link style changes every page, so the incremental build must not reuse
+     * the HTML of the previous mode (docs/spec.md, sections 19.3 and 22.5).
+     */
+    public function testSwitchingTheLinkStyleRebuildsEveryPage(): void
+    {
+        $this->demoConfig(incremental: true);
+        (new SiteGenerator($this->config()))->build();
+
+        $this->writeConfig(true, ["'url_style' => 'relative',"]);
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertCount(10, $report->written);
+        self::assertSame(0, $report->reused);
+        self::assertStringContainsString('href="./about/"', $this->read('site/build/index.html'));
+    }
+
     public function testCliBuildsTheDemoSite(): void
     {
         $this->demoConfig();
@@ -314,8 +433,10 @@ final class SiteBuildTest extends TestCase
 
     /**
      * Copies the demo fixture into "site" and optionally layers the broken cases on top.
+     *
+     * @param list<string> $extra additional config lines, e.g. "'url_style' => 'relative',"
      */
-    private function demoConfig(bool $failing = false, bool $incremental = false): SiteConfig
+    private function demoConfig(bool $failing = false, bool $incremental = false, array $extra = []): SiteConfig
     {
         $this->copyFixture('demo', $this->path('site'));
 
@@ -323,21 +444,36 @@ final class SiteBuildTest extends TestCase
             $this->copyFixture('failing', $this->path('site'));
         }
 
-        if ($incremental) {
-            $this->write('site/config.php', <<<'PHP'
-                <?php
-
-                return [
-                    'content_dir' => __DIR__ . '/content',
-                    'templates_dir' => __DIR__ . '/templates',
-                    'output_dir' => __DIR__ . '/build',
-                    'assets_dir' => __DIR__ . '/static',
-                    'incremental' => true,
-                ];
-                PHP);
+        if ($incremental || $extra !== []) {
+            $this->writeConfig($incremental, $extra);
         }
 
         return $this->config();
+    }
+
+    /**
+     * Site config of the copied demo fixture with the given optional keys (section 22.3).
+     *
+     * @param list<string> $extra additional config lines
+     */
+    private function writeConfig(bool $incremental = false, array $extra = []): void
+    {
+        $lines = [
+            "'content_dir' => __DIR__ . '/content',",
+            "'templates_dir' => __DIR__ . '/templates',",
+            "'output_dir' => __DIR__ . '/build',",
+            "'assets_dir' => __DIR__ . '/static',",
+        ];
+
+        if ($incremental) {
+            $lines[] = "'incremental' => true,";
+        }
+
+        foreach ($extra as $line) {
+            $lines[] = $line;
+        }
+
+        $this->write('site/config.php', "<?php\n\nreturn [\n    " . implode("\n    ", $lines) . "\n];\n");
     }
 
     private function config(): SiteConfig

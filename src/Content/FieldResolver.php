@@ -15,6 +15,11 @@ use ForkGen\Schema\Schema;
  * and cached, so repeated references do not re-parse Markdown. "site.base_path" is a
  * built-in value that shadows a var of the same name: the schema rejects such a var
  * (docs/spec.md, sections 8 and 22.4).
+ *
+ * URLs are converted here and nowhere else (section 22.1): the model keeps canonical
+ * paths, UrlConverter turns them into the form of "url_style" for the origin of the page
+ * being rendered. Directory URLs stay directories, page links get "index.html" in the
+ * "file" style (sections 19.1 and 22.5).
  */
 final class FieldResolver
 {
@@ -24,12 +29,15 @@ final class FieldResolver
     /** @var array<string, array<string, string>> directory source => div name => html */
     private array $divs = [];
 
+    private readonly UrlConverter $urls;
+
     public function __construct(
         private readonly SiteConfig $config,
         private readonly Schema $schema,
         private readonly string $now,
         private readonly Markdown $markdown = new Markdown(),
     ) {
+        $this->urls = new UrlConverter($config->urlStyle, $config->basePath);
     }
 
     /**
@@ -138,11 +146,11 @@ final class FieldResolver
         }
 
         if (str_starts_with($name, 'dir.')) {
-            return $this->directoryValue('dir', substr($name, 4), $scope->directory);
+            return $this->directoryValue('dir', substr($name, 4), $scope->directory, $scope);
         }
 
         if (str_starts_with($name, 'page.dir.')) {
-            return $this->directoryValue('page.dir', substr($name, 9), $scope->pageDirectory);
+            return $this->directoryValue('page.dir', substr($name, 9), $scope->pageDirectory, $scope);
         }
 
         if (str_starts_with($name, 'page.')) {
@@ -160,12 +168,12 @@ final class FieldResolver
         return null;
     }
 
-    private function directoryValue(string $prefix, string $key, ContentDirectory $directory): string
+    private function directoryValue(string $prefix, string $key, ContentDirectory $directory, FieldScope $scope): string
     {
         return match ($key) {
             'name' => $directory->name(),
             'path' => $directory->path(),
-            'url' => $directory->url(),
+            'url' => $this->urls->directory($directory->url(), $scope->pageUrl()),
             'mtime' => $directory->mtime(),
             default => throw new ForkGenException(sprintf(
                 'Undefined built-in value "%s.%s" (known: %s.name, %s.path, %s.url, %s.mtime).',
@@ -180,12 +188,24 @@ final class FieldResolver
     }
 
     /**
-     * "page.number", "page.total", "page.prev_url" and "page.next_url" exist only on a
-     * paginated route (docs/spec.md, section 19.1); the URLs stay canonical here, a
-     * different link style would be applied at the render boundary (section 22).
+     * "page.base" and "page.index" exist on every page: they are the origin of the link
+     * form of section 22.4. "page.number", "page.total", "page.prev_url" and "page.next_url"
+     * exist only on a paginated route (section 19.1); the URLs are canonical in the model
+     * and converted here, so "file" style page links carry "index.html" and stay empty on
+     * the first and the last page.
      */
     private function pageValue(string $key, FieldScope $scope): string
     {
+        $pageUrl = $scope->pageUrl();
+
+        if ($key === 'base') {
+            return $this->urls->base($pageUrl);
+        }
+
+        if ($key === 'index') {
+            return $this->urls->index();
+        }
+
         $pagination = $scope->pagination;
 
         if ($pagination === null) {
@@ -198,10 +218,10 @@ final class FieldResolver
         return match ($key) {
             'number' => (string) $pagination->number,
             'total' => (string) $pagination->total,
-            'prev_url' => $pagination->prevUrl(),
-            'next_url' => $pagination->nextUrl(),
+            'prev_url' => $this->urls->link($pagination->prevUrl(), $pageUrl),
+            'next_url' => $this->urls->link($pagination->nextUrl(), $pageUrl),
             default => throw new ForkGenException(sprintf(
-                'Undefined built-in value "page.%s" (known: page.number, page.total, page.prev_url, page.next_url).',
+                'Undefined built-in value "page.%s" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index).',
                 $key
             )),
         };
@@ -356,9 +376,9 @@ final class FieldResolver
             $known[] = 'item.*';
         }
 
-        if ($scope->pagination !== null) {
-            $known[] = 'page.*';
-        }
+        // "page.base" and "page.index" exist on every page, the pagination values on a
+        // paginated route only (sections 8 and 22.4).
+        $known[] = 'page.*';
 
         return $known;
     }

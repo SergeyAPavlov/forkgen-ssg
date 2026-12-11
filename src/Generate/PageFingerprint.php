@@ -21,6 +21,8 @@ use ForkGen\Schema\Route;
  * every block source directory and of every repeater item, the block templates with their
  * include closure, and routes.yaml (routes, vars, sort keys, pagination). Paths make the
  * lines unique, contents make the key change as soon as anything the page can read changes.
+ * The link addressing of section 22 is part of the material too: switching "url_style" or
+ * "base_path" changes the HTML of every page, so it must change the key as well.
  *
  * The dependency set is a superset of what the render actually reads: a repeater
  * contributes every field of every item, so a page may be rebuilt although its HTML would
@@ -35,7 +37,7 @@ final class PageFingerprint
     /**
      * Version of the material; raising it invalidates every cached key.
      */
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     /**
      * Include nesting limit of section 19.2; a cycle stops at the same depth.
@@ -79,6 +81,7 @@ final class PageFingerprint
         }
 
         $lines[] = 'routes ' . ($routes ?? 'missing');
+        $lines[] = sprintf('urls %s %s', $this->config->urlStyle->value, $this->config->basePath);
 
         $pageDirectory = $this->tree->directory($page->relative);
 

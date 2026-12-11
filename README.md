@@ -157,8 +157,11 @@ validation, so a missing or malformed include fails before the build:
 `Unknown include template "partials/site-head" (from "page")`.
 
 Built-in values: `site.*`, `dir.name|path|url|mtime`, `page.dir.*`, `item.index|first|last`
-(inside a repeater only), `env.NAME` (from the `env` allowlist) and `now` (one value per
-build, ISO-8601 UTC, overridden by `--now`).
+(inside a repeater only), `page.number|total|prev_url|next_url` (on a paginated route
+only), `page.base`/`page.index` (the link prefix and the `file`-style file name), `env.NAME`
+(from the `env` allowlist) and `now` (one value per build, ISO-8601 UTC, overridden by
+`--now`). With the default `url_style: absolute` the URLs are site-root paths, so
+`{{ dir.url }}` is ready for `href`; `page.index` is empty and changes nothing.
 
 ## Incremental builds
 
@@ -260,8 +263,12 @@ renders a child fork) and incremental builds (`incremental`, `cache_dir`, `reuse
 Next is 0.4: link addressing — `base_path`, relative URLs (`url_style: relative`) and
 `file://` builds (`url_style: file`), so that `output_dir` works from a subdirectory of a
 domain and from a double-click on `index.html` (section 22). The config keys `base_path`,
-`url_style` and the built-in value `site.base_path` are in place and validated; the URL
-conversion itself lands in the next stage.
+`url_style` and the built-in value `site.base_path` are in place and validated, and the
+conversion itself works: `dir.url`, `page.dir.url`, `page.prev_url` and `page.next_url`
+are written in the selected form, and `page.base`/`page.index` build links that stay
+valid in every mode. Templates use `href="{{ page.base }}about/{{ page.index }}"` and
+`href="{{ dir.url }}{{ page.index }}"`. `site.assets_url` and a portable `file://` file
+set land in the last stage, together with 0.4.0.
 
 Not planned yet: tags and archives, RSS/sitemap/404, `serve`/watch, i18n, plugins and events,
 asset minification and hashed filenames, composite addressing (`file.item`), nested

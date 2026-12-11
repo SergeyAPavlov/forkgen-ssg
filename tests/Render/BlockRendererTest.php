@@ -333,7 +333,7 @@ final class BlockRendererTest extends RenderTestCase
             self::assertNull($error->role);
             self::assertSame('content/blog/hello/intro.md', $error->source);
             self::assertSame(
-                'Undefined field "intro" in "content/blog/hello" (known: title, dir.*, now).',
+                'Undefined field "intro" in "content/blog/hello" (known: title, dir.*, now, page.*).',
                 $error->getMessage()
             );
         }
@@ -360,7 +360,7 @@ final class BlockRendererTest extends RenderTestCase
             self::assertSame('/blog/b', $error->itemPath);
             self::assertSame('content/blog/b/body.md', $error->source);
             self::assertSame(
-                'Undefined field "body" in "content/blog/b" (known: title, dir.*, page.dir.*, now, item.*).',
+                'Undefined field "body" in "content/blog/b" (known: title, dir.*, page.dir.*, now, item.*, page.*).',
                 $error->getMessage()
             );
         }
@@ -388,7 +388,7 @@ final class BlockRendererTest extends RenderTestCase
             self::assertNull($error->role);
             self::assertSame('templates/post-item.html', $error->source);
             self::assertSame(
-                'Unknown placeholder "nope" in "templates/post-item.html" (known: title, dir.*, page.dir.*, now, item.*).',
+                'Unknown placeholder "nope" in "templates/post-item.html" (known: title, dir.*, page.dir.*, now, item.*, page.*).',
                 $error->getMessage()
             );
         }
@@ -418,7 +418,7 @@ final class BlockRendererTest extends RenderTestCase
             self::assertSame(BlockRenderException::ROLE_WRAPPER, $error->role);
             self::assertSame('templates/post-list.html', $error->source);
             self::assertSame(
-                'Unknown placeholder "missing" in "templates/post-list.html" (known: title, dir.*, now, count, items).',
+                'Unknown placeholder "missing" in "templates/post-list.html" (known: title, dir.*, now, page.*, count, items).',
                 $error->getMessage()
             );
         }
@@ -446,7 +446,7 @@ final class BlockRendererTest extends RenderTestCase
             self::assertSame(BlockRenderException::ROLE_EMPTY, $error->role);
             self::assertSame('templates/post-empty.html', $error->source);
             self::assertSame(
-                'Unknown placeholder "nope" in "templates/post-empty.html" (known: title, dir.*, now, count).',
+                'Unknown placeholder "nope" in "templates/post-empty.html" (known: title, dir.*, now, page.*, count).',
                 $error->getMessage()
             );
         }

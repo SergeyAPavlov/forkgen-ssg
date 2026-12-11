@@ -79,7 +79,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Unknown placeholder "titel" in "templates/post-item.html" (known: date, title, dir.*, now).'
+            'Unknown placeholder "titel" in "templates/post-item.html" (known: date, title, dir.*, now, page.*).'
         );
 
         $this->templateRenderer()->render('post-item', $this->scope('blog/hello'));

@@ -24,4 +24,15 @@ final class FieldScope
     {
         return $this->itemIndex !== null && $this->itemCount !== null;
     }
+
+    /**
+     * URL of the page being rendered: the pagination page on a paginated route, the page
+     * directory URL otherwise (docs/spec.md, section 22.4). Every block of the page —
+     * including repeater items, wrappers and includes — sees the same origin, so
+     * "page.base" and the converted links agree.
+     */
+    public function pageUrl(): string
+    {
+        return $this->pagination?->url() ?? $this->pageDirectory->url();
+    }
 }

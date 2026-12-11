@@ -94,7 +94,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Undefined field "intro" in "content/about" (known: body, title, dir.*, site.*, now).'
+            'Undefined field "intro" in "content/about" (known: body, title, dir.*, site.*, now, page.*).'
         );
 
         $resolver->html('intro', $this->scope('about'));
@@ -206,6 +206,52 @@ final class FieldResolverTest extends TestCase
         self::assertContains('page.*', $resolver->known($scope));
     }
 
+    public function testPageBaseAndIndexExistOnEveryPage(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+        $resolver = $this->resolver();
+        $scope = $this->scope('post');
+
+        self::assertSame('/', $resolver->html('page.base', $scope));
+        self::assertSame('', $resolver->html('page.index', $scope));
+        self::assertSame('/post/', $resolver->html('dir.url', $scope));
+        self::assertTrue($resolver->has('page.base', $scope));
+        self::assertContains('page.*', $resolver->known($scope));
+    }
+
+    public function testRelativeStyleConvertsUrlsFromThePage(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/about/title.md', 'About');
+        $resolver = $this->resolver([], ["'url_style' => 'relative',"]);
+        $scope = $this->scope('blog/hello', 'about');
+
+        self::assertSame('../', $resolver->html('page.base', $scope));
+        self::assertSame('', $resolver->html('page.index', $scope));
+        self::assertSame('../blog/hello/', $resolver->html('dir.url', $scope));
+        self::assertSame('../about/', $resolver->html('page.dir.url', $scope));
+        self::assertSame('/blog/hello', $resolver->html('dir.path', $scope));
+        self::assertSame('/', $resolver->html('site.base_path', $scope));
+    }
+
+    public function testFileStylePageLinksCarryTheFileName(): void
+    {
+        $this->write('site/content/blog/title.md', 'Blog');
+        $resolver = $this->resolver([], ["'url_style' => 'file',"]);
+        $scope = $this->scope('blog', null, null, null, new Pagination(2, 3, 'blog'));
+
+        self::assertSame('../../../', $resolver->html('page.base', $scope));
+        self::assertSame('index.html', $resolver->html('page.index', $scope));
+        self::assertSame('../../../blog/', $resolver->html('dir.url', $scope));
+        self::assertSame('../../../blog/index.html', $resolver->html('page.prev_url', $scope));
+        self::assertSame('../../../blog/page/3/index.html', $resolver->html('page.next_url', $scope));
+
+        $first = $this->scope('blog', null, null, null, new Pagination(1, 3, 'blog'));
+
+        self::assertSame('', $resolver->html('page.prev_url', $first));
+        self::assertSame('../blog/page/2/index.html', $resolver->html('page.next_url', $first));
+    }
+
     public function testPageBuiltinsRequireAPaginatedRoute(): void
     {
         $this->write('site/content/post/title.md', 'Post');
@@ -222,7 +268,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Undefined built-in value "page.foo" (known: page.number, page.total, page.prev_url, page.next_url).'
+            'Undefined built-in value "page.foo" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index).'
         );
 
         $this->resolver()->html('page.foo', $this->scope('blog', null, null, null, new Pagination(1, 2, 'blog')));
