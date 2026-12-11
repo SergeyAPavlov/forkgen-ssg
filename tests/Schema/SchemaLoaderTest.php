@@ -776,6 +776,80 @@ final class SchemaLoaderTest extends TestCase
             YAML);
     }
 
+    public function testMissingIncludeTemplateIsRejected(): void
+    {
+        $this->write('templates/page.html', '<main>{{ include "partials/site-head" }}</main>');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Unknown include template "partials/site-head" (from "page").');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
+    }
+
+    public function testIncludeWithInvalidNameIsRejected(): void
+    {
+        $this->write('templates/page.html', '<main>{{ include "../secret" }}</main>');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid include "../secret" in template "page".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
+    }
+
+    public function testIncludeWithExtensionIsRejected(): void
+    {
+        $this->write('templates/page.html', '{{ include "partials/site-head.html" }}');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid include "partials/site-head.html" in template "page".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
+    }
+
+    public function testExistingIncludeTemplateIsAccepted(): void
+    {
+        $this->write('templates/partials/site-head.html', '<head>{{ site.title }}</head>');
+        $this->write('templates/page.html', '{{ include "partials/site-head" }}');
+
+        $schema = $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
+
+        self::assertSame('page', $schema->routes[0]->blocks[0]->template);
+    }
+
+    public function testEscapedIncludeIsNotValidated(): void
+    {
+        $this->write('templates/page.html', '\{{ include "partials/site-head" }}');
+
+        $schema = $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
+
+        self::assertSame('page', $schema->routes[0]->blocks[0]->template);
+    }
+
     public function testMissingRoutesFileIsRejected(): void
     {
         $this->expectException(ForkGenException::class);

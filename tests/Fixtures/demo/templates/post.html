@@ -1,5 +1,7 @@
+{{ include "partials/site-head" }}
 <main class="post">
 <h1>{{ title|text }}</h1>
 <p class="meta"><time datetime="{{ date|text }}">{{ date|text }}</time></p>
 {{ body }}
 </main>
+{{ include "partials/site-foot" }}

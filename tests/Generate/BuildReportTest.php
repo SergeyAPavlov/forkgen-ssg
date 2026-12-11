@@ -96,6 +96,26 @@ final class BuildReportTest extends TestCase
         self::assertStringContainsString('  failed /blog/ (content/blog): boom', $report->summary());
     }
 
+    public function testSummaryPrintsTheIncludeChainOfAFailedInclude(): void
+    {
+        $error = new BlockRenderException(
+            blockNumber: 1,
+            blockName: 'hero',
+            source: 'templates/partials/nav.html',
+            includeChain: ['page', 'partials/site-head', 'partials/nav'],
+            reason: 'Undefined placeholder "menu" in "templates/partials/nav.html".',
+        );
+
+        $report = new BuildReport(1, [], ['/' => $error], 0.001, 4);
+
+        self::assertSame(
+            'Built 0 of 1 page(s) in 0.001 s (forks: 4).' . PHP_EOL
+                . '  failed / block #1 "hero" include "page → partials/site-head → partials/nav"'
+                . ' (templates/partials/nav.html): Undefined placeholder "menu" in "templates/partials/nav.html".',
+            $report->summary()
+        );
+    }
+
     public function testSummaryWithoutFailuresHasOneLine(): void
     {
         $report = new BuildReport(2, ['/', '/about/'], [], 0.002, 2);

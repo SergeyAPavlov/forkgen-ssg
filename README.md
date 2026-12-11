@@ -94,20 +94,18 @@ vars:
 routes:
   - path: /
     blocks:
-      - { name: head, template: site-head }
       - { name: hero, template: page }
-      - { name: foot, template: site-foot }
 
   - path: /blog/*          # exactly one segment after /blog
     blocks:
-      - { name: head, template: site-head }
       - { name: post, template: post }
-      - { name: foot, template: site-foot }
 
   - path: /blog
+    paginate: { per_page: 10 }
     blocks:
       - name: posts
         path: "[]"        # direct subdirectories of the page directory
+        repeat: page      # the slice of the current pagination page
         template: post-item
         sort: date
         order: desc
@@ -117,7 +115,8 @@ routes:
 ```
 
 Patterns are absolute and anchored: `/`, `/about`, `/blog/*` and `/blog/**`; the first
-matching route wins. `vars` become `site.*` values.
+matching route wins. `vars` become `site.*` values. The demo puts `<!doctype>`, `<head>`,
+the navigation and `</html>` into partials, so the blocks above only name the content.
 
 ### Content tree
 
@@ -136,6 +135,16 @@ Templates are `.html` files in `templates_dir`, referenced without the extension
 Placeholders: `{{ name }}` inserts a value as HTML, `{{ name|text }}` inserts plain text
 (for attributes and inline text), `\{{` is a literal `{{`. PHP is never executed.
 Unknown placeholders and unclosed `{{` are errors.
+
+`{{ include "partials/site-head" }}` renders another template in a child fork of the page,
+so layouts and partials produce a real fork tree and `forkCount` counts the work. A partial
+sees the page: its fields, `dir.*`, `page.dir.*`, `site.*`, `env.*` and `page.*`, but no
+repeater `item.*` — an include has no fields of its own. Names follow the template rules
+(no extension, no `..`, no leading `/`), and includes take no filters or arguments.
+Includes may nest 16 levels deep; a deeper chain and a cycle fail the page with
+`Include depth exceeded (16) at "..."`. Every `.html` template is scanned during schema
+validation, so a missing or malformed include fails before the build:
+`Unknown include template "partials/site-head" (from "page")`.
 
 Built-in values: `site.*`, `dir.name|path|url|mtime`, `page.dir.*`, `item.index|first|last`
 (inside a repeater only), `env.NAME` (from the `env` allowlist) and `now` (one value per
@@ -156,6 +165,7 @@ build/
 ```
 Built 2 of 3 page(s) in 0.005 s (forks: 3).
   failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
+  failed /blog/bye/ block #1 "post" include "post → partials/site-head → partials/site-nav" (templates/partials/site-nav.html): Unknown placeholder "menu" ...
 skipped:
   /drafts/ (no route)
 warnings:
@@ -164,8 +174,9 @@ warnings:
 
 A failed page does not stop the build: the report names the page, the block number and
 name, the repeater item (`item "/blog/bye"`), the role of a list template (`wrapper` /
-`empty`) and the source file or directory. Directories no route matched are listed under
-`skipped`; non-fatal schema warnings under `warnings`.
+`empty`), the include chain down to the failing partial and the source file or directory.
+Directories no route matched are listed under `skipped`; non-fatal schema warnings under
+`warnings`.
 
 ## Project layout
 
@@ -175,7 +186,8 @@ src/Console/Application.php build/help/version, --config/--clean/--now, exit cod
 src/Config/SiteConfig.php   config loading and path validation
 src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefinition
 src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, Page, Markdown, FieldResolver
-src/Render/                 TemplateRenderer, BlockRenderer, PageRenderer, BlockRenderException
+src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
+                            BlockRenderException, IncludeRenderException
 src/Generate/               SiteGenerator (forks, assets, --clean), BuildReport
 site/                       demo site: config, routes.yaml, content, templates, static
 tests/                      PHPUnit tests and fixture sites (tests/Fixtures)
@@ -190,12 +202,12 @@ composer test
 
 ## Roadmap
 
-0.3 is planned in `docs/spec.md` (sections 19–21):
+0.3 is planned in `docs/spec.md` (sections 19–21). Two of its three stages are on master
+already: collections and pagination (`paginate`, `repeat: page`, `page.number`/`page.total`)
+and nested forks (`{{ include "partials/site-head" }}` renders a child fork). Still ahead:
 
-- collections and pagination (`paginate`, `repeat: page`, `page.number`/`page.total`);
-- nested forks: `{{ include "partials/site-head" }}` renders a child fork, so layouts and
-  partials produce a real fork tree;
-- incremental builds (`incremental`, `cache_dir`, `reused` in the report).
+- incremental builds (`incremental`, `cache_dir`, `reused` in the report);
+- the `0.3.0` release with the documentation pass.
 
 Not planned yet: tags and archives, RSS/sitemap/404, `serve`/watch, i18n, plugins and events,
 asset minification and hashed filenames, composite addressing (`file.item`), nested

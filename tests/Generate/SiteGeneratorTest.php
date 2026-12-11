@@ -70,6 +70,65 @@ final class SiteGeneratorTest extends TestCase
         self::assertFileDoesNotExist($this->path('build/broken/index.html'));
     }
 
+    public function testIncludeRendersInAChildForkOfThePage(): void
+    {
+        $this->writePage('', 'Home');
+        $this->write('templates/partials/site-nav.html', '<nav>{{ title }}</nav>');
+        $this->write('templates/page.html', '<main>{{ include "partials/site-nav" }}</main>');
+        $this->writeRoutes(<<<'YAML'
+            routes:
+              - path: /**
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
+
+        $report = $this->generator()->build();
+
+        self::assertFalse($report->hasFailures());
+        self::assertSame(2, $report->forkCount);
+        self::assertSame(
+            '<main><nav>' . "<h1>Home</h1>\n" . '</nav></main>',
+            $this->read('build/index.html')
+        );
+    }
+
+    public function testFailedIncludeReportsTheChainAndTheDeepestTemplate(): void
+    {
+        $this->writePage('', 'Home');
+        $this->write('templates/partials/nav.html', '<nav>{{ menu }}</nav>');
+        $this->write('templates/partials/site-head.html', '{{ include "partials/nav" }}');
+        $this->write('templates/page.html', '{{ include "partials/site-head" }}');
+        $this->writeRoutes(<<<'YAML'
+            routes:
+              - path: /**
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
+
+        $report = $this->generator()->build();
+
+        self::assertTrue($report->hasFailures());
+        self::assertArrayHasKey('/', $report->failures);
+
+        $error = $report->failures['/'];
+
+        self::assertInstanceOf(BlockRenderException::class, $error);
+        self::assertSame(1, $error->blockNumber);
+        self::assertSame('hero', $error->blockName);
+        self::assertSame('templates/partials/nav.html', $error->source);
+        self::assertSame(['page', 'partials/site-head', 'partials/nav'], $error->includeChain);
+        self::assertStringContainsString(
+            'Unknown placeholder "menu" in "templates/partials/nav.html"',
+            $error->getMessage()
+        );
+        self::assertStringContainsString(
+            'failed / block #1 "hero" include "page → partials/site-head → partials/nav"'
+                . ' (templates/partials/nav.html)',
+            $report->summary()
+        );
+        self::assertSame(3, $report->forkCount);
+    }
+
     public function testCleanRemovesStaleOutput(): void
     {
         $this->writePage('', 'Home');

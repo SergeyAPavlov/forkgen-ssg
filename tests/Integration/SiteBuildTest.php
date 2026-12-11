@@ -47,7 +47,9 @@ final class SiteBuildTest extends TestCase
             ],
             $report->written
         );
-        self::assertSame(10, $report->forkCount);
+        // one fork per page plus a child fork per include: page/post include head (which
+        // includes nav) and foot — 7 pages × 3; post-list adds pager — 3 blog pages × 4
+        self::assertSame(43, $report->forkCount);
         self::assertSame([], $report->skipped);
         self::assertSame([], $report->warnings);
 
@@ -56,6 +58,10 @@ final class SiteBuildTest extends TestCase
         self::assertStringContainsString('<!doctype html>', $home);
         self::assertStringContainsString('<title>ForkGen demo — ForkGen demo</title>', $home);
         self::assertStringContainsString('<h1>ForkGen demo</h1>', $home);
+        self::assertStringContainsString('<nav class="site-nav">', $home);
+        self::assertStringContainsString('href="/about/"', $home);
+        self::assertStringContainsString('</body>', $home);
+        self::assertStringContainsString('</html>', $home);
         self::assertStringContainsString('<div class="note">', $this->read('site/build/blog/hello/index.html'));
         self::assertStringContainsString('cover.jpg', $this->read('site/build/blog/hello/index.html'));
 
