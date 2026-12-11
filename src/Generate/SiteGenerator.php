@@ -34,7 +34,8 @@ use Throwable;
  * (section 19.2), so a broken block fails only its own page; the rest are written, the
  * error lands in BuildReport::failures() and the CLI returns 1.
  * Assets are copied after the pages: content files keep their relative path, the assets
- * directory lands in "<output>/<basename>/" (sections 10.2 and 10.3).
+ * directory lands in "<output>/<basename>/" (sections 10.2 and 10.3). The same name is the
+ * URL segment behind "site.assets_url" (section 22.4), so the copy and the link agree.
  *
  * The 0.3 incremental build (section 19.3) works after validation: when "incremental" is
  * on, every page gets a content key from PageFingerprint, and a page whose key and output
@@ -292,7 +293,7 @@ final class SiteGenerator
             return;
         }
 
-        $name = basename($this->config->assetsDir);
+        $name = (string) $this->config->assetsUrlName();
 
         $this->copyDirectory(
             $this->config->assetsDir,

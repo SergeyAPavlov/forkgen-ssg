@@ -518,6 +518,48 @@ final class SiteConfigTest extends TestCase
         }
     }
 
+    public function testAssetsUrlNameIsTheDirectoryName(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+        $this->directory('media');
+
+        $without = SiteConfig::fromFile($this->writeConfig('content', 'templates', 'build'));
+
+        self::assertNull($without->assetsUrlName());
+
+        $with = SiteConfig::fromFile($this->writeConfig('content', 'templates', 'build', [
+            "'assets_dir' => 'media',",
+        ]));
+
+        self::assertSame('media', $with->assetsUrlName());
+    }
+
+    public function testAssetsNameMustBeAUrlSegment(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        foreach (['Static', 'my assets', 'my:assets'] as $name) {
+            // the directory itself is not created: the name is checked before that, and
+            // the missing directory is reported on its own line
+            $file = $this->writeConfig('content', 'templates', 'build', [
+                "'assets_dir' => " . var_export($name, true) . ',',
+            ]);
+
+            try {
+                SiteConfig::fromFile($file);
+                self::fail(sprintf('Expected a config error for "assets_dir" "%s".', $name));
+            } catch (ForkGenException $error) {
+                self::assertStringContainsString(
+                    sprintf('Invalid "assets_dir" name "%s"', $name),
+                    $error->getMessage(),
+                    $name
+                );
+            }
+        }
+    }
+
     /**
      * @param list<string> $extra additional entries, already written as PHP lines
      */

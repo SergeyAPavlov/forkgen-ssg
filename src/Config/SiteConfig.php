@@ -16,7 +16,9 @@ use ForkGen\Support\Path;
  * incremental build adds "incremental" (default false) and "cache_dir" (default "var"
  * next to the config file). The 0.4 link addressing adds "base_path" (default "/", the
  * URL prefix of a build deployed below the domain root) and "url_style" (default
- * "absolute"; section 22.3).
+ * "absolute"; section 22.3). The name of "assets_dir" is a URL segment too: the directory
+ * lands in "<output>/<basename>/" (section 10.3) and "site.assets_url" points at it, so
+ * the name is checked like a "base_path" segment (section 22.4).
  *
  * Relative paths are resolved against the directory of the config file, so a site
  * directory can be moved without changes. Unknown keys are rejected: a typo must not
@@ -77,6 +79,21 @@ final class SiteConfig
             : dirname($this->routesFile) . DIRECTORY_SEPARATOR . self::DEFAULT_CACHE_DIR;
     }
 
+    /**
+     * Name of the assets directory as it appears in a URL: "static" for "site/static",
+     * the segment "site.assets_url" points at (docs/spec.md, sections 10.3 and 22.4).
+     * null when "assets_dir" is not set. fromFile() accepts only URL-safe names, so the
+     * copy of section 10.3 and the link always agree.
+     */
+    public function assetsUrlName(): ?string
+    {
+        if ($this->assetsDir === null) {
+            return null;
+        }
+
+        return self::directoryName($this->assetsDir);
+    }
+
     public static function fromFile(string $file): self
     {
         if (!is_file($file)) {
@@ -108,6 +125,11 @@ final class SiteConfig
         $routesFile = self::optionalPath($data, 'routes_file', $file, $baseDir, $errors)
             ?? self::resolve($baseDir, self::DEFAULT_ROUTES_FILE);
         $assetsDir = self::optionalPath($data, 'assets_dir', $file, $baseDir, $errors);
+
+        if ($assetsDir !== null) {
+            self::checkAssetsName($assetsDir, $errors);
+        }
+
         $cacheDir = self::optionalPath($data, 'cache_dir', $file, $baseDir, $errors)
             ?? self::resolve($baseDir, self::DEFAULT_CACHE_DIR);
         $env = self::envList($data, $file, $errors);
@@ -350,6 +372,37 @@ final class SiteConfig
         }
 
         return $style;
+    }
+
+    /**
+     * The name of "assets_dir" is the URL segment of section 10.3, so it follows the rule
+     * of a "base_path" segment: lowercase letters, digits, "-", "_", ".", "~". "Static"
+     * would give a link that differs from the name on a case-sensitive server, and ".."
+     * is not a directory name at all (docs/spec.md, sections 10.3 and 22.4).
+     *
+     * @param list<string> $errors
+     */
+    private static function checkAssetsName(string $assetsDir, array &$errors): void
+    {
+        $name = self::directoryName($assetsDir);
+
+        if ($name === '.' || $name === '..' || preg_match('/^[\p{Ll}\p{Nd}_.~-]+$/u', $name) !== 1) {
+            $errors[] = sprintf(
+                'Invalid "assets_dir" name "%s": only lowercase letters, digits, "-", "_", "." and "~" are allowed in a URL segment.',
+                $name
+            );
+        }
+    }
+
+    /**
+     * Last segment of a path, independent of the separator of the platform: the assets
+     * directory is copied to "<output>/<name>/" and linked as "<page.base><name>/".
+     */
+    private static function directoryName(string $path): string
+    {
+        $normalized = str_replace('\\', '/', $path);
+
+        return basename(rtrim($normalized, '/'));
     }
 
     /**

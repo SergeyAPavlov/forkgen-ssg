@@ -6,9 +6,11 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `0.3.0`. The content model is a `content/` directory tree plus a YAML routing
-> schema (`routes.yaml`); the full specification is in [docs/spec.md](docs/spec.md)
-> (Russian). [NOTES.md](NOTES.md) is the internal development journal.
+> Status: `0.4.0`. The content model is a `content/` directory tree plus a YAML routing
+> schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
+> page-relative links or `file://`-ready links (section 22). The full specification is in
+> [docs/spec.md](docs/spec.md) (Russian). [NOTES.md](NOTES.md) is the internal development
+> journal.
 
 ## How it works
 
@@ -21,7 +23,8 @@ names the block and the source file, and the CLI exits with code `1`.
 4. `SiteGenerator` runs one fork per page with `ForkJoin::all()` and writes successful
    results as directory-style HTML (`/about/` → `about/index.html`).
 5. Assets are copied after the pages: content files keep their relative path, and
-   `assets_dir` is copied into `<output>/<basename(assets_dir)>/`.
+   `assets_dir` is copied into `<output>/<basename(assets_dir)>/` — the name
+   `site.assets_url` points at (section 22.4).
 6. With `incremental` on, `PageFingerprint` gives every page a content key and a page whose
    key and `index.html` did not change is not rendered at all (`reused` in the report).
 
@@ -84,12 +87,17 @@ return [
     'env'           => ['APP_ENV'],              // optional: env.NAME allowlist
     'incremental'   => true,                     // optional: reuse unchanged pages
     'cache_dir'     => __DIR__ . '/var',         // optional, defaults to var/ next to the config
+    'base_path'     => '/my-site/',              // optional: URL prefix below the domain root
+    'url_style'     => 'absolute',               // optional: absolute | relative | file
 ];
 ```
 
 Unknown keys are rejected, and `incremental` must be a real boolean. The output directory
 and the cache directory must not overlap the sources, the sources must not contain each
-other, and the cache must not sit inside the output directory.
+other, and the cache must not sit inside the output directory. The name of `assets_dir` is
+a URL segment as well — lowercase letters, digits, `-`, `_`, `.`, `~` — because the
+directory is copied to `<output>/<name>/` and linked as `site.assets_url`. `base_path` and
+`url_style` are explained under [Link addressing](#link-addressing).
 
 
 ### `routes.yaml`
@@ -156,12 +164,42 @@ Includes may nest 16 levels deep; a deeper chain and a cycle fail the page with
 validation, so a missing or malformed include fails before the build:
 `Unknown include template "partials/site-head" (from "page")`.
 
-Built-in values: `site.*`, `dir.name|path|url|mtime`, `page.dir.*`, `item.index|first|last`
+Built-in values: `vars` as `site.*`, plus `site.base_path` and `site.assets_url`;
+`dir.name|path|url|mtime`, `page.dir.*`, `item.index|first|last`
 (inside a repeater only), `page.number|total|prev_url|next_url` (on a paginated route
 only), `page.base`/`page.index` (the link prefix and the `file`-style file name), `env.NAME`
 (from the `env` allowlist) and `now` (one value per build, ISO-8601 UTC, overridden by
 `--now`). With the default `url_style: absolute` the URLs are site-root paths, so
-`{{ dir.url }}` is ready for `href`; `page.index` is empty and changes nothing.
+`{{ dir.url }}` is ready for `href`; `page.index` is empty and changes nothing. See
+[Link addressing](#link-addressing) for the other modes.
+
+### Link addressing
+
+The model keeps canonical URLs (`/blog/hello/`); the form written into the HTML comes from
+`url_style` (`docs/spec.md`, section 22):
+
+| `url_style` | a link to `/about/` built in a template of `/blog/hello/` | use it when |
+|---|---|---|
+| `absolute` (default) | `/about/` | the site owns the domain root; the HTML is the one of 0.3 |
+| `relative` | `../../about/` | `output_dir` may move or be served from a subdirectory |
+| `file` | `../../about/index.html` | the output must open from disk, without a server |
+
+`base_path` prefixes the site-root URLs (`/my-site/about/`) for a build deployed below the
+domain root; it requires `url_style: absolute`, because a relative link cannot start with
+an absolute prefix.
+
+The built-in values follow the mode. `dir.url` and `page.dir.url` are directory URLs and
+stay directories (`{{ dir.url }}pic.png` keeps working), while `page.prev_url` and
+`page.next_url` are page links and get `index.html` in `file`. `page.index` is `index.html`
+in `file` and an empty string otherwise, so `href="{{ page.base }}about/{{ page.index }}"`
+and `href="{{ dir.url }}{{ page.index }}"` are valid in all three modes. Partials and
+`_shared` content have to build links this way; `site.assets_url` is
+`<page.base><name of assets_dir>/`, so `href="{{ site.assets_url }}css/site.css"` works
+from any depth. Links written by hand in templates or in Markdown are not rewritten.
+
+Switching `url_style` or `base_path`, or renaming `assets_dir`, changes the HTML of every
+page, so those values are part of the incremental content key: the next build renders every
+page instead of reusing HTML in the old form.
 
 ## Incremental builds
 
@@ -236,9 +274,10 @@ schema warnings go under `warnings`. The `reused: N` part appears only when
 ```
 bin/forkgen                 CLI entry point
 src/Console/Application.php build/help/version, --config/--clean/--now, exit codes
-src/Config/SiteConfig.php   config loading and path validation
+src/Config/                 SiteConfig (loading, path and link validation), UrlStyle
 src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefinition
-src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, Page, Markdown, FieldResolver
+src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, Page, Markdown,
+                            FieldResolver, UrlConverter
 src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                             BlockRenderException, IncludeRenderException
 src/Generate/               SiteGenerator (forks, assets, cache, --clean), PageFingerprint,
@@ -256,19 +295,15 @@ composer test
 
 ## Roadmap
 
-0.3 is complete (`docs/spec.md`, sections 19–22): collections and pagination (`paginate`,
-`repeat: page`, `page.number`/`page.total`), nested forks (`{{ include "partials/site-head" }}`
-renders a child fork) and incremental builds (`incremental`, `cache_dir`, `reused`).
+0.4 is complete (`docs/spec.md`, section 22): link addressing. The model keeps canonical
+URLs, and `url_style` writes them as site-root paths (`absolute`), page-relative links
+(`relative`) or `file://`-ready links (`file`); `base_path` handles a build deployed below
+the domain root. `page.base`, `page.index` and `site.assets_url` build links that stay valid
+in every mode, and switching a mode rebuilds every page.
 
-Next is 0.4: link addressing — `base_path`, relative URLs (`url_style: relative`) and
-`file://` builds (`url_style: file`), so that `output_dir` works from a subdirectory of a
-domain and from a double-click on `index.html` (section 22). The config keys `base_path`,
-`url_style` and the built-in value `site.base_path` are in place and validated, and the
-conversion itself works: `dir.url`, `page.dir.url`, `page.prev_url` and `page.next_url`
-are written in the selected form, and `page.base`/`page.index` build links that stay
-valid in every mode. Templates use `href="{{ page.base }}about/{{ page.index }}"` and
-`href="{{ dir.url }}{{ page.index }}"`. `site.assets_url` and a portable `file://` file
-set land in the last stage, together with 0.4.0.
+Earlier: 0.3 — collections and pagination (`paginate`, `repeat: page`,
+`page.number`/`page.total`), nested forks (`{{ include "partials/site-head" }}` renders a
+child fork) and incremental builds (`incremental`, `cache_dir`, `reused`).
 
 Not planned yet: tags and archives, RSS/sitemap/404, `serve`/watch, i18n, plugins and events,
 asset minification and hashed filenames, composite addressing (`file.item`), nested

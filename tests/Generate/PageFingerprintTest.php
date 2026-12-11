@@ -146,14 +146,33 @@ final class PageFingerprintTest extends TestCase
     }
 
     /**
+     * The name of "assets_dir" is the URL segment of "site.assets_url", so renaming the
+     * directory changes the HTML and must change the key (docs/spec.md, sections 19.3
+     * and 22.4).
+     */
+    public function testKeyCoversTheAssetsName(): void
+    {
+        $this->writeSite();
+
+        $without = $this->fingerprintOf('blog/hello')['key'];
+        $static = $this->fingerprintOf('blog/hello', assetsDir: 'static')['key'];
+        $media = $this->fingerprintOf('blog/hello', assetsDir: 'media')['key'];
+
+        self::assertSame($static, $this->fingerprintOf('blog/hello', assetsDir: 'static')['key']);
+        self::assertNotSame($without, $static);
+        self::assertNotSame($static, $media);
+    }
+
+    /**
      * @return array{key: string, cacheable: bool}
      */
     private function fingerprintOf(
         string $relative,
         UrlStyle $urlStyle = UrlStyle::Absolute,
         string $basePath = '/',
+        ?string $assetsDir = null,
     ): array {
-        $config = $this->config($urlStyle, $basePath);
+        $config = $this->config($urlStyle, $basePath, $assetsDir);
         $schema = (new SchemaLoader($config))->load();
         $tree = (new SiteTreeLoader($config))->load($schema);
 
@@ -179,12 +198,14 @@ final class PageFingerprintTest extends TestCase
     private function config(
         UrlStyle $urlStyle = UrlStyle::Absolute,
         string $basePath = '/',
+        ?string $assetsDir = null,
     ): SiteConfig {
         return new SiteConfig(
             contentDir: $this->path('content'),
             templatesDir: $this->path('templates'),
             outputDir: $this->path('build'),
             routesFile: $this->path('routes.yaml'),
+            assetsDir: $assetsDir === null ? null : $this->path($assetsDir),
             basePath: $basePath,
             urlStyle: $urlStyle,
         );

@@ -42,7 +42,7 @@ final class SchemaLoader
      * Top-level var names owned by built-in values (docs/spec.md, section 8): a var
      * "base_path" would be shadowed by "site.base_path", so it is rejected instead.
      */
-    private const RESERVED_VARS = ['base_path'];
+    private const RESERVED_VARS = ['base_path', 'assets_url'];
 
     private const DIR_SORT_KEYS = ['dir.name', 'dir.path', 'dir.url', 'dir.mtime'];
 

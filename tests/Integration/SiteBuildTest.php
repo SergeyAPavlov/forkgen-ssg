@@ -11,6 +11,9 @@ use ForkGen\Generate\BuildReport;
 use ForkGen\Generate\SiteGenerator;
 use ForkGen\Tests\Support\FixtureDirectory;
 use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use SplFileInfo;
 
 /**
  * End-to-end builds on the fixture sites ("tests/Fixtures/demo" is the site of
@@ -311,6 +314,7 @@ final class SiteBuildTest extends TestCase
         self::assertStringContainsString('href="../../"', $post);
         self::assertStringContainsString('href="../../about/"', $post);
         self::assertStringContainsString('href="../../blog/"', $post);
+        self::assertStringContainsString('href="../../static/css/site.css"', $post);
         self::assertStringContainsString('src="cover.jpg"', $post);
 
         $first = $this->read('site/build/blog/index.html');
@@ -348,6 +352,7 @@ final class SiteBuildTest extends TestCase
 
         self::assertStringContainsString('href="../../index.html"', $post);
         self::assertStringContainsString('href="../../about/index.html"', $post);
+        self::assertStringContainsString('href="../../static/css/site.css"', $post);
 
         $first = $this->read('site/build/blog/index.html');
 
@@ -357,6 +362,56 @@ final class SiteBuildTest extends TestCase
         self::assertStringContainsString('class="prev" href=""', $first);
         // the layout of the output is the one of section 10.1
         self::assertFileExists($this->path('site/build/blog/hello/index.html'));
+    }
+
+    /**
+     * A "file" build is a portable set of files: the stylesheet is copied from the disk,
+     * every local link ends with "index.html" and resolves inside the output directory, so
+     * the set opens by double-clicking "build/index.html" (docs/spec.md, sections 22.4
+     * and 22.5).
+     */
+    public function testFileStyleBuildsAPortableFileSet(): void
+    {
+        $this->demoConfig(extra: ["'url_style' => 'file',"]);
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertFalse($report->hasFailures());
+        self::assertFileExists($this->path('site/build/static/css/site.css'));
+
+        $root = $this->path('site/build');
+        $pages = 0;
+
+        /** @var SplFileInfo $file */
+        foreach (new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($root, RecursiveDirectoryIterator::SKIP_DOTS)
+        ) as $file) {
+            if (strtolower($file->getExtension()) !== 'html') {
+                continue;
+            }
+
+            $pages++;
+            $from = $file->getPathname();
+
+            preg_match_all('/(?:href|src)="([^"]*)"/', (string) file_get_contents($from), $matches);
+
+            foreach ($matches[1] as $url) {
+                if ($url === '' || str_contains($url, '://') || str_starts_with($url, '#')) {
+                    continue;
+                }
+
+                self::assertFileExists(
+                    $this->resolveUrl($from, $url),
+                    sprintf('Link "%s" in "%s" does not resolve.', $url, $from)
+                );
+
+                if (!str_ends_with($url, '.css') && !str_ends_with($url, '.jpg')) {
+                    self::assertStringEndsWith('.html', $url, sprintf('Page link "%s" in "%s".', $url, $from));
+                }
+            }
+        }
+
+        self::assertSame(10, $pages);
     }
 
     public function testBasePathPrefixesEveryGeneratedLink(): void
@@ -377,8 +432,8 @@ final class SiteBuildTest extends TestCase
 
         self::assertStringContainsString('href="/my-site/about/"', $post);
         self::assertStringContainsString('href="/my-site/blog/"', $post);
-        // a handwritten link is not rewritten (section 22.5); site.assets_url comes in stage 3
-        self::assertStringContainsString('href="/static/css/site.css"', $post);
+        // the stylesheet goes through site.assets_url, so it carries the prefix too
+        self::assertStringContainsString('href="/my-site/static/css/site.css"', $post);
 
         $first = $this->read('site/build/blog/index.html');
 
@@ -479,6 +534,31 @@ final class SiteBuildTest extends TestCase
     private function config(): SiteConfig
     {
         return SiteConfig::fromFile($this->path('site/config.php'));
+    }
+
+    /**
+     * Resolves a relative URL of a built page against the page file the way a browser
+     * opened through "file://" does: "" and "." stay, ".." climbs one directory.
+     */
+    private function resolveUrl(string $pageFile, string $url): string
+    {
+        $segments = explode('/', str_replace('\\', '/', dirname($pageFile)));
+
+        foreach (explode('/', $url) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+
+            if ($segment === '..') {
+                array_pop($segments);
+
+                continue;
+            }
+
+            $segments[] = $segment;
+        }
+
+        return implode(DIRECTORY_SEPARATOR, $segments);
     }
 
     /**

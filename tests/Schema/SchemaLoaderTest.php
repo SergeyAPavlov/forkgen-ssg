@@ -163,6 +163,25 @@ final class SchemaLoaderTest extends TestCase
             YAML);
     }
 
+    /**
+     * "site.assets_url" is a built-in value as well, so a var of the same name would be
+     * shadowed (docs/spec.md, section 22.4).
+     */
+    public function testAssetsUrlVarIsReservedEvenWithoutAssetsDir(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Variable "assets_url" in');
+
+        $this->load(<<<'YAML'
+            vars:
+              assets_url: /cdn/static/
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+            YAML);
+    }
+
     public function testUnknownTopLevelKeyIsRejected(): void
     {
         $this->expectException(ForkGenException::class);

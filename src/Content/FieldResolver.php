@@ -12,9 +12,9 @@ use ForkGen\Schema\Schema;
  * Resolves field names and built-in values for a block (docs/spec.md, sections 6 and 8).
  *
  * Order: built-in value, field file, fenced div, error. A field is read once per build
- * and cached, so repeated references do not re-parse Markdown. "site.base_path" is a
- * built-in value that shadows a var of the same name: the schema rejects such a var
- * (docs/spec.md, sections 8 and 22.4).
+ * and cached, so repeated references do not re-parse Markdown. "site.base_path" and
+ * "site.assets_url" are built-in values that shadow a var of the same name: the schema
+ * rejects such a var (docs/spec.md, sections 8 and 22.4).
  *
  * URLs are converted here and nowhere else (section 22.1): the model keeps canonical
  * paths, UrlConverter turns them into the form of "url_style" for the origin of the page
@@ -138,6 +138,10 @@ final class FieldResolver
                 return $this->config->basePath;
             }
 
+            if ($key === 'assets_url') {
+                return $this->assetsUrl($scope);
+            }
+
             if ($key !== '' && array_key_exists($key, $this->schema->vars)) {
                 return self::scalar($this->schema->vars[$key]);
             }
@@ -185,6 +189,26 @@ final class FieldResolver
                 $prefix
             )),
         };
+    }
+
+    /**
+     * "site.assets_url": the assets directory of section 10.3 as a link, so a template
+     * never hardcodes "/static/" (sections 22.1 and 22.4). The name is a config value, the
+     * base is the one of the page, so relative and file builds stay portable; without
+     * "assets_dir" there is nothing to point at, and a silent empty string would give a
+     * broken link instead of a diagnostic.
+     */
+    private function assetsUrl(FieldScope $scope): string
+    {
+        $name = $this->config->assetsUrlName();
+
+        if ($name === null) {
+            throw new ForkGenException(
+                'Built-in value "site.assets_url" requires "assets_dir" in the config.'
+            );
+        }
+
+        return $this->urls->base($scope->pageUrl()) . $name . '/';
     }
 
     /**

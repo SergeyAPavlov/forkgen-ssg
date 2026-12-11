@@ -22,7 +22,8 @@ use ForkGen\Schema\Route;
  * include closure, and routes.yaml (routes, vars, sort keys, pagination). Paths make the
  * lines unique, contents make the key change as soon as anything the page can read changes.
  * The link addressing of section 22 is part of the material too: switching "url_style" or
- * "base_path" changes the HTML of every page, so it must change the key as well.
+ * "base_path", or renaming the assets directory behind "site.assets_url", changes the HTML
+ * of every page, so it must change the key as well.
  *
  * The dependency set is a superset of what the render actually reads: a repeater
  * contributes every field of every item, so a page may be rebuilt although its HTML would
@@ -81,7 +82,12 @@ final class PageFingerprint
         }
 
         $lines[] = 'routes ' . ($routes ?? 'missing');
-        $lines[] = sprintf('urls %s %s', $this->config->urlStyle->value, $this->config->basePath);
+        $lines[] = sprintf(
+            'urls %s %s %s',
+            $this->config->urlStyle->value,
+            $this->config->basePath,
+            $this->config->assetsUrlName() ?? '-'
+        );
 
         $pageDirectory = $this->tree->directory($page->relative);
 

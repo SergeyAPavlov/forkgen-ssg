@@ -252,6 +252,41 @@ final class FieldResolverTest extends TestCase
         self::assertSame('../blog/page/2/index.html', $resolver->html('page.next_url', $first));
     }
 
+    /**
+     * "site.assets_url" points at the directory of section 10.3 in the form of the page:
+     * the name comes from the config, the base from the page (docs/spec.md, section 22.4).
+     */
+    public function testAssetsUrlFollowsTheLinkStyle(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/static/css/site.css', "body {}\n");
+
+        $assets = ["'assets_dir' => __DIR__ . '/static',"];
+
+        $absolute = $this->resolver([], $assets);
+        self::assertSame('/static/', $absolute->html('site.assets_url', $this->scope('blog/hello')));
+
+        $prefixed = $this->resolver([], [...$assets, "'base_path' => '/my-site/',"]);
+        self::assertSame('/my-site/static/', $prefixed->html('site.assets_url', $this->scope('blog/hello')));
+
+        $relative = $this->resolver([], [...$assets, "'url_style' => 'relative',"]);
+        self::assertSame('../../static/', $relative->html('site.assets_url', $this->scope('blog/hello')));
+        self::assertSame('../static/', $relative->html('site.assets_url', $this->scope('blog')));
+
+        $file = $this->resolver([], [...$assets, "'url_style' => 'file',"]);
+        self::assertSame('../../static/', $file->html('site.assets_url', $this->scope('blog/hello')));
+    }
+
+    public function testAssetsUrlRequiresAssetsDir(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Built-in value "site.assets_url" requires "assets_dir" in the config.');
+
+        $this->resolver()->html('site.assets_url', $this->scope('post'));
+    }
+
     public function testPageBuiltinsRequireAPaginatedRoute(): void
     {
         $this->write('site/content/post/title.md', 'Post');
