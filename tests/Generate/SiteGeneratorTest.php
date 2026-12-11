@@ -458,6 +458,40 @@ final class SiteGeneratorTest extends TestCase
     }
 
     /**
+     * "page.lang_prefix" makes navigation language-aware: empty on the default language,
+     * "<lang>/" on a version, so the same template links to the same language on every page
+     * (docs/spec.md, sections 27.7 and 27.11).
+     */
+    public function testLangPrefixBuildsLanguageAwareNavigation(): void
+    {
+        $this->writePage('', 'Home');
+        $this->writePage('about', 'About');
+        $this->write('content/title.de.md', "# Startseite\n");
+        $this->write('content/about/title.de.md', "# Über uns\n");
+        $this->write(
+            'templates/page.html',
+            '<a href="{{ page.base }}{{ page.lang_prefix }}about/{{ page.index }}">{{ page.lang_prefix }}</a>'
+        );
+        $this->writeRoutes(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: hero, template: page }
+              - path: /about
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
+
+        $report = $this->generator(languages: ['en', 'de'])->build();
+
+        self::assertFalse($report->hasFailures());
+        self::assertSame('<a href="/about/"></a>', $this->read('build/index.html'));
+        self::assertSame('<a href="/about/"></a>', $this->read('build/about/index.html'));
+        self::assertSame('<a href="/de/about/">de/</a>', $this->read('build/de/index.html'));
+        self::assertSame('<a href="/de/about/">de/</a>', $this->read('build/de/about/index.html'));
+    }
+
+    /**
      * A translation is content of its own: editing "title.de.md" rebuilds the German version
      * and leaves the default language alone (docs/spec.md, sections 25.3 and 27.6).
      */

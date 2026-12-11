@@ -388,7 +388,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Undefined built-in value "page.foo" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url, page.lang, page.alternate.<code>).'
+            'Undefined built-in value "page.foo" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url, page.lang, page.lang_prefix, page.alternate.<code>).'
         );
 
         $this->resolver()->html('page.foo', $this->scope('blog', null, null, null, new Pagination(1, 2, 'blog')));
@@ -591,6 +591,36 @@ final class FieldResolverTest extends TestCase
         self::assertSame('en', $resolver->html('page.lang', $home));
         self::assertSame('en', $resolver->html('site.lang', $german));
         self::assertSame('de', $resolver->html('page.lang', $german));
+    }
+
+    /**
+     * "page.lang_prefix" is the URL prefix of the page language: empty on the default
+     * language and without "languages", "<lang>/" on a version, so one navigation template
+     * works everywhere (docs/spec.md, section 27.7).
+     */
+    public function testLangPrefix(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/title.de.md', 'Startseite');
+        $resolver = $this->resolver([], ["'languages' => ['en', 'de'],"]);
+
+        $home = $this->scope('', pageObject: $this->tree?->page('/'));
+        $german = $this->scope('de', pageObject: $this->tree?->page('/de'));
+
+        self::assertSame('', $resolver->html('page.lang_prefix', $home));
+        self::assertSame('de/', $resolver->html('page.lang_prefix', $german));
+    }
+
+    /**
+     * "page.lang_prefix" needs no "languages": without them there is no prefix, and an empty
+     * string is the correct answer, not a broken attribute (docs/spec.md, section 27.7).
+     */
+    public function testLangPrefixWithoutLanguagesIsEmpty(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $resolver = $this->resolver();
+
+        self::assertSame('', $resolver->html('page.lang_prefix', $this->scope('')));
     }
 
     /**

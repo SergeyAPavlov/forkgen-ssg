@@ -6,7 +6,7 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `0.9.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `0.9.1`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
@@ -193,9 +193,10 @@ no prefix, so a site with a single language stays exactly as it was.
 
 Both need `languages` in the config: without the key, a template that uses them fails the
 page instead of writing `lang=""`. A route with `page_file` (`/feed`, `/not-found`) is
-written once and has no language versions. Navigation written from the site root
-(`{{ page.base }}about/`) leads to the default language, so links inside a language need a
-navigation field in the content or a new built-in value — the open item of section 27.13.
+written once and has no language versions. Navigation written from the site root adds
+`page.lang_prefix`, which is `""` in the default language and `"en/"` in a version, so
+`{{ page.base }}{{ page.lang_prefix }}about/` stays inside the current language on every
+page (section 27.7).
 
 ### Collections by field value
 
@@ -265,7 +266,8 @@ only), `page.value` (on a collection route only), `dir.value`/`dir.count` (on a 
 value directory only), `page.base`/`page.index` (the link prefix and the `file`-style file
 name), `page.url`
 (the absolute canonical URL), `page.lang` and `site.lang` plus `page.alternate.<code>` (with
-`languages` in the config), `env.NAME` (from the `env` allowlist) and `now` (one value per
+`languages` in the config), `page.lang_prefix` (the language's URL prefix for navigation),
+`env.NAME` (from the `env` allowlist) and `now` (one value per
 build, ISO-8601 UTC, overridden by `--now`). With the default `url_style: absolute` the URLs
 are site-root paths, so `{{ dir.url }}` is ready for `href`; `page.index` is empty and
 changes nothing. See [Link addressing](#link-addressing) for the other modes.
@@ -521,8 +523,7 @@ child fork) and incremental builds (`incremental`, `cache_dir`, `reused`).
 
 Not planned yet: `<lastmod>` and sitemap splitting, plugins and events, asset minification
 and hashed filenames, composite addressing (`file.item`), nested repeaters, percent-encoded
-URLs, live reload. Within translation, the open item is navigation inside a language
-(section 27.13), and a route with `page_file` never gets language versions.
+URLs, live reload. A route with `page_file` never gets language versions.
 
 ## License
 

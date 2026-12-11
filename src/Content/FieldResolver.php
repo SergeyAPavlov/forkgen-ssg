@@ -265,11 +265,12 @@ final class FieldResolver
     }
 
     /**
-     * "page.base", "page.index", "page.url", "page.value", "page.lang" and
-     * "page.alternate.<code>" exist on every page: they are the origin of the link form of
-     * section 22.4, the canonical URL of section 24.2, the value of a collection page
-     * (section 26.6), the language of the page and the URLs of its other versions (section
-     * 27.9). "page.number", "page.total", "page.prev_url" and "page.next_url" exist only on
+     * "page.base", "page.index", "page.url", "page.value", "page.lang",
+     * "page.lang_prefix" and "page.alternate.<code>" exist on every page: they are the origin
+     * of the link form of section 22.4, the canonical URL of section 24.2, the value of a
+     * collection page (section 26.6), the language of the page, the URL prefix of that
+     * language (section 27.7) and the URLs of its other versions (section 27.9).
+     * "page.number", "page.total", "page.prev_url" and "page.next_url" exist only on
      * a paginated route (section 19.1); the URLs are canonical in the model and converted
      * here, so "file" style page links carry "index.html" and stay empty on the first and
      * the last page.
@@ -296,6 +297,16 @@ final class FieldResolver
 
         if ($key === 'lang') {
             return $scope->page?->lang ?? $scope->lang() ?? $this->defaultLanguage('page.lang');
+        }
+
+        if ($key === 'lang_prefix') {
+            // URL prefix of the page language: "" on the default language (and without
+            // "languages"), "<lang>/" on a version. It is a raw path segment for
+            // "{{ page.base }}{{ page.lang_prefix }}about/", so it is never converted by
+            // "url_style" (section 27.7).
+            $lang = $scope->page?->lang ?? $scope->lang();
+
+            return $lang === null ? '' : $lang . '/';
         }
 
         if ($key === 'alternate' || str_starts_with($key, 'alternate.')) {
@@ -329,7 +340,7 @@ final class FieldResolver
             'prev_url' => $this->urls->link($pagination->prevUrl(), $pageUrl),
             'next_url' => $this->urls->link($pagination->nextUrl(), $pageUrl),
             default => throw new ForkGenException(sprintf(
-                'Undefined built-in value "page.%s" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url, page.lang, page.alternate.<code>).',
+                'Undefined built-in value "page.%s" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url, page.lang, page.lang_prefix, page.alternate.<code>).',
                 $key
             )),
         };
