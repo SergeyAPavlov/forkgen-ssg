@@ -4,10 +4,17 @@ declare(strict_types=1);
 
 namespace ForkGen\Generate;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use ForkGen\Config\SiteConfig;
-use ForkGen\Content\ContentLoader;
+use ForkGen\Content\FieldResolver;
+use ForkGen\Content\SiteTree;
+use ForkGen\Content\SiteTreeLoader;
 use ForkGen\Exceptions\ForkGenException;
-use ForkGen\Render\Renderer;
+use ForkGen\Render\BlockRenderer;
+use ForkGen\Render\PageRenderer;
+use ForkGen\Render\TemplateRenderer;
+use ForkGen\Schema\SchemaLoader;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SergeyAPavlov\PhpForkJoin\ForkJoin;
@@ -17,98 +24,270 @@ use SplFileInfo;
 use Throwable;
 
 /**
- * Builds the site: every page is rendered in its own fork, then successful results
- * are written to the output directory.
+ * Builds the site of the 0.2 model (docs/spec.md, sections 10 and 13).
  *
- * Fork-join gives per-page isolation: a template error fails only its own fork,
- * the other pages are still written and the error is reported in BuildReport::failures().
+ * Validation runs first and completely: a broken config, routes file, content name or
+ * template stops the build before anything is cleaned or written (section 12.1). Then
+ * every page is rendered in its own fork, so a broken block fails only its own page;
+ * the rest are written, the error lands in BuildReport::failures() and the CLI returns 1.
+ * Assets are copied after the pages: content files keep their relative path, the assets
+ * directory lands in "<output>/<basename>/" (sections 10.2 and 10.3).
  */
 final class SiteGenerator
 {
-    private readonly ContentLoader $loader;
-
-    private readonly Renderer $renderer;
+    /**
+     * ISO-8601 with seconds and either "Z" or an offset: "2026-01-01T00:00:00Z".
+     */
+    private const NOW_PATTERN = '/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(Z|[+-]\d{2}:\d{2})$/';
 
     private readonly ForkJoin $forkJoin;
 
     public function __construct(
         private readonly SiteConfig $config,
-        ?ContentLoader $loader = null,
-        ?Renderer $renderer = null,
         ?ResultRepository $repository = null,
     ) {
-        $this->loader = $loader ?? new ContentLoader($config);
-        $this->renderer = $renderer ?? new Renderer($config);
         $this->forkJoin = new ForkJoin($repository ?? new InMemoryResultRepository());
     }
 
-    public function build(bool $clean = false): BuildReport
+    /**
+     * Parses the "--now" option and converts it to the ISO-8601 UTC form of section 8,
+     * so the HTML does not depend on the time zone of the machine.
+     *
+     * @throws ForkGenException when the value is not a valid ISO-8601 date and time
+     */
+    public static function normalizeNow(string $value): string
+    {
+        if (preg_match(self::NOW_PATTERN, $value, $matches) === 1) {
+            $offset = $matches[3] === 'Z' ? '+00:00' : $matches[3];
+
+            $date = DateTimeImmutable::createFromFormat(
+                '!Y-m-d\TH:i:sP',
+                $matches[1] . 'T' . $matches[2] . $offset,
+                new DateTimeZone('UTC')
+            );
+
+            $errors = DateTimeImmutable::getLastErrors();
+
+            if ($date !== false && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
+                return $date->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+            }
+        }
+
+        throw new ForkGenException(sprintf(
+            'Invalid --now value "%s", expected ISO-8601 like "2026-01-01T00:00:00Z".',
+            $value
+        ));
+    }
+
+    /**
+     * @param string|null $now build moment; null uses the current time, "--now" passes
+     *                         an already normalized value for reproducible builds
+     *
+     * @throws ForkGenException when the site is invalid or no page is left to build
+     */
+    public function build(bool $clean = false, ?string $now = null): BuildReport
     {
         $startedAt = hrtime(true);
+        $now = $now === null ? gmdate('Y-m-d\TH:i:s\Z') : self::normalizeNow($now);
+
+        $schema = (new SchemaLoader($this->config))->load();
+        $tree = (new SiteTreeLoader($this->config))->load($schema);
 
         if ($clean) {
             $this->clean();
         }
 
-        $pages = $this->loader->load();
-
-        if ($pages === []) {
-            throw new ForkGenException(sprintf('No pages found in "%s".', $this->config->contentDir));
-        }
+        $resolver = new FieldResolver($this->config, $schema, $now);
+        $renderer = new PageRenderer(new BlockRenderer(
+            $this->config,
+            $tree,
+            $resolver,
+            new TemplateRenderer($this->config, $resolver),
+        ));
 
         $this->prepareDirectory($this->config->outputDir);
 
         $tasks = [];
 
-        foreach ($pages as $page) {
-            $tasks[$page->forkKey()] = fn (): string => $this->renderer->render($page, $pages);
+        foreach ($tree->pages as $page) {
+            $route = $schema->routeFor($page->path);
+
+            if ($route === null) {
+                throw new ForkGenException(sprintf(
+                    'Page "%s" has no route; the content tree and the schema disagree.',
+                    $page->url()
+                ));
+            }
+
+            $tasks[$page->forkKey()] = static fn (): string => $renderer->render($route, $page);
         }
 
         $results = $this->forkJoin->all($tasks);
 
         $written = [];
 
-        /** @var array<string, string> $sources page path => source file */
+        /** @var array<string, string> $sources page path => content directory */
         $sources = [];
 
         /** @var array<string, Throwable> $failures page path => render error */
         $failures = [];
 
-        foreach ($pages as $page) {
-            $sources[$page->path] = $page->source;
+        /** @var array<string, true> $files normalized paths written by pages */
+        $files = [];
+
+        foreach ($tree->pages as $page) {
+            $sources[$page->url()] = $this->displayDirectory($page->relative);
             $result = $results->get($page->forkKey());
 
             if (!$result->isSuccess()) {
-                $failures[$page->path] = $result->error ?? new ForkGenException(sprintf(
+                $failures[$page->url()] = $result->error ?? new ForkGenException(sprintf(
                     'Page "%s" failed without an error.',
-                    $page->source
+                    $page->url()
                 ));
 
                 continue;
             }
 
             $file = $page->outputFile($this->config->outputDir);
-            $this->prepareDirectory(dirname($file));
-
-            if (file_put_contents($file, (string) $result->value, LOCK_EX) === false) {
-                throw new ForkGenException(sprintf('Cannot write "%s".', $file));
-            }
-
-            $written[] = $page->path;
+            $this->write($file, (string) $result->value);
+            $files[self::comparablePath($file)] = true;
+            $written[] = $page->url();
         }
 
+        $this->copyAssets($tree, $files);
+
         return new BuildReport(
-            pageCount: count($pages),
+            pageCount: count($tree->pages),
             written: $written,
             failures: $failures,
             seconds: (hrtime(true) - $startedAt) / 1_000_000_000,
             forkCount: $this->forkJoin->repository()->count(),
             sources: $sources,
+            skipped: $tree->skipped,
+            warnings: $tree->warnings,
         );
     }
 
     /**
-     * Removes the output directory before the build.
+     * Writes a page: the directory must stay inside the output directory, so a mistake
+     * in the generator itself cannot overwrite a source (docs/spec.md, section 11.5).
+     */
+    private function write(string $file, string $html): void
+    {
+        $directory = dirname($file);
+        $this->prepareDirectory($directory);
+
+        $root = realpath($this->config->outputDir);
+        $real = realpath($directory);
+
+        if ($root === false || $real === false || !self::isInside($root, $real)) {
+            throw new ForkGenException(sprintf(
+                'Refusing to write "%s": it is outside the output directory "%s".',
+                $file,
+                $this->config->outputDir
+            ));
+        }
+
+        if (file_put_contents($file, $html, LOCK_EX) === false) {
+            throw new ForkGenException(sprintf('Cannot write "%s".', $file));
+        }
+    }
+
+    /**
+     * Copies content assets first and the assets directory second (section 10.2). Both
+     * keep their relative path, so "cover.jpg" next to a page ends up next to its HTML.
+     *
+     * @param array<string, true> $files normalized paths written by pages
+     */
+    private function copyAssets(SiteTree $tree, array $files): void
+    {
+        $content = str_replace('\\', '/', rtrim($this->config->contentDir, '/\\'));
+
+        foreach ($tree->assets() as $source) {
+            $normalized = str_replace('\\', '/', $source);
+            $relative = str_starts_with($normalized, $content . '/')
+                ? substr($normalized, strlen($content) + 1)
+                : basename($normalized);
+
+            $this->copyFile(
+                $source,
+                $this->config->outputDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative),
+                $relative,
+                $files
+            );
+        }
+
+        if ($this->config->assetsDir === null) {
+            return;
+        }
+
+        $name = basename($this->config->assetsDir);
+
+        $this->copyDirectory(
+            $this->config->assetsDir,
+            $this->config->outputDir . DIRECTORY_SEPARATOR . $name,
+            $name,
+            $files
+        );
+    }
+
+    /**
+     * @param array<string, true> $files normalized paths written by pages
+     */
+    private function copyDirectory(string $source, string $destination, string $display, array $files): void
+    {
+        $entries = scandir($source);
+
+        if ($entries === false) {
+            throw new ForkGenException(sprintf('Cannot read directory "%s".', $source));
+        }
+
+        sort($entries, SORT_STRING);
+
+        foreach ($entries as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+
+            $from = $source . DIRECTORY_SEPARATOR . $entry;
+            $to = $destination . DIRECTORY_SEPARATOR . $entry;
+            $name = $display . '/' . $entry;
+
+            if (is_dir($from)) {
+                $this->copyDirectory($from, $to, $name, $files);
+
+                continue;
+            }
+
+            $this->copyFile($from, $to, $name, $files);
+        }
+    }
+
+    /**
+     * @param array<string, true> $files normalized paths written by pages
+     */
+    private function copyFile(string $source, string $destination, string $display, array $files): void
+    {
+        if (isset($files[self::comparablePath($destination)]) || is_dir($destination)) {
+            throw new ForkGenException(sprintf(
+                'Output collision: "%s" is already written by a page.',
+                $display
+            ));
+        }
+
+        $this->prepareDirectory(dirname($destination));
+
+        if (!copy($source, $destination)) {
+            throw new ForkGenException(sprintf(
+                'Cannot copy "%s" to "%s".',
+                $source,
+                $destination
+            ));
+        }
+    }
+
+    /**
+     * Removes the output directory before the build (section 10.4).
      */
     private function clean(): void
     {
@@ -206,5 +385,15 @@ final class SiteGenerator
         if (!mkdir($directory, 0777, true) && !is_dir($directory)) {
             throw new ForkGenException(sprintf('Cannot create directory "%s".', $directory));
         }
+    }
+
+    /**
+     * Content directory as diagnostics show it: "content/blog/hello" (section 12.2).
+     */
+    private function displayDirectory(string $relative): string
+    {
+        $base = basename($this->config->contentDir);
+
+        return $relative === '' ? $base : $base . '/' . $relative;
     }
 }

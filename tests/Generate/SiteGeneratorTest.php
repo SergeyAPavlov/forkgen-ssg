@@ -7,9 +7,14 @@ namespace ForkGen\Tests\Generate;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Generate\SiteGenerator;
+use ForkGen\Render\BlockRenderException;
 use ForkGen\Tests\Support\TempDirectory;
 use PHPUnit\Framework\TestCase;
 
+/**
+ * Build pipeline of docs/spec.md, sections 10–13: one fork per page, directory-style
+ * output, content assets, --clean, --now, and a failure that stops only its own page.
+ */
 final class SiteGeneratorTest extends TestCase
 {
     use TempDirectory;
@@ -21,9 +26,8 @@ final class SiteGeneratorTest extends TestCase
 
     public function testBuildsEveryPageAndReportsSuccess(): void
     {
-        $this->writeTemplates();
-        $this->write('pages/index.php', "<?php\n\nreturn ['title' => 'Home'];\n");
-        $this->write('pages/about.php', "<?php\n\nreturn ['title' => 'About'];\n");
+        $this->writePage('', 'Home');
+        $this->writePage('about', 'About');
 
         $report = $this->generator()->build();
 
@@ -32,38 +36,43 @@ final class SiteGeneratorTest extends TestCase
         self::assertSame(['/', '/about/'], $report->written);
         self::assertSame(2, $report->forkCount);
         self::assertGreaterThan(0.0, $report->seconds);
+        self::assertStringStartsWith('Built 2 of 2 page(s)', $report->summary());
 
         self::assertStringContainsString('<h1>Home</h1>', $this->read('build/index.html'));
         self::assertStringContainsString('<h1>About</h1>', $this->read('build/about/index.html'));
     }
 
-    public function testBrokenTemplateFailsOnlyItsOwnFork(): void
+    public function testBrokenBlockFailsOnlyItsPage(): void
     {
-        $this->writeTemplates();
-        $this->write('templates/broken.php', "<?php\n\nthrow new RuntimeException('boom');\n");
-        $this->write('pages/index.php', "<?php\n\nreturn ['title' => 'Home'];\n");
-        $this->write('pages/broken.php', "<?php\n\nreturn ['title' => 'Broken', 'template' => 'broken'];\n");
+        $this->writePage('', 'Home');
+        $this->writePage('about', 'About');
+        $this->write('content/broken/title.md', "# Broken\n");
 
         $report = $this->generator()->build();
 
         self::assertTrue($report->hasFailures());
-        self::assertSame(['/'], $report->written);
+        self::assertSame(['/', '/about/'], $report->written);
         self::assertArrayHasKey('/broken/', $report->failures);
-        self::assertSame('boom', $report->failures['/broken/']->getMessage());
-        self::assertSame($this->path('pages/broken.php'), $report->sources['/broken/']);
-        self::assertSame($this->path('pages/index.php'), $report->sources['/']);
-        self::assertStringContainsString('failed /broken/ (', $report->summary());
-        self::assertStringContainsString($this->path('pages/broken.php'), $report->summary());
-        self::assertStringContainsString('boom', $report->summary());
+
+        $error = $report->failures['/broken/'];
+
+        self::assertInstanceOf(BlockRenderException::class, $error);
+        self::assertSame(2, $error->blockNumber);
+        self::assertSame('body', $error->blockName);
+        self::assertSame('content/broken/body.md', $error->source);
+        self::assertStringContainsString(
+            'failed /broken/ block #2 "body" (content/broken/body.md): Undefined field "body"',
+            $report->summary()
+        );
 
         self::assertFileExists($this->path('build/index.html'));
+        self::assertFileExists($this->path('build/about/index.html'));
         self::assertFileDoesNotExist($this->path('build/broken/index.html'));
     }
 
     public function testCleanRemovesStaleOutput(): void
     {
-        $this->writeTemplates();
-        $this->write('pages/index.php', "<?php\n\nreturn ['title' => 'Home'];\n");
+        $this->writePage('', 'Home');
         $this->write('build/stale/leftover.html', 'old');
 
         $this->generator()->build(clean: true);
@@ -72,10 +81,115 @@ final class SiteGeneratorTest extends TestCase
         self::assertFileExists($this->path('build/index.html'));
     }
 
+    public function testRefusesToCleanWorkingDirectory(): void
+    {
+        $this->writePage('', 'Home');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Refusing to clean');
+
+        $this->generator(outputDir: $this->temporaryDirectory())->build(clean: true);
+    }
+
+
+    public function testCopiesContentAssetsAndAssetsDirectory(): void
+    {
+        $this->writePage('blog/hello', 'Hello');
+        $this->write('content/blog/hello/cover.jpg', 'jpeg-bytes');
+        $this->write('static/css/site.css', 'body{}');
+
+        $this->generator(assetsDir: $this->path('static'))->build();
+
+        self::assertSame('jpeg-bytes', $this->read('build/blog/hello/cover.jpg'));
+        self::assertSame('body{}', $this->read('build/static/css/site.css'));
+    }
+
+    public function testNowIsNormalizedForReproducibleBuilds(): void
+    {
+        $this->writePage('', 'Home');
+
+        $this->generator()->build(now: '2026-01-01T00:00:00+03:00');
+
+        self::assertStringContainsString(
+            '2025-12-31T21:00:00Z',
+            $this->read('build/index.html')
+        );
+    }
+
+    public function testInvalidNowThrows(): void
+    {
+        $this->writePage('', 'Home');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid --now value "yesterday"');
+
+        $this->generator()->build(now: 'yesterday');
+    }
+
+    public function testImpossibleNowDateThrows(): void
+    {
+        $this->writePage('', 'Home');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid --now value "2026-02-30T00:00:00Z"');
+
+        $this->generator()->build(now: '2026-02-30T00:00:00Z');
+    }
+
+    public function testOutputCollisionThrows(): void
+    {
+        $this->write('content/static/title.md', "# Static\n");
+        $this->write('static/index.html', 'asset');
+        $this->writeRoutes(<<<'YAML'
+            routes:
+              - path: /**
+                blocks:
+                  - { name: title }
+            YAML);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Output collision: "static/index.html"');
+
+        $this->generator(assetsDir: $this->path('static'))->build();
+    }
+
+    public function testSkippedAndWarningsAreReported(): void
+    {
+        $this->writePage('', 'Home');
+        $this->write('content/notes/title.md', "# Notes\n");
+        $this->writeRoutes(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: title }
+                  - { name: body }
+                  - { name: stamp, template: now }
+              - path: /promo/**
+                blocks:
+                  - { name: title }
+                  - { name: body }
+                  - { name: stamp, template: now }
+            YAML);
+
+        $report = $this->generator()->build();
+        $summary = $report->summary();
+
+        self::assertSame(['/notes/'], $report->skipped);
+        self::assertSame(['route "/promo/**" matched nothing'], $report->warnings);
+        self::assertStringContainsString('skipped:' . PHP_EOL . '  /notes/ (no route)', $summary);
+        self::assertStringContainsString('warnings:' . PHP_EOL . '  route "/promo/**" matched nothing', $summary);
+        self::assertFileDoesNotExist($this->path('build/notes/index.html'));
+    }
+
     public function testEmptySiteThrows(): void
     {
-        $this->writeTemplates();
-        mkdir($this->path('pages'), 0777, true);
+        $this->writeRoutes(<<<'YAML'
+            routes:
+              - path: /shop/**
+                blocks:
+                  - { name: body }
+            YAML);
+        mkdir($this->path('content'), 0777, true);
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage('No pages found');
@@ -83,49 +197,65 @@ final class SiteGeneratorTest extends TestCase
         $this->generator()->build();
     }
 
-    public function testRefusesToCleanWorkingDirectory(): void
+    private function generator(?string $assetsDir = null, ?string $outputDir = null): SiteGenerator
     {
-        $this->writeTemplates();
-        $this->write('pages/index.php', "<?php\n\nreturn ['title' => 'Home'];\n");
+        $this->writeDefaultSite();
 
-        $config = new SiteConfig(
-            contentDir: $this->path('pages'),
+        return new SiteGenerator(new SiteConfig(
+            contentDir: $this->path('content'),
             templatesDir: $this->path('templates'),
-            outputDir: $this->temporaryDirectory(),
+            outputDir: $outputDir ?? $this->path('build'),
             routesFile: $this->path('routes.yaml'),
-        );
-
-        $this->expectException(ForkGenException::class);
-        $this->expectExceptionMessage('Refusing to clean');
-
-        (new SiteGenerator($config))->build(clean: true);
+            assetsDir: $assetsDir,
+        ));
     }
 
-    private function generator(): SiteGenerator
+    /**
+     * The default site every test starts from: one page template and a catch-all route.
+     */
+    private function writeDefaultSite(): void
     {
-        return new SiteGenerator(new SiteConfig(
-            contentDir: $this->path('pages'),
-            templatesDir: $this->path('templates'),
-            outputDir: $this->path('build'),
-            routesFile: $this->path('routes.yaml'),
-        ));
+        if (!is_file($this->path('templates/page.html'))) {
+            $this->writeTemplates();
+        }
+
+        if (!is_file($this->path('routes.yaml'))) {
+            $this->writeRoutes(<<<'YAML'
+                routes:
+                  - path: /**
+                    blocks:
+                      - { name: title }
+                      - { name: body }
+                      - { name: stamp, template: now }
+                YAML);
+        }
+    }
+
+    /**
+     * A page of the default site: "<h1>{{ title }}</h1>{{ body }}<p>{{ now }}</p>".
+     */
+    private function writePage(string $directory, string $title): void
+    {
+        $prefix = $directory === '' ? '' : $directory . '/';
+
+        $this->write('content/' . $prefix . 'title.md', '# ' . $title . "\n");
+        $this->write('content/' . $prefix . 'body.md', "Body of {$title}\n");
+    }
+
+    private function writeRoutes(string $yaml): void
+    {
+        $this->write('routes.yaml', $yaml);
     }
 
     private function writeTemplates(): void
     {
-        $this->write('templates/layout.php', <<<'PHP'
-            <?php
-            /** @var string $content */
-            ?>
-            <html><body><?= $content ?></body></html>
-            PHP);
+        $this->write('templates/page.html', <<<'HTML'
+            <h1>{{ title|text }}</h1>
+            HTML);
 
-        $this->write('templates/page.php', <<<'PHP'
-            <?php
-            /** @var ForkGen\Content\Page $page */
-            ?>
-            <h1><?= $page->title ?></h1>
-            PHP);
+        $this->write('templates/now.html', <<<'HTML'
+            {{ now }}
+            HTML);
     }
 
     private function path(string $relative): string

@@ -1,0 +1,45 @@
+vars:
+  title: ForkGen demo
+  base_url: https://example.test
+
+routes:
+  - path: /
+    blocks:
+      - { name: head, template: site-head }
+      - { name: hero, template: page }
+      - { name: foot, template: site-foot }
+
+  - path: /about
+    blocks:
+      - { name: head, template: site-head }
+      - { name: about, template: page }
+      - { name: foot, template: site-foot }
+
+  - path: /broken
+    blocks:
+      - { name: head, template: site-head }
+      - { name: body }
+      - { name: foot, template: site-foot }
+
+  - path: /blog
+    blocks:
+      - { name: head, template: site-head }
+      - name: posts
+        path: "[]"
+        template: post-item
+        sort: date
+        order: desc
+        wrap: post-list
+        empty: post-list-empty
+        separator: "\n"
+      - { name: foot, template: site-foot }
+
+  - path: /blog/*
+    blocks:
+      - { name: head, template: site-head }
+      - { name: post, template: post }
+      - { name: foot, template: site-foot }
+
+  - path: /promo/**
+    blocks:
+      - { name: body }

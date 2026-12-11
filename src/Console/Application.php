@@ -11,12 +11,21 @@ use Throwable;
 
 /**
  * Minimal CLI: "build" renders the site, "help" prints usage.
+ *
+ * Exit codes of docs/spec.md, section 13: 0 — everything is built, 1 — config, schema or
+ * build error, 2 — CLI error (unknown command or option, unexpected argument, a broken
+ * "--now" value). The report goes to stdout, errors go to stderr with the "forkgen: "
+ * prefix.
  */
 final class Application
 {
     public const NAME = 'forkgen';
 
-    public const VERSION = '0.1.0-dev';
+    public const VERSION = '0.2.0';
+
+    private const FLAGS = ['clean'];
+
+    private const VALUES = ['config', 'now'];
 
     /**
      * @param list<string>  $argv
@@ -37,14 +46,19 @@ final class Application
     }
 
     /**
-     * @param list<string>  $arguments
-     * @param resource      $stdout
-     * @param resource      $stderr
+     * @param list<string> $arguments
+     * @param resource     $stdout
+     * @param resource     $stderr
      */
     private function build(array $arguments, $stdout, $stderr): int
     {
         try {
             $options = $this->options($arguments);
+            $now = $options['now'] ?? null;
+
+            if (is_string($now)) {
+                $now = SiteGenerator::normalizeNow($now);
+            }
         } catch (ForkGenException $error) {
             fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
 
@@ -53,7 +67,10 @@ final class Application
 
         try {
             $config = SiteConfig::fromFile((string) ($options['config'] ?? 'site/config.php'));
-            $report = (new SiteGenerator($config))->build($options['clean'] ?? false);
+            $report = (new SiteGenerator($config))->build(
+                clean: ($options['clean'] ?? false) === true,
+                now: is_string($now) ? $now : null,
+            );
         } catch (Throwable $error) {
             fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
 
@@ -74,7 +91,7 @@ final class Application
             self::NAME . ' ' . self::VERSION . ' — static site generator on top of fork-join',
             '',
             'Usage:',
-            '  ' . self::NAME . ' build [--config=site/config.php] [--clean]',
+            '  ' . self::NAME . ' build [--config=site/config.php] [--clean] [--now=ISO-8601]',
             '  ' . self::NAME . ' help',
             '  ' . self::NAME . ' --version',
             '',
@@ -85,6 +102,7 @@ final class Application
             'Options:',
             '  --config=PATH  site config file (default: site/config.php)',
             '  --clean        remove the output directory before the build',
+            '  --now=VALUE    build moment for reproducible output, e.g. 2026-01-01T00:00:00Z',
             '  --version, -V  shows the version',
             '',
         ]));
@@ -115,6 +133,9 @@ final class Application
     }
 
     /**
+     * Flags must not take a value, value options must have one, unknown names are
+     * rejected: a typo in "--now" must not silently fall back to the current time.
+     *
      * @param list<string> $arguments
      *
      * @return array<string, string|bool>
@@ -129,13 +150,20 @@ final class Application
             }
 
             [$name, $value] = array_pad(explode('=', substr($argument, 2), 2), 2, true);
-            $options[$name] = $value;
-        }
 
-        foreach (array_keys($options) as $name) {
-            if (!in_array($name, ['config', 'clean'], true)) {
+            if (!in_array($name, [...self::FLAGS, ...self::VALUES], true)) {
                 throw new ForkGenException(sprintf('Unknown option "--%s".', $name));
             }
+
+            if (in_array($name, self::FLAGS, true) && $value !== true) {
+                throw new ForkGenException(sprintf('Option "--%s" does not take a value.', $name));
+            }
+
+            if (in_array($name, self::VALUES, true) && ($value === true || trim($value) === '')) {
+                throw new ForkGenException(sprintf('Option "--%s" requires a value.', $name));
+            }
+
+            $options[$name] = $value;
         }
 
         return $options;

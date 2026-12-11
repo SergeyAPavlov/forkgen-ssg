@@ -1,27 +1,27 @@
 # ForkGen
 
-A minimal static site generator that renders every page in its own fork on top of
+A small static site generator that renders every page in its own fork on top of
 [`sergeyapavlov/php-fork-join`](https://github.com/SergeyAPavlov/php-fork-join).
 
-> Status: skeleton (`0.1.0-dev`). The PHP-page content model described below is being replaced
-> by a `content/` tree plus a YAML routing schema (`site/routes.yaml`), specified in
-> [docs/spec.md](docs/spec.md) (Russian) and planned for `0.2.0`. See [NOTES.md](NOTES.md)
-> for the roadmap.
+A broken template fails only its own page: the other pages are still written, the report
+names the block and the source file, and the CLI exits with code `1`.
+
+> Status: `0.2.0`. The content model is a `content/` directory tree plus a YAML routing
+> schema (`routes.yaml`); the full specification is in [docs/spec.md](docs/spec.md)
+> (Russian). [NOTES.md](NOTES.md) is the internal development journal.
 
 ## How it works
 
-1. `ContentLoader` discovers pages: every `.php` file in the pages directory returns
-   an array with a title, an optional path/template and template data.
-2. `SiteGenerator` turns each page into a fork: `ForkJoin::all()` renders all pages,
-   and a broken template fails only its own fork.
-3. Successful results are written as directory-style HTML (`/about/` → `about/index.html`).
-4. The report lists failures by page path together with the source file, and the CLI
-   exits with code 1 when at least one page failed.
-
-Every page gets a fork key derived from its id: `blog/hello` → `blog-hello`, `контакты` →
-`контакты`. Two different ids can map to the same key (`blog/hello` and `blog-hello`), so a
-site with colliding keys is rejected during content discovery instead of letting one fork
-overwrite the result of another.
+1. A directory of the content tree is a page: `content/blog/hello/` becomes `/blog/hello/`.
+   Routes in `routes.yaml` decide which directories are pages and which blocks render them.
+2. Each page is a flat concatenation of blocks. A block either renders one content field
+   (`title.md`, `body.md`, ...) or runs a text template with `{{ placeholders }}`.
+3. A repeater block walks the direct subdirectories of its source directory, sorts them,
+   applies `range` and renders every item with `item.*` values.
+4. `SiteGenerator` runs one fork per page with `ForkJoin::all()` and writes successful
+   results as directory-style HTML (`/about/` → `about/index.html`).
+5. Assets are copied after the pages: content files keep their relative path, and
+   `assets_dir` is copied into `<output>/<basename(assets_dir)>/`.
 
 ## Requirements
 
@@ -35,10 +35,11 @@ composer install
 ```
 
 The library is wired through a VCS repository (`sergeyapavlov/php-fork-join`, branch
-`dev-master`) configured in `composer.json`. The entry uses `"no-api": true` because Composer
-generates an SSH URL for private GitHub repositories resolved through the GitHub API, while the
-repository has to be cloned over HTTPS. Without the API, resolution goes through plain `git`
-using the HTTPS URL, so no proxy or token is needed. To switch to Packagist later:
+`dev-master`) configured in `composer.json`. The entry uses `"no-api": true` because
+Composer generates an SSH URL for private GitHub repositories resolved through the GitHub
+API, while the repository has to be cloned over HTTPS. Without the API, resolution goes
+through plain `git` using the HTTPS URL, so no proxy or token is needed. To switch to
+Packagist later:
 
 1. remove the `repositories` block from `composer.json`;
 2. change the constraint to a released version, e.g. `"sergeyapavlov/php-fork-join": "^0.1"`;
@@ -49,57 +50,136 @@ using the HTTPS URL, so no proxy or token is needed. To switch to Packagist late
 
 ```bash
 php bin/forkgen build --config=site/config.php   # render the demo site into build/
-php bin/forkgen build --clean                    # wipe build/ first
+php bin/forkgen build --clean                    # wipe the output directory first
+php bin/forkgen build --now=2026-01-01T00:00:00Z # reproducible "now" value
 php bin/forkgen --version
 php bin/forkgen help
-composer demo                                    # same as the first command
+composer demo                                    # build --config=site/config.php --clean
+php -S localhost:8000 -t build                   # look at the result (optional)
 ```
+
+The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes:
+`0` — everything is built, `1` — config, schema or build error, `2` — CLI error (unknown
+command or option, unexpected argument, an invalid `--now` value).
 
 ## Site format
 
-`site/config.php` returns the site configuration (relative paths are resolved against
-the config file directory):
+### `site/config.php`
+
+The file returns an array; relative paths are resolved against the directory of the
+config file.
 
 ```php
 return [
-    'title' => 'ForkGen demo',
-    'base_url' => 'https://example.test',
-    'pages_dir' => __DIR__ . '/pages',
+    'content_dir'   => __DIR__ . '/content',
     'templates_dir' => __DIR__ . '/templates',
-    'output_dir' => dirname(__DIR__) . '/build',
-    'layout' => 'layout', // optional, defaults to "layout"
+    'output_dir'    => dirname(__DIR__) . '/build',
+    'routes_file'   => __DIR__ . '/routes.yaml', // optional, defaults to routes.yaml
+    'assets_dir'    => __DIR__ . '/static',      // optional
+    'env'           => ['APP_ENV'],              // optional: env.NAME allowlist
 ];
 ```
 
-A page (`site/pages/about.php`) returns an array:
+Unknown keys are rejected. The output directory must not overlap the sources, and the
+source directories must not contain each other.
 
-```php
-return [
-    'title' => 'About',              // required
-    'path' => '/about/',             // optional, derived from the file name
-    'template' => 'page',            // optional, defaults to "page"
-    'data' => ['paragraphs' => []],  // optional, exposed to the template
-];
+
+### `routes.yaml`
+
+```yaml
+vars:
+  title: ForkGen demo
+  base_url: https://example.test
+
+routes:
+  - path: /
+    blocks:
+      - { name: head, template: site-head }
+      - { name: hero, template: page }
+      - { name: foot, template: site-foot }
+
+  - path: /blog/*          # exactly one segment after /blog
+    blocks:
+      - { name: head, template: site-head }
+      - { name: post, template: post }
+      - { name: foot, template: site-foot }
+
+  - path: /blog
+    blocks:
+      - name: posts
+        path: "[]"        # direct subdirectories of the page directory
+        template: post-item
+        sort: date
+        order: desc
+        wrap: post-list
+        empty: post-list-empty
+        separator: "\n"
 ```
 
-Templates are plain PHP files in the templates directory. They receive `$site`,
-`$page`, `$pages` and — in the layout — `$content`.
+Patterns are absolute and anchored: `/`, `/about`, `/blog/*` and `/blog/**`; the first
+matching route wins. `vars` become `site.*` values.
 
-When a template throws, only that page fails: the report line names the URL and the source
-file, e.g. `failed /broken/ (site/pages/broken.php): boom`, and the CLI returns 1.
+### Content tree
+
+- A directory is a page when a route matches it; the URL is the directory path.
+- Fields are files: `title.md`, `body.md`, `date.txt`, `note.html`. Markdown supports GFM
+  and fenced divs (`::: note`), which also become fields.
+- Directories starting with `_` are service directories: they are never routed or copied,
+  but a block can point at them with `path`.
+- Any other file in the tree is an asset and is copied as is.
+- Names are lowercase letters, digits, `-` and `_`; invalid names fail validation with a
+  suggested replacement.
+
+### Templates
+
+Templates are `.html` files in `templates_dir`, referenced without the extension.
+Placeholders: `{{ name }}` inserts a value as HTML, `{{ name|text }}` inserts plain text
+(for attributes and inline text), `\{{` is a literal `{{`. PHP is never executed.
+Unknown placeholders and unclosed `{{` are errors.
+
+Built-in values: `site.*`, `dir.name|path|url|mtime`, `page.dir.*`, `item.index|first|last`
+(inside a repeater only), `env.NAME` (from the `env` allowlist) and `now` (one value per
+build, ISO-8601 UTC, overridden by `--now`).
+
+## Build output and report
+
+```
+build/
+  index.html
+  about/index.html
+  blog/index.html
+  blog/hello/index.html
+  blog/hello/cover.jpg
+  static/css/site.css
+```
+
+```
+Built 2 of 3 page(s) in 0.005 s (forks: 3).
+  failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
+skipped:
+  /drafts/ (no route)
+warnings:
+  route "/shop/**" matched nothing
+```
+
+A failed page does not stop the build: the report names the page, the block number and
+name, the repeater item (`item "/blog/bye"`), the role of a list template (`wrapper` /
+`empty`) and the source file or directory. Directories no route matched are listed under
+`skipped`; non-fatal schema warnings under `warnings`.
 
 ## Project layout
 
 ```
 bin/forkgen                 CLI entry point
-src/Config/SiteConfig.php   config loading and path resolution
-src/Content/                page discovery (ContentLoader, Page)
-src/Render/Renderer.php     template + layout rendering
-src/Generate/               SiteGenerator (forks), BuildReport
-src/Console/Application.php build/help commands, exit codes
-site/                       demo site: config, pages, templates
-tests/                      PHPUnit tests
-docs/spec.md                content model and routing schema specification (0.2)
+src/Console/Application.php build/help/version, --config/--clean/--now, exit codes
+src/Config/SiteConfig.php   config loading and path validation
+src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefinition
+src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, Page, Markdown, FieldResolver
+src/Render/                 TemplateRenderer, BlockRenderer, PageRenderer, BlockRenderException
+src/Generate/               SiteGenerator (forks, assets, --clean), BuildReport
+site/                       demo site: config, routes.yaml, content, templates, static
+tests/                      PHPUnit tests and fixture sites (tests/Fixtures)
+docs/spec.md                content model and routing schema specification
 ```
 
 ## Tests
@@ -107,6 +187,12 @@ docs/spec.md                content model and routing schema specification (0.2)
 ```bash
 composer test
 ```
+
+## Roadmap
+
+Not in 0.2: automatic navigation, pagination and collections, composite addressing
+(`file.item`), nested repeaters, incremental builds, `serve`/watch, sitemap/404/RSS,
+i18n, nested forks, more template filters, percent-encoded URLs.
 
 ## License
 

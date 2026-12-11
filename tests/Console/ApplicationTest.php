@@ -8,6 +8,10 @@ use ForkGen\Console\Application;
 use ForkGen\Tests\Support\TempDirectory;
 use PHPUnit\Framework\TestCase;
 
+/**
+ * CLI of docs/spec.md, section 13: commands, options, the report on stdout, errors on
+ * stderr and exit codes 0/1/2.
+ */
 final class ApplicationTest extends TestCase
 {
     use TempDirectory;
@@ -24,12 +28,14 @@ final class ApplicationTest extends TestCase
         [$exitCode, $stdout, $stderr] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
 
         self::assertSame(0, $exitCode, $stderr);
-        self::assertStringContainsString('Built 1 of 1 page(s)', $stdout);
+        self::assertStringContainsString('Built 2 of 2 page(s)', $stdout);
+        self::assertStringContainsString('(forks: 2)', $stdout);
         self::assertSame('', $stderr);
         self::assertFileExists($this->path('build/index.html'));
+        self::assertFileExists($this->path('build/about/index.html'));
     }
 
-    public function testBuildWithCleanOptionRemovesStaleOutput(): void
+    public function testBuildWithCleanRemovesStaleOutput(): void
     {
         $config = $this->writeSite();
         $this->write('build/stale.html', 'old');
@@ -47,8 +53,34 @@ final class ApplicationTest extends TestCase
         [$exitCode, $stdout] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
 
         self::assertSame(1, $exitCode);
-        self::assertStringContainsString('failed /broken/', $stdout);
-        self::assertStringContainsString('boom', $stdout);
+        self::assertStringContainsString(
+            'failed /broken/ block #2 "body" (content/broken/body.md): Undefined field "body"',
+            $stdout
+        );
+        self::assertFileDoesNotExist($this->path('build/broken/index.html'));
+    }
+
+    public function testNowOptionMakesTheBuildReproducible(): void
+    {
+        $config = $this->writeSite();
+
+        [$exitCode] = $this->runApplication([
+            'forkgen', 'build', '--config=' . $config, '--now=2026-01-01T00:00:00+03:00',
+        ]);
+
+        self::assertSame(0, $exitCode);
+        self::assertStringContainsString(
+            '2025-12-31T21:00:00Z',
+            (string) file_get_contents($this->path('build/index.html'))
+        );
+    }
+
+    public function testInvalidNowReturnsTwo(): void
+    {
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'build', '--now=yesterday']);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('Invalid --now value "yesterday"', $stderr);
     }
 
     public function testMissingConfigReturnsOne(): void
@@ -59,12 +91,40 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('was not found', $stderr);
     }
 
+    public function testValidationErrorReturnsOne(): void
+    {
+        $config = $this->writeSite();
+        $this->write('routes.yaml', "routes: []\n");
+
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
+
+        self::assertSame(1, $exitCode);
+        self::assertStringContainsString('requires a non-empty list "routes"', $stderr);
+        self::assertDirectoryDoesNotExist($this->path('build'));
+    }
+
     public function testUnknownOptionReturnsTwo(): void
     {
         [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'build', '--verbose']);
 
         self::assertSame(2, $exitCode);
         self::assertStringContainsString('Unknown option "--verbose"', $stderr);
+    }
+
+    public function testFlagWithAValueReturnsTwo(): void
+    {
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'build', '--clean=yes']);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('Option "--clean" does not take a value', $stderr);
+    }
+
+    public function testOptionWithoutAValueReturnsTwo(): void
+    {
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'build', '--config']);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('Option "--config" requires a value', $stderr);
     }
 
     public function testUnknownCommandReturnsTwo(): void
@@ -82,6 +142,7 @@ final class ApplicationTest extends TestCase
 
         self::assertSame(0, $exitCode);
         self::assertStringContainsString('forkgen build', $stdout);
+        self::assertStringContainsString('--now=ISO-8601', $stdout);
         self::assertStringContainsString('--version', $stdout);
     }
 
@@ -90,8 +151,10 @@ final class ApplicationTest extends TestCase
         [$exitCode, $stdout] = $this->runApplication(['forkgen', '--version']);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString(Application::VERSION, $stdout);
+        self::assertStringContainsString('forkgen ' . Application::VERSION, $stdout);
+        self::assertStringContainsString('0.2.0', $stdout);
     }
+
 
     /**
      * @return array{int, string, string} exit code, stdout, stderr
@@ -114,32 +177,37 @@ final class ApplicationTest extends TestCase
 
     private function writeSite(bool $broken = false): string
     {
-        $this->write('templates/layout.php', <<<'PHP'
-            <?php
-            /** @var string $content */
-            ?>
-            <html><body><?= $content ?></body></html>
-            PHP);
+        $this->write('templates/page.html', <<<'HTML'
+            <h1>{{ title|text }}</h1>
+            HTML);
 
-        $this->write('templates/page.php', <<<'PHP'
-            <?php
-            /** @var ForkGen\Content\Page $page */
-            ?>
-            <h1><?= $page->title ?></h1>
-            PHP);
+        $this->write('templates/now.html', <<<'HTML'
+            {{ now }}
+            HTML);
 
-        $this->write('pages/index.php', "<?php\n\nreturn ['title' => 'Home'];\n");
+        $this->write('routes.yaml', <<<'YAML'
+            routes:
+              - path: /**
+                blocks:
+                  - { name: title }
+                  - { name: body }
+                  - { name: stamp, template: now }
+            YAML);
+
+        $this->write('content/title.md', "# Home\n");
+        $this->write('content/body.md', "Welcome\n");
+        $this->write('content/about/title.md', "# About\n");
+        $this->write('content/about/body.md', "About us\n");
 
         if ($broken) {
-            $this->write('templates/broken.php', "<?php\n\nthrow new RuntimeException('boom');\n");
-            $this->write('pages/broken.php', "<?php\n\nreturn ['title' => 'Broken', 'template' => 'broken'];\n");
+            $this->write('content/broken/title.md', "# Broken\n");
         }
 
         return $this->write('config.php', <<<'PHP'
             <?php
 
             return [
-                'content_dir' => 'pages',
+                'content_dir' => 'content',
                 'templates_dir' => 'templates',
                 'output_dir' => 'build',
             ];
