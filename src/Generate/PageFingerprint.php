@@ -23,7 +23,11 @@ use ForkGen\Schema\Route;
  * lines unique, contents make the key change as soon as anything the page can read changes.
  * The link addressing of section 22 is part of the material too: switching "url_style" or
  * "base_path", or renaming the assets directory behind "site.assets_url", changes the HTML
- * of every page, so it must change the key as well.
+ * of every page, so it must change the key as well. The values of the "env" allowlist are
+ * part of it for the same reason (section 23.3): "env.NAME" is read by the render, and only
+ * the allowlist of the config decides which variables can reach the HTML. Values enter the
+ * material as hashes, so a token cannot leak through a dumped key; a variable that is not
+ * set is marked "unset", so setting it later changes the key.
  *
  * The dependency set is a superset of what the render actually reads: a repeater
  * contributes every field of every item, so a page may be rebuilt although its HTML would
@@ -36,9 +40,10 @@ use ForkGen\Schema\Route;
 final class PageFingerprint
 {
     /**
-     * Version of the material; raising it invalidates every cached key.
+     * Version of the material; raising it invalidates every cached key. 3 — the "env"
+     * allowlist values of section 23.3; 2 — the link addressing of section 22.
      */
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     /**
      * Include nesting limit of section 19.2; a cycle stops at the same depth.
@@ -88,6 +93,7 @@ final class PageFingerprint
             $this->config->basePath,
             $this->config->assetsUrlName() ?? '-'
         );
+        $lines[] = $this->environment();
 
         $pageDirectory = $this->tree->directory($page->relative);
 
@@ -124,6 +130,31 @@ final class PageFingerprint
         ];
 
         return $this->memo[$url];
+    }
+
+    /**
+     * Values of the "env" allowlist as one material line: "env -" without the allowlist,
+     * otherwise "NAME=sha256" pairs sorted by name. Only approved variables are read, so an
+     * unrelated variable of the environment never invalidates the cache; hashes keep the
+     * values out of the material, "unset" marks a variable the render would reject.
+     */
+    private function environment(): string
+    {
+        $lines = [];
+
+        foreach ($this->config->env as $name) {
+            $value = getenv($name);
+
+            $lines[] = $name . '=' . ($value === false || $value === '' ? 'unset' : hash('sha256', $value));
+        }
+
+        if ($lines === []) {
+            return 'env -';
+        }
+
+        sort($lines, SORT_STRING);
+
+        return 'env ' . implode(' ', $lines);
     }
 
     /**

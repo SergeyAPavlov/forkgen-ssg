@@ -164,6 +164,56 @@ final class PageFingerprintTest extends TestCase
     }
 
     /**
+     * Values of the "env" allowlist are read by the render, so they belong to the content
+     * key (docs/spec.md, section 23.3): changing a value rebuilds the page without
+     * "--clean", and a variable outside the allowlist never changes the key.
+     */
+    public function testKeyCoversTheAllowlistedEnvironment(): void
+    {
+        $this->writeSite();
+
+        putenv('FORKGEN_KEY_ENV=one');
+
+        try {
+            $before = $this->fingerprintOf('blog/hello', env: ['FORKGEN_KEY_ENV'])['key'];
+
+            self::assertSame($before, $this->fingerprintOf('blog/hello', env: ['FORKGEN_KEY_ENV'])['key']);
+
+            putenv('FORKGEN_KEY_ENV=two');
+
+            self::assertNotSame($before, $this->fingerprintOf('blog/hello', env: ['FORKGEN_KEY_ENV'])['key']);
+
+            $without = $this->fingerprintOf('blog/hello')['key'];
+
+            putenv('FORKGEN_KEY_ENV=three');
+
+            self::assertSame($without, $this->fingerprintOf('blog/hello')['key']);
+        } finally {
+            putenv('FORKGEN_KEY_ENV');
+        }
+    }
+
+    /**
+     * A variable of the allowlist that is not set is marked "unset" in the material, so
+     * setting it later changes the key as well.
+     */
+    public function testKeyCoversAnAllowlistedVariableThatAppears(): void
+    {
+        $this->writeSite();
+        putenv('FORKGEN_UNSET_KEY_ENV');
+
+        try {
+            $unset = $this->fingerprintOf('blog/hello', env: ['FORKGEN_UNSET_KEY_ENV'])['key'];
+
+            putenv('FORKGEN_UNSET_KEY_ENV=value');
+
+            self::assertNotSame($unset, $this->fingerprintOf('blog/hello', env: ['FORKGEN_UNSET_KEY_ENV'])['key']);
+        } finally {
+            putenv('FORKGEN_UNSET_KEY_ENV');
+        }
+    }
+
+    /**
      * @return array{key: string, cacheable: bool}
      */
     private function fingerprintOf(
@@ -171,8 +221,9 @@ final class PageFingerprintTest extends TestCase
         UrlStyle $urlStyle = UrlStyle::Absolute,
         string $basePath = '/',
         ?string $assetsDir = null,
+        array $env = [],
     ): array {
-        $config = $this->config($urlStyle, $basePath, $assetsDir);
+        $config = $this->config($urlStyle, $basePath, $assetsDir, $env);
         $schema = (new SchemaLoader($config))->load();
         $tree = (new SiteTreeLoader($config))->load($schema);
 
@@ -195,10 +246,14 @@ final class PageFingerprintTest extends TestCase
         return (new PageFingerprint($config, $tree))->of($page, $route);
     }
 
+    /**
+     * @param list<string> $env
+     */
     private function config(
         UrlStyle $urlStyle = UrlStyle::Absolute,
         string $basePath = '/',
         ?string $assetsDir = null,
+        array $env = [],
     ): SiteConfig {
         return new SiteConfig(
             contentDir: $this->path('content'),
@@ -206,6 +261,7 @@ final class PageFingerprintTest extends TestCase
             outputDir: $this->path('build'),
             routesFile: $this->path('routes.yaml'),
             assetsDir: $assetsDir === null ? null : $this->path($assetsDir),
+            env: $env,
             basePath: $basePath,
             urlStyle: $urlStyle,
         );

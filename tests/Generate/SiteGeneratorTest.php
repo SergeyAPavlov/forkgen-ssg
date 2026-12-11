@@ -278,6 +278,26 @@ final class SiteGeneratorTest extends TestCase
         self::assertFileExists($this->path('var/cache.json'));
         self::assertStringContainsString('<h1>Home</h1>', $this->read('build/index.html'));
     }
+    /**
+     * The "incremental" argument overrides the config file: the dev server of section 23
+     * forces the cache on without rewriting site/config.php.
+     */
+    public function testIncrementalArgumentOverridesTheConfig(): void
+    {
+        $this->writeIncrementalSite();
+
+        self::assertNull($this->generator()->build()->reused);
+
+        $first = $this->generator()->build(incremental: true);
+        $second = $this->generator()->build(incremental: true);
+
+        self::assertSame(0, $first->reused);
+        self::assertSame(2, $second->reused);
+        self::assertSame([], $second->written);
+        self::assertFileExists($this->path('var/cache.json'));
+    }
+
+
 
     public function testIncrementalBuildRebuildsOnlyTheChangedPage(): void
     {

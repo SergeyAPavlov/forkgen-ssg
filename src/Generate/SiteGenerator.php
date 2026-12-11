@@ -91,12 +91,15 @@ final class SiteGenerator
     }
 
     /**
-     * @param string|null $now build moment; null uses the current time, "--now" passes
-     *                         an already normalized value for reproducible builds
+     * @param string|null $now         build moment; null uses the current time, "--now"
+     *                                 passes an already normalized value for reproducible
+     *                                 builds
+     * @param bool|null   $incremental overrides "incremental" of the config; the dev
+     *                                 server of section 23 forces it on
      *
      * @throws ForkGenException when the site is invalid or no page is left to build
      */
-    public function build(bool $clean = false, ?string $now = null): BuildReport
+    public function build(bool $clean = false, ?string $now = null, ?bool $incremental = null): BuildReport
     {
         $startedAt = hrtime(true);
         $now = $now === null ? gmdate('Y-m-d\TH:i:s\Z') : self::normalizeNow($now);
@@ -118,7 +121,9 @@ final class SiteGenerator
 
         $this->prepareDirectory($this->config->outputDir);
 
-        $cache = $this->config->incremental ? BuildCache::load($this->config->cacheDirectory()) : null;
+        $cache = ($incremental ?? $this->config->incremental)
+            ? BuildCache::load($this->config->cacheDirectory())
+            : null;
         $fingerprints = new PageFingerprint($this->config, $tree);
 
         /** @var array<string, string> $skipped path => reason */

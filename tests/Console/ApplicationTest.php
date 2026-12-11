@@ -129,11 +129,51 @@ final class ApplicationTest extends TestCase
 
     public function testUnknownCommandReturnsTwo(): void
     {
-        [$exitCode, $stdout, $stderr] = $this->runApplication(['forkgen', 'serve']);
+        [$exitCode, $stdout, $stderr] = $this->runApplication(['forkgen', 'publish']);
 
         self::assertSame(2, $exitCode);
-        self::assertStringContainsString('unknown command "serve"', $stderr);
+        self::assertStringContainsString('unknown command "publish"', $stderr);
         self::assertStringContainsString('Usage:', $stdout);
+    }
+
+    public function testServeRejectsCleanAndForeignOptions(): void
+    {
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'serve', '--clean']);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('Unknown option "--clean"', $stderr);
+
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'build', '--port=8000']);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('Unknown option "--port"', $stderr);
+    }
+
+    /**
+     * Port of the development server (docs/spec.md, section 23.1): an integer from 1 to
+     * 65535, anything else is a CLI error and never reaches the server.
+     */
+    public function testInvalidPortReturnsTwo(): void
+    {
+        foreach (['abc', '0', '65536', '80.5'] as $value) {
+            [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'serve', '--port=' . $value]);
+
+            self::assertSame(2, $exitCode, $value);
+            self::assertStringContainsString(
+                sprintf('Invalid --port value "%s", expected an integer from 1 to 65535.', $value),
+                $stderr
+            );
+        }
+    }
+
+    public function testServeWithoutAValidConfigReturnsOne(): void
+    {
+        [$exitCode, , $stderr] = $this->runApplication([
+            'forkgen', 'serve', '--config=' . $this->path('missing.php'),
+        ]);
+
+        self::assertSame(1, $exitCode);
+        self::assertStringContainsString('was not found', $stderr);
     }
 
     public function testHelpReturnsZero(): void
@@ -142,7 +182,9 @@ final class ApplicationTest extends TestCase
 
         self::assertSame(0, $exitCode);
         self::assertStringContainsString('forkgen build', $stdout);
+        self::assertStringContainsString('forkgen serve', $stdout);
         self::assertStringContainsString('--now=ISO-8601', $stdout);
+        self::assertStringContainsString('--port=8000', $stdout);
         self::assertStringContainsString('--version', $stdout);
     }
 
@@ -152,7 +194,7 @@ final class ApplicationTest extends TestCase
 
         self::assertSame(0, $exitCode);
         self::assertStringContainsString('forkgen ' . Application::VERSION, $stdout);
-        self::assertStringContainsString('0.4.0', $stdout);
+        self::assertStringContainsString('0.5.0', $stdout);
     }
 
 

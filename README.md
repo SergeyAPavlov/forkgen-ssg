@@ -6,11 +6,12 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `0.4.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `0.5.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
-> page-relative links or `file://`-ready links (section 22). The full specification is in
-> [docs/spec.md](docs/spec.md) (Russian). [NOTES.md](NOTES.md) is the internal development
-> journal.
+> page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
+> site on change and serves it with the built-in PHP server (section 23). The full
+> specification is in [docs/spec.md](docs/spec.md) (Russian). [NOTES.md](NOTES.md) is the
+> internal development journal.
 
 ## How it works
 
@@ -57,10 +58,10 @@ Packagist later:
 php bin/forkgen build --config=site/config.php   # render the demo site into build/
 php bin/forkgen build --clean                    # wipe the output directory and the cache
 php bin/forkgen build --now=2026-01-01T00:00:00Z # reproducible "now" value
+php bin/forkgen serve                            # dev server: rebuilds on change, serves build/
 php bin/forkgen --version
 php bin/forkgen help
 composer demo                                    # build --config=site/config.php --clean
-php -S localhost:8000 -t build                   # look at the result (optional)
 ```
 
 Run the plain build twice: the second run prints `Built 0 of 10 page(s) (forks: 0,
@@ -68,7 +69,7 @@ reused: 10)` and writes nothing.
 
 The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes:
 `0` — everything is built, `1` — config, schema or build error, `2` — CLI error (unknown
-command or option, unexpected argument, an invalid `--now` value).
+command or option, unexpected argument, an invalid `--now` or `--port` value).
 
 ## Site format
 
@@ -234,9 +235,39 @@ its cache entry, but its HTML stays in the output until `--clean` (section 10.4 
 specification). HTML itself is not stored in the cache, so a deleted output file is rebuilt
 instead of being restored.
 
-The cache is local: it is not meant to travel between machines or CI runs. `env` values are
-not part of the key, so changed `env.*` values also require `--clean`; `--now` does not
-affect the cache, and `now` never reaches a cached page.
+The cache is local: it is not meant to travel between machines or CI runs. The values of the
+variables in the `env` allowlist are part of the key (as hashes, so a token never lands in the
+cache), so changing `env.NAME` rebuilds the pages that read it; variables outside the allowlist
+never change the key. `--now` does not affect the cache, and `now` never reaches a cached page.
+
+## Development server
+
+```bash
+php bin/forkgen serve                 # build, serve on 127.0.0.1:8000, rebuild on change
+php bin/forkgen serve --port=8080     # another port, 1-65535
+```
+
+`serve` builds the site, starts `php -S 127.0.0.1:8000 -t build` and rebuilds whenever a file
+of `content_dir`, `templates_dir`, `assets_dir`, `routes_file` or the config file changes.
+Editing `site/content/blog/hello/title.md` prints the changed path and
+`Built 4 of 10 page(s) … (reused: 6)` next to the running server; refresh the browser to see
+the result. `Ctrl+C` stops both processes.
+
+- The incremental build is forced on even when the config says `"incremental": false`, so the
+  cache (`var/cache.json` by default) appears; one edit rebuilds only the pages that read the
+  file.
+- A failing build does not stop the server: the error is printed and the next change triggers
+  another build. Only an unreadable config at start or a busy port ends the process:
+  `Port 8000 is already in use; pass another one with --port.`
+- `--clean` is not an option of `serve` (exit code `2`) — use `build --clean`.
+- `--port` is an integer from 1 to 65535, anything else is a CLI error; the server listens on
+  `127.0.0.1` only.
+- There is no live reload: refresh the page manually. The request log of the built-in server is
+  not printed; it is shown only if the server dies unexpectedly.
+
+The watcher polls the tree every 250 ms (`docs/spec.md`, section 23.2): Windows has no inotify,
+and a snapshot of a small site is cheaper than one build. A page whose directory is deleted
+keeps its `index.html` until `build --clean`, the same as a plain build.
 
 ## Build output and report
 
@@ -282,9 +313,10 @@ src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, Pa
                             BlockRenderException, IncludeRenderException
 src/Generate/               SiteGenerator (forks, assets, cache, --clean), PageFingerprint,
                             BuildCache, BuildReport
+src/Serve/                  DevServer (php -S + rebuild loop), TreeWatcher (polling snapshot)
 site/                       demo site: config, routes.yaml, content, templates, static
 tests/                      PHPUnit tests and fixture sites (tests/Fixtures)
-docs/spec.md                content model and routing schema specification
+docs/spec.md                content model, routing schema and dev server specification
 ```
 
 ## Tests
@@ -294,6 +326,10 @@ composer test
 ```
 
 ## Roadmap
+
+0.5 is complete (`docs/spec.md`, section 23): the development server. `forkgen serve` builds
+the site incrementally, serves `output_dir` with `php -S 127.0.0.1:8000` and rebuilds when a
+source file changes; the values of the `env` allowlist are part of the incremental content key.
 
 0.4 is complete (`docs/spec.md`, section 22): link addressing. The model keeps canonical
 URLs, and `url_style` writes them as site-root paths (`absolute`), page-relative links
@@ -305,9 +341,9 @@ Earlier: 0.3 — collections and pagination (`paginate`, `repeat: page`,
 `page.number`/`page.total`), nested forks (`{{ include "partials/site-head" }}` renders a
 child fork) and incremental builds (`incremental`, `cache_dir`, `reused`).
 
-Not planned yet: tags and archives, RSS/sitemap/404, `serve`/watch, i18n, plugins and events,
-asset minification and hashed filenames, composite addressing (`file.item`), nested
-repeaters, percent-encoded URLs.
+Not planned yet: tags and archives, RSS/sitemap/404, i18n, plugins and events, asset
+minification and hashed filenames, composite addressing (`file.item`), nested
+repeaters, percent-encoded URLs, live reload.
 
 ## License
 
