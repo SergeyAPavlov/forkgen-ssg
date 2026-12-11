@@ -11,7 +11,8 @@ namespace ForkGen\Schema;
  * The defaults are the documented ones: the path points to the page directory (""),
  * a repeater is sorted by "dir.name" ascending and separates fragments with "\n".
  * A "paginated" repeater renders the items of the current pagination page only
- * (section 19.1).
+ * (section 19.1). A repeater with "collection" takes its items from the records of the
+ * collection value the page belongs to, so it has no path (section 26.6).
  */
 final class BlockDefinition
 {
@@ -23,6 +24,8 @@ final class BlockDefinition
      * @param bool                       $repeats the block renders every item of the list
      * @param array{0: int, 1: int}|null $range  1-based inclusive range; null means all items
      * @param bool                       $paginated "repeat: page": the items of the current page
+     * @param string|null                $collection name of the collection whose records are the
+     *                                               items; mutually exclusive with the path
      */
     public function __construct(
         public readonly string $name,
@@ -37,6 +40,7 @@ final class BlockDefinition
         public readonly ?string $empty = null,
         public readonly string $separator = "\n",
         public readonly bool $paginated = false,
+        public readonly ?string $collection = null,
     ) {
     }
 }

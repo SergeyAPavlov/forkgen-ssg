@@ -26,13 +26,16 @@ use Symfony\Component\Yaml\Yaml;
  */
 final class SchemaLoader
 {
-    private const TOP_LEVEL_KEYS = ['vars', 'routes'];
+    private const TOP_LEVEL_KEYS = ['vars', 'collections', 'routes'];
 
-    private const ROUTE_KEYS = ['path', 'paginate', 'blocks', 'page_file'];
+    private const ROUTE_KEYS = ['path', 'paginate', 'blocks', 'page_file', 'collection'];
 
     private const BLOCK_KEYS = [
         'name', 'path', 'template', 'repeat', 'sort', 'order', 'wrap', 'empty', 'separator',
+        'collection',
     ];
+
+    private const COLLECTION_KEYS = ['source', 'field', 'group'];
 
     private const REPEATER_KEYS = ['sort', 'order', 'wrap', 'empty', 'separator'];
 
@@ -51,6 +54,9 @@ final class SchemaLoader
 
     /** @var list<string> */
     private array $warnings = [];
+
+    /** @var array<string, true> collections already used by a route (section 26.4) */
+    private array $collectionRoutes = [];
 
     public function __construct(private readonly SiteConfig $config)
     {
@@ -73,9 +79,11 @@ final class SchemaLoader
 
         $this->errors = [];
         $this->warnings = [];
+        $this->collectionRoutes = [];
 
         $vars = [];
         $routes = [];
+        $collections = [];
 
         if ($data === null) {
             $this->errors[] = sprintf('Schema "%s" requires a non-empty list "routes".', $file);
@@ -89,7 +97,10 @@ final class SchemaLoader
             }
 
             $vars = array_key_exists('vars', $data) ? $this->vars($data['vars'], $file) : [];
-            $routes = $this->routes($data['routes'] ?? null, $file);
+            $collections = array_key_exists('collections', $data)
+                ? $this->collections($data['collections'], $file)
+                : [];
+            $routes = $this->routes($data['routes'] ?? null, $file, $collections);
         }
 
         $this->checkIncludes();
@@ -98,7 +109,7 @@ final class SchemaLoader
             throw new ForkGenException(implode(PHP_EOL, $this->errors));
         }
 
-        return new Schema($vars, $routes, $this->warnings);
+        return new Schema($vars, $routes, $this->warnings, $collections);
     }
 
     /**
@@ -224,9 +235,253 @@ final class SchemaLoader
     }
 
     /**
+     * "collections": a map "name => description" (section 26.4). A collection names the
+     * directories that hold records, the field with the values and, optionally, a date
+     * group: the same field turns into month or year pages.
+     *
+     * @return array<string, Collection>
+     */
+    private function collections(mixed $value, string $file): array
+    {
+        if (!is_array($value) || array_is_list($value)) {
+            $this->errors[] = sprintf('Schema "%s": "collections" must be a map.', $file);
+
+            return [];
+        }
+
+        $collections = [];
+
+        foreach ($value as $name => $data) {
+            $collection = $this->collection((string) $name, $data, $file);
+
+            if ($collection !== null) {
+                $collections[$collection->name] = $collection;
+            }
+        }
+
+        return $collections;
+    }
+
+    private function collection(string $name, mixed $data, string $file): ?Collection
+    {
+        if (!Route::isDirectoryName($name)) {
+            $this->errors[] = sprintf('Invalid collection name "%s" in "%s".', $name, $file);
+
+            return null;
+        }
+
+        if (!is_array($data) || ($data !== [] && array_is_list($data))) {
+            $this->errors[] = sprintf('Collection "%s" in "%s" must be a map.', $name, $file);
+
+            return null;
+        }
+
+        foreach (array_keys($data) as $key) {
+            if (!in_array($key, self::COLLECTION_KEYS, true)) {
+                $this->errors[] = sprintf('Unknown key "%s" in collection "%s".', (string) $key, $name);
+            }
+        }
+
+        $source = $this->collectionSource($data['source'] ?? null, $name);
+        $field = $this->collectionField($data['field'] ?? null, $name);
+        $group = $this->collectionGroup($data, $name);
+
+        if ($source === null || $field === null) {
+            return null;
+        }
+
+        return new Collection($name, $source, $field, $group);
+    }
+
+    /**
+     * "source": the pattern of the record directories, the same patterns as a route path
+     * (section 4.3). Returns null when the key is absent or broken.
+     */
+    private function collectionSource(mixed $value, string $name): ?string
+    {
+        if (!is_string($value) || trim($value) === '') {
+            $this->errors[] = sprintf('Collection "%s" must declare "source".', $name);
+
+            return null;
+        }
+
+        $reason = Route::pathError($value);
+
+        if ($reason !== null) {
+            $this->errors[] = sprintf('Invalid "source" "%s" in collection "%s": %s.', $value, $name, $reason);
+
+            return null;
+        }
+
+        return Route::normalizePath($value);
+    }
+
+    /**
+     * "field": the name of the field whose values build the collections of the records.
+     * Returns null when the key is absent or broken.
+     */
+    private function collectionField(mixed $value, string $name): ?string
+    {
+        if (!is_string($value) || trim($value) === '') {
+            $this->errors[] = sprintf('Collection "%s" must declare "field".', $name);
+
+            return null;
+        }
+
+        if (!self::isFieldName(trim($value))) {
+            $this->errors[] = sprintf('Invalid field name "%s" in collection "%s".', trim($value), $name);
+
+            return null;
+        }
+
+        return trim($value);
+    }
+
+    /**
+     * "group": "month" or "year" turns the values into date periods; without it a value is
+     * a value (tags). Returns null when the key is absent or broken.
+     *
+     * @param array<mixed> $data
+     */
+    private function collectionGroup(array $data, string $name): ?string
+    {
+        if (!array_key_exists('group', $data)) {
+            return null;
+        }
+
+        $group = $data['group'];
+
+        if ($group === Collection::GROUP_MONTH || $group === Collection::GROUP_YEAR) {
+            return $group;
+        }
+
+        $this->errors[] = sprintf(
+            'Invalid "group" "%s" in collection "%s": expected "month" or "year".',
+            is_scalar($group) ? (string) $group : gettype($group),
+            $name
+        );
+
+        return null;
+    }
+
+    /**
+     * "collection" of a route: the name of a declared collection. The path of the route is
+     * the form of a value, so it must repeat the value in wildcard segments, has no "**"
+     * and one collection generates the pages of one route (section 26.4). Returns null when
+     * the key is broken.
+     *
+     * @param array<string, Collection> $collections
+     */
+    private function routeCollection(mixed $value, string $label, ?string $path, array $collections): ?string
+    {
+        if (!is_string($value) || trim($value) === '') {
+            $this->errors[] = sprintf('Route %s: "collection" must be a non-empty string.', $label);
+
+            return null;
+        }
+
+        $name = trim($value);
+        $collection = $collections[$name] ?? null;
+
+        if ($collection === null) {
+            $this->errors[] = sprintf('Unknown collection "%s" in route %s.', $name, $label);
+
+            return null;
+        }
+
+        if ($path !== null) {
+            $this->checkCollectionPath($path, $collection);
+        }
+
+        if (isset($this->collectionRoutes[$name])) {
+            $this->errors[] = sprintf('Collection "%s" is used by more than one route.', $name);
+        }
+
+        $this->collectionRoutes[$name] = true;
+
+        return $name;
+    }
+
+    /**
+     * The path of a collection route is the URL form of a value: one wildcard segment per
+     * segment of the value, no "**" (a value is not a tree).
+     */
+    private function checkCollectionPath(string $path, Collection $collection): void
+    {
+        $wildcards = 0;
+
+        foreach (Route::segments($path) as $segment) {
+            if ($segment === '**') {
+                $this->errors[] = sprintf(
+                    'Route "%s" generates collection "%s": "**" is not allowed.',
+                    $path,
+                    $collection->name
+                );
+
+                return;
+            }
+
+            if ($segment === '*') {
+                $wildcards++;
+            }
+        }
+
+        $expected = $collection->segments();
+
+        if ($wildcards !== $expected) {
+            $this->errors[] = sprintf(
+                'Route "%s" generates collection "%s"%s and must have %d wildcard segment%s.',
+                $path,
+                $collection->name,
+                $collection->group === null ? '' : sprintf(' with "group: %s"', $collection->group),
+                $expected,
+                $expected === 1 ? '' : 's'
+            );
+        }
+    }
+
+    /**
+     * "collection" of a block: its items are the records of the current collection page
+     * (section 26.6), so the block has no path of its own. The unknown name and the missing
+     * "repeat" are reported, but the name is returned as is: the block is unusable, yet the
+     * remaining blocks must still be checked.
+     *
+     * @param array<string, Collection> $collections
+     */
+    private function blockCollection(mixed $value, string $display, string $routePath, array $collections): ?string
+    {
+        if (!is_string($value) || trim($value) === '') {
+            $this->errors[] = sprintf(
+                'Block %s in route "%s": "collection" must be a non-empty string.',
+                $display,
+                $routePath
+            );
+
+            return null;
+        }
+
+        $name = trim($value);
+
+        if (!isset($collections[$name])) {
+            $this->errors[] = sprintf(
+                'Unknown collection "%s" in block %s of route "%s".',
+                $name,
+                $display,
+                $routePath
+            );
+        }
+
+        return $name;
+    }
+
+
+
+    /**
+     * @param array<string, Collection> $collections
+     *
      * @return list<Route>
      */
-    private function routes(mixed $value, string $file): array
+    private function routes(mixed $value, string $file, array $collections): array
     {
         if ($value === null) {
             $this->errors[] = sprintf('Schema "%s" requires a non-empty list "routes".', $file);
@@ -250,7 +505,7 @@ final class SchemaLoader
         $seen = [];
 
         foreach ($value as $index => $entry) {
-            $route = $this->route($entry, $index + 1, $file);
+            $route = $this->route($entry, $index + 1, $file, $collections);
 
             if ($route === null) {
                 continue;
@@ -271,7 +526,10 @@ final class SchemaLoader
         return $routes;
     }
 
-    private function route(mixed $entry, int $number, string $file): ?Route
+    /**
+     * @param array<string, Collection> $collections
+     */
+    private function route(mixed $entry, int $number, string $file, array $collections): ?Route
     {
         if (!is_array($entry) || array_is_list($entry)) {
             $this->errors[] = sprintf('Route #%d in "%s" must be a map.', $number, $file);
@@ -304,28 +562,34 @@ final class SchemaLoader
 
         $paginate = array_key_exists('paginate', $entry);
         $perPage = $paginate ? $this->perPage($entry['paginate'], $label) : null;
-        $pageFile = $this->pageFile($entry, $label, $paginate);
+
+        $collection = array_key_exists('collection', $entry)
+            ? $this->routeCollection($entry['collection'], $label, $path, $collections)
+            : null;
+
+        $pageFile = $this->pageFile($entry, $label, $paginate, $collection);
 
         if ($path === null) {
             return null;
         }
 
-        $blocks = $this->routeBlocks($entry, $path);
+        $blocks = $this->routeBlocks($entry, $path, $collections);
 
         $this->checkPagination($paginate, $blocks, $path);
 
-        return new Route($path, $blocks, $perPage, $pageFile);
+        return new Route($path, $blocks, $perPage, $pageFile, $collection);
     }
 
     /**
      * "page_file": a single file name of the output root, so "404.html" and "feed.xml"
      * are pages too (section 24.1). A paginated route writes one directory per page and
      * cannot name its output file; the combination is rejected instead of silently
-     * ignoring one of the keys. Returns null when the key is absent or broken.
+     * ignoring one of the keys. A collection route writes one file per value, so it cannot
+     * name one file either (section 26.4). Returns null when the key is absent or broken.
      *
      * @param array<mixed> $entry
      */
-    private function pageFile(array $entry, string $label, bool $paginate): ?string
+    private function pageFile(array $entry, string $label, bool $paginate, ?string $collection): ?string
     {
         if (!array_key_exists('page_file', $entry)) {
             return null;
@@ -357,15 +621,26 @@ final class SchemaLoader
             return null;
         }
 
+        if ($collection !== null) {
+            $this->errors[] = sprintf(
+                'Route %s generates collection "%s" and must not have "page_file".',
+                $label,
+                $collection
+            );
+
+            return null;
+        }
+
         return $name;
     }
 
     /**
-     * @param array<mixed> $entry
+     * @param array<mixed>              $entry
+     * @param array<string, Collection> $collections
      *
      * @return list<BlockDefinition>
      */
-    private function routeBlocks(array $entry, string $path): array
+    private function routeBlocks(array $entry, string $path, array $collections): array
     {
         if (!array_key_exists('blocks', $entry)) {
             $this->errors[] = sprintf('Route "%s" has no blocks.', $path);
@@ -381,7 +656,7 @@ final class SchemaLoader
             return [];
         }
 
-        return $this->blocks($blocksValue, $path);
+        return $this->blocks($blocksValue, $path, $collections);
     }
 
     /**
@@ -466,11 +741,12 @@ final class SchemaLoader
     }
 
     /**
-     * @param list<mixed> $blocks
+     * @param list<mixed>               $blocks
+     * @param array<string, Collection> $collections
      *
      * @return list<BlockDefinition>
      */
-    private function blocks(array $blocks, string $routePath): array
+    private function blocks(array $blocks, string $routePath, array $collections): array
     {
         if ($blocks === []) {
             $this->errors[] = sprintf('Route "%s" has no blocks.', $routePath);
@@ -490,7 +766,7 @@ final class SchemaLoader
                 continue;
             }
 
-            $definition = $this->block($data, $number, $routePath, $names);
+            $definition = $this->block($data, $number, $routePath, $names, $collections);
 
             if ($definition !== null) {
                 $result[] = $definition;
@@ -501,10 +777,11 @@ final class SchemaLoader
     }
 
     /**
-     * @param array<mixed>        $data
-     * @param array<string, true> $names names already used in this route
+     * @param array<mixed>              $data
+     * @param array<string, true>       $names       names already used in this route
+     * @param array<string, Collection> $collections
      */
-    private function block(array $data, int $number, string $routePath, array &$names): ?BlockDefinition
+    private function block(array $data, int $number, string $routePath, array &$names, array $collections): ?BlockDefinition
     {
         $name = $data['name'] ?? null;
         $display = sprintf('#%d', $number);
@@ -535,6 +812,18 @@ final class SchemaLoader
 
         [$path, $isList] = $this->blockPath($data['path'] ?? null, $display, $routePath);
 
+        $collection = array_key_exists('collection', $data)
+            ? $this->blockCollection($data['collection'], $display, $routePath, $collections)
+            : null;
+
+        if ($collection !== null && ($path !== '' || $isList)) {
+            $this->errors[] = sprintf(
+                'Block %s of route "%s" has "collection" and "path"; choose one.',
+                $display,
+                $routePath
+            );
+        }
+
         $template = array_key_exists('template', $data)
             ? $this->templateName($data['template'], 'template', $display, $routePath)
             : null;
@@ -547,7 +836,22 @@ final class SchemaLoader
             ? $this->templateName($data['empty'], 'empty', $display, $routePath)
             : null;
 
-        [$repeats, $range, $paginated] = $this->repeat($data['repeat'] ?? null, $isList, $display, $routePath);
+        [$repeats, $range, $paginated] = $this->repeat(
+            $data['repeat'] ?? null,
+            $isList || $collection !== null,
+            $display,
+            $routePath
+        );
+
+        if ($collection !== null && !array_key_exists('repeat', $data)) {
+            $this->errors[] = sprintf(
+                'Block %s of route "%s" has "collection" without "repeat".',
+                $display,
+                $routePath
+            );
+
+            $repeats = false;
+        }
 
         $sort = array_key_exists('sort', $data)
             ? $this->sortKey($data['sort'], $display, $routePath)
@@ -601,6 +905,7 @@ final class SchemaLoader
             empty: $empty,
             separator: $separator,
             paginated: $paginated,
+            collection: $collection,
         );
     }
 

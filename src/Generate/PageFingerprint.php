@@ -40,10 +40,11 @@ use ForkGen\Schema\Route;
 final class PageFingerprint
 {
     /**
-     * Version of the material; raising it invalidates every cached key. 3 — the "env"
-     * allowlist values of section 23.3; 2 — the link addressing of section 22.
+     * Version of the material; raising it invalidates every cached key. 4 — the records of a
+     * collection value (section 26.8); 3 — the "env" allowlist values of section 23.3;
+     * 2 — the link addressing of section 22.
      */
-    public const VERSION = 3;
+    public const VERSION = 4;
 
     /**
      * Include nesting limit of section 19.2; a cycle stops at the same depth.
@@ -99,6 +100,17 @@ final class PageFingerprint
 
         if ($pageDirectory !== null) {
             $this->addFields($lines, $pageDirectory);
+        }
+
+        if ($page->collection !== null) {
+            // A collection page reads every record of its value (section 26.8): the virtual
+            // directory has no fields of its own, so an edit of a record would go unnoticed
+            // and the page would be reused with stale HTML.
+            $lines[] = sprintf('collection %s %s', $page->collection, $page->slug ?? '-');
+
+            foreach ($this->records($page) as $record) {
+                $this->addFields($lines, $record);
+            }
         }
 
         foreach ($route->blocks as $block) {
@@ -159,12 +171,18 @@ final class PageFingerprint
 
     /**
      * Directories a block reads: its own source directory, or the items of a repeater.
-     * Null when the path escapes the root or points at a missing directory.
+     * Null when the path escapes the root or points at a missing directory. A block with
+     * "collection" reads the records of the page value, which the page material already
+     * covers, so it contributes nothing of its own.
      *
      * @return list<ContentDirectory>|null
      */
     private function directories(Page $page, BlockDefinition $block): ?array
     {
+        if ($block->collection !== null) {
+            return [];
+        }
+
         $relative = SourcePath::resolve($page->data, $block->path);
         $base = $relative === null ? null : $this->tree->directory($relative);
 
@@ -173,6 +191,20 @@ final class PageFingerprint
         }
 
         return $block->repeats ? Subdirectories::of($this->tree, $base) : [$base];
+    }
+
+    /**
+     * Records of the value a collection page belongs to, in the order of the index.
+     *
+     * @return list<ContentDirectory>
+     */
+    private function records(Page $page): array
+    {
+        if ($page->collection === null || $page->slug === null) {
+            return [];
+        }
+
+        return $this->tree->collections?->records($page->collection, $page->slug) ?? [];
     }
 
     /**

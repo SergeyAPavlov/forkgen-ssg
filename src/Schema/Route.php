@@ -19,6 +19,10 @@ namespace ForkGen\Schema;
  * "pageFile" comes from "page_file" (section 24.1): the page is written to that file of the
  * output root instead of "<directory>/index.html", so "404.html" and "feed.xml" become pages
  * like any other. null means the directory layout of section 10.1.
+ *
+ * "collection" comes from "collection" (section 26.4): the route generates the pages of one
+ * collection value each ("/tags/*"), and its path is the form of the value. Such a route
+ * never matches a directory, so a page per value is built from the index only.
  */
 final class Route
 {
@@ -37,6 +41,7 @@ final class Route
         array $blocks,
         public readonly ?int $perPage = null,
         public readonly ?string $pageFile = null,
+        public readonly ?string $collection = null,
     ) {
         $this->path = self::normalizePath($path);
         $this->blocks = $blocks;

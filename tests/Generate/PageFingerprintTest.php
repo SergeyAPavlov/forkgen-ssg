@@ -214,6 +214,41 @@ final class PageFingerprintTest extends TestCase
     }
 
     /**
+     * Two values of one collection keep different keys even when they share a record: the
+     * material names the value, and the key stays stable while the content does not change
+     * (docs/spec.md, section 26.8).
+     */
+    public function testKeysOfTwoValuesOfOneCollectionDiffer(): void
+    {
+        $this->writeSite();
+
+        $php = $this->fingerprintOf('tags/php');
+        $tools = $this->fingerprintOf('tags/tools');
+
+        self::assertTrue($php['cacheable']);
+        self::assertSame($php, $this->fingerprintOf('tags/php'));
+        self::assertNotSame($php['key'], $tools['key']);
+        self::assertSame(4, PageFingerprint::VERSION);
+    }
+
+    /**
+     * A record that leaves one value and joins another changes both pages: the material is
+     * computed from the current index, so no "--clean" is needed (docs/spec.md, section 26.8).
+     */
+    public function testEditingTheValueFieldChangesTheOldAndTheNewValue(): void
+    {
+        $this->writeSite();
+
+        $php = $this->fingerprintOf('tags/php')['key'];
+        $tools = $this->fingerprintOf('tags/tools')['key'];
+
+        $this->write('content/blog/hello/tags.md', "tools\n");
+
+        self::assertNotSame($php, $this->fingerprintOf('tags/php')['key']);
+        self::assertNotSame($tools, $this->fingerprintOf('tags/tools')['key']);
+    }
+
+    /**
      * @return array{key: string, cacheable: bool}
      */
     private function fingerprintOf(
@@ -268,8 +303,8 @@ final class PageFingerprintTest extends TestCase
     }
 
     /**
-     * Site of the fingerprint tests: a page template with a partial, and a repeater over
-     * two posts.
+     * Site of the fingerprint tests: a page template with a partial, a repeater over two
+     * posts and a tags collection with two values (docs/spec.md, section 26.8).
      */
     private function writeSite(): void
     {
@@ -283,6 +318,10 @@ final class PageFingerprintTest extends TestCase
         $this->write('routes.yaml', <<<'YAML'
             vars:
               title: Test
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
             routes:
               - path: /blog
                 blocks:
@@ -294,6 +333,10 @@ final class PageFingerprintTest extends TestCase
               - path: /**
                 blocks:
                   - { name: hero, template: page }
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all, template: item }
             YAML);
 
         $this->write('content/title.md', "# Home\n");
@@ -303,8 +346,10 @@ final class PageFingerprintTest extends TestCase
         $this->write('content/blog/title.md', "# Blog\n");
         $this->write('content/blog/hello/title.md', "# Hello\n");
         $this->write('content/blog/hello/body.md', "Hello there\n");
+        $this->write('content/blog/hello/tags.md', "php, tools\n");
         $this->write('content/blog/bye/title.md', "# Bye\n");
         $this->write('content/blog/bye/body.md', "Bye there\n");
+        $this->write('content/blog/bye/tags.md', "php\n");
     }
 
     private function read(string $relative): string

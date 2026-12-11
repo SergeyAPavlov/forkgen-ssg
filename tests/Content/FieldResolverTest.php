@@ -8,6 +8,7 @@ use ForkGen\Config\SiteConfig;
 use ForkGen\Content\FieldResolver;
 use ForkGen\Content\FieldScope;
 use ForkGen\Content\Pagination;
+use ForkGen\Content\Page;
 use ForkGen\Content\SiteTree;
 use ForkGen\Content\SiteTreeLoader;
 use ForkGen\Exceptions\ForkGenException;
@@ -472,6 +473,112 @@ final class FieldResolverTest extends TestCase
         $this->expectExceptionMessage('Field name "site" is reserved in "content/post".');
 
         $this->resolver()->html('site', $this->scope('post'));
+    }
+
+    /**
+     * A page of a collection shows the value it belongs to and the size of its value
+     * directory (docs/spec.md, section 26.6).
+     */
+    public function testValueBuiltinsOfACollectionPage(): void
+    {
+        $resolver = $this->collectionResolver();
+        $scope = $this->collectionScope('php', $this->tree?->page('/tags/php'));
+
+        self::assertSame('PHP', $resolver->html('page.value', $scope));
+        self::assertSame('PHP', $resolver->html('dir.value', $scope));
+        self::assertSame('2', $resolver->html('dir.count', $scope));
+    }
+
+    public function testPageValueOnAnOrdinaryPageThrows(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Built-in value "page.value" is available only on a collection page.');
+
+        $this->resolver()->html('page.value', $this->scope('post'));
+    }
+
+    public function testDirValueOnAnOrdinaryDirectoryThrows(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Undefined built-in value "dir.value" (known: dir.name, dir.path, dir.url, dir.mtime).'
+        );
+
+        $this->resolver()->html('dir.value', $this->scope('post'));
+    }
+
+    public function testDirCountOnAnOrdinaryDirectoryThrows(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Undefined built-in value "dir.count" (known: dir.name, dir.path, dir.url, dir.mtime).'
+        );
+
+        $this->resolver()->html('dir.count', $this->scope('post'));
+    }
+
+    /**
+     * Site with a tags collection and the pages of its values (docs/spec.md, section 26.4).
+     */
+    private function collectionResolver(): FieldResolver
+    {
+        $this->write('site/content/blog/a/title.md', 'Hello');
+        $this->write('site/content/blog/a/tags.md', 'PHP, tools');
+        $this->write('site/content/blog/b/tags.md', 'php');
+        $this->directory('site/content');
+        $this->directory('site/templates');
+        $this->write('site/config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => __DIR__ . '/content',
+                'templates_dir' => __DIR__ . '/templates',
+                'output_dir' => __DIR__ . '/../build',
+            ];
+            PHP);
+        $this->write('site/routes.yaml', <<<'YAML'
+            vars:
+              base_url: https://example.test
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /**
+                blocks:
+                  - { name: body }
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+
+        $config = SiteConfig::fromFile($this->path('site/config.php'));
+        $schema = (new SchemaLoader($config))->load();
+        $this->tree = (new SiteTreeLoader($config))->load($schema);
+
+        return new FieldResolver($config, $schema, '2026-01-15T00:00:00Z');
+    }
+
+    private function collectionScope(string $slug, ?Page $page = null): FieldScope
+    {
+        self::assertNotNull($this->tree);
+
+        $directory = $this->tree->directory('tags/' . $slug);
+        self::assertNotNull($directory);
+
+        return new FieldScope(
+            $directory,
+            $directory,
+            pageUrl: '/tags/' . $slug . '/',
+            page: $page,
+        );
     }
 
     /**

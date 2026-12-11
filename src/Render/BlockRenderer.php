@@ -145,8 +145,10 @@ final class BlockRenderer
         ?ForkKey $fork,
     ): string {
         $pageDirectory = $this->pageDirectory($page);
-        $base = $this->directory($route, $block, $page);
-        $items = $this->sort(Subdirectories::of($this->tree, $base), $block, $pageDirectory, $number);
+        $items = $block->collection === null
+            ? Subdirectories::of($this->tree, $this->directory($route, $block, $page))
+            : $this->collectionRecords($route, $block, $page);
+        $items = $this->sort($items, $block, $pageDirectory, $number);
         $items = $block->paginated
             ? self::pageSlice($items, $route, $page, $block)
             : self::slice($items, $block->range);
@@ -206,6 +208,42 @@ final class BlockRenderer
         ?int $count = null,
     ): FieldScope {
         return new FieldScope($directory, $pageDirectory, $index, $count, $page->pagination, $page->url(), $page);
+    }
+
+    /**
+     * Records of the value the page belongs to: a repeater with "collection" repeats the
+     * records of the current collection page instead of the subdirectories of a path
+     * (docs/spec.md, section 26.6). Sort, slice and the item scope are the same as for a
+     * repeater over directories.
+     *
+     * @return list<ContentDirectory>
+     */
+    private function collectionRecords(Route $route, BlockDefinition $block, Page $page): array
+    {
+        $name = (string) $block->collection;
+
+        if ($page->collection === null) {
+            throw new ForkGenException(sprintf(
+                'Block "%s" of route "%s" uses collection "%s" outside a collection page.',
+                $block->name,
+                $route->path,
+                $name
+            ));
+        }
+
+        if ($page->collection !== $name) {
+            throw new ForkGenException(sprintf(
+                'Block "%s" of route "%s" uses collection "%s", but the page belongs to collection "%s".',
+                $block->name,
+                $route->path,
+                $name,
+                $page->collection
+            ));
+        }
+
+        // A page of a built tree carries both the index and its slug; a page built by hand
+        // without them has nothing to repeat rather than a wrong value to render.
+        return $this->tree->collections?->records($name, $page->slug ?? '') ?? [];
     }
 
     /**

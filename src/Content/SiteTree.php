@@ -8,6 +8,10 @@ namespace ForkGen\Content;
  * The validated content tree: every directory, the pages matched by routes, the
  * directories no route matched ("skipped") and non-fatal warnings
  * (docs/spec.md, sections 3 and 4).
+ *
+ * The tree also holds the collection index of section 26.5: the directories include the
+ * virtual ones, so a page of a value renders its own directory like any other page, while
+ * the index answers which records a value has (section 26.6).
  */
 final class SiteTree
 {
@@ -16,12 +20,14 @@ final class SiteTree
      * @param list<Page>                      $pages       ordered by path
      * @param list<string>                    $skipped     URL paths of unmatched directories
      * @param list<string>                    $warnings    for example "route \"/shop/**\" matched nothing"
+     * @param CollectionIndex|null            $collections values of the collections, null without collections
      */
     public function __construct(
         public readonly array $directories,
         public readonly array $pages,
         public readonly array $skipped,
         public readonly array $warnings,
+        public readonly ?CollectionIndex $collections = null,
     ) {
     }
 

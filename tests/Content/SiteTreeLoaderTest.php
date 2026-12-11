@@ -589,6 +589,178 @@ final class SiteTreeLoaderTest extends TestCase
         self::assertSame([], $tree->assets());
     }
 
+    /**
+     * A collection yields one page per value, and its virtual directory joins the tree under
+     * the model path, so an index page lists it like a real subdirectory
+     * (docs/spec.md, section 26.5).
+     */
+    public function testCollectionValuesBecomePagesAndVirtualDirectories(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/tags/title.md', 'Tags');
+        $this->write('site/content/blog/a/title.md', 'A');
+        $this->write('site/content/blog/a/tags.md', 'PHP, tools');
+        $this->write('site/content/blog/b/title.md', 'B');
+        $this->write('site/content/blog/b/tags.md', 'php');
+        $this->write('site/templates/item.html', '{{ title|text }}');
+
+        $tree = $this->tree(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+              - path: /blog/*
+                blocks:
+                  - { name: body }
+              - path: /tags
+                blocks:
+                  - { name: values, path: "[]", repeat: all, template: item }
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+
+        self::assertSame(
+            ['/', '/blog/a', '/blog/b', '/tags', '/tags/php', '/tags/tools'],
+            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+        );
+
+        $page = $tree->page('/tags/php');
+
+        self::assertNotNull($page);
+        self::assertSame('tags/php', $page->relative);
+        self::assertSame('tags/php', $page->data);
+        self::assertSame('/tags/php/', $page->url());
+        self::assertSame('tags-php', $page->forkKey());
+        self::assertSame('tags', $page->collection);
+        self::assertSame('php', $page->slug);
+        self::assertSame('PHP', $page->value);
+        self::assertNull($page->pagination);
+
+        $directory = $tree->directory('tags/php');
+
+        self::assertNotNull($directory);
+        self::assertTrue($directory->virtual);
+        self::assertSame('PHP', $directory->value);
+        self::assertSame(2, $directory->count);
+        self::assertSame([], $directory->fields);
+        self::assertSame([], $directory->assets);
+        self::assertSame([], $tree->warnings);
+    }
+
+    /**
+     * The timestamp of a virtual directory is the newest one of its records, not the
+     * timestamp of some generated path, so a fresh clone does not look changed
+     * (docs/spec.md, section 26.8).
+     */
+    public function testVirtualDirectoryMtimeIsTheNewestRecord(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/blog/a/tags.md', 'php');
+        $this->write('site/content/blog/b/tags.md', 'php');
+
+        touch($this->contentPath('blog/a'), 1000000000);
+
+        $tree = $this->tree(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+              - path: /blog/*
+                blocks:
+                  - { name: body }
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+
+        $newest = gmdate('Y-m-d\TH:i:s\Z', (int) filemtime($this->contentPath('blog/b')));
+
+        self::assertSame($newest, $tree->directory('tags/php')?->mtime());
+    }
+
+    /**
+     * A value is a directory like any other, so "paginate" cuts the records of one value
+     * (docs/spec.md, section 26.5).
+     */
+    public function testPaginatedCollectionValueMultipliesPages(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/blog/a/tags.md', 'php');
+        $this->write('site/content/blog/b/tags.md', 'php');
+        $this->write('site/templates/item.html', '{{ title|text }}');
+
+        $tree = $this->tree(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+              - path: /blog/*
+                blocks:
+                  - { name: body }
+              - path: /tags/*
+                collection: tags
+                paginate: { per_page: 1 }
+                blocks:
+                  - { name: posts, collection: tags, repeat: page, template: item }
+            YAML);
+
+        self::assertSame(
+            ['/', '/blog/a', '/blog/b', '/tags/php', '/tags/php'],
+            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+        );
+        self::assertSame(
+            ['/', '/blog/a/', '/blog/b/', '/tags/php/', '/tags/php/page/2/'],
+            array_map(static fn (Page $page): string => $page->url(), $tree->pages)
+        );
+        self::assertSame(
+            ['page', 'blog-a', 'blog-b', 'tags-php', 'tags-php-page-2'],
+            array_map(static fn (Page $page): string => $page->forkKey(), $tree->pages)
+        );
+        self::assertCount(2, $tree->pagesFor('tags/php'));
+        self::assertSame(2, $tree->pagesFor('tags/php')[1]->pagination?->total);
+    }
+
+    public function testValueDirectoryThatExistsInTheContentRootThrows(): void
+    {
+        $this->write('site/content/blog/a/tags.md', 'php');
+        $this->write('site/content/tags/php/title.md', 'P');
+
+        $errors = $this->errors(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /blog/*
+                blocks:
+                  - { name: body }
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+
+        self::assertContains(
+            'Directory "tags/php" is generated by collection "tags" and exists in the content root.',
+            $errors
+        );
+    }
+
     private function tree(string $yaml, ?BuildCache $cache = null): SiteTree
     {
         return $this->loader($cache)->load($this->schema($yaml));

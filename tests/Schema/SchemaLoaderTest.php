@@ -1049,6 +1049,305 @@ final class SchemaLoaderTest extends TestCase
         }
     }
 
+    /**
+     * Collections of docs/spec.md, section 26.4: a map of descriptions, a route that
+     * generates one page per value and never matches a directory.
+     */
+    public function testLoadsCollectionsAndTheirRoutes(): void
+    {
+        $schema = $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+              archive:
+                source: /blog/*
+                field: date
+                group: month
+            routes:
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all, sort: date, order: desc }
+              - path: /archive/*/*
+                collection: archive
+                paginate:
+                  per_page: 5
+                blocks:
+                  - { name: posts, collection: archive, repeat: page }
+            YAML);
+
+        self::assertSame(['tags', 'archive'], array_keys($schema->collections));
+        self::assertSame('/blog/*', $schema->collections['tags']->source);
+        self::assertSame('tags', $schema->collections['tags']->field);
+        self::assertNull($schema->collections['tags']->group);
+        self::assertSame('month', $schema->collections['archive']->group);
+        self::assertSame(1, $schema->collections['tags']->segments());
+        self::assertSame(2, $schema->collections['archive']->segments());
+
+        [$tags, $archive] = $schema->routes;
+
+        self::assertSame('tags', $tags->collection);
+        self::assertNull($tags->perPage);
+        self::assertSame('tags', $tags->blocks[0]->collection);
+        self::assertTrue($tags->blocks[0]->repeats);
+        self::assertSame('archive', $archive->collection);
+        self::assertSame(5, $archive->perPage);
+        self::assertTrue($archive->blocks[0]->paginated);
+
+        self::assertSame($tags, $schema->collectionRoute('tags'));
+        self::assertSame($archive, $schema->collectionRoute('archive'));
+        self::assertNull($schema->collectionRoute('missing'));
+        self::assertNull($schema->routeFor('/tags/php'));
+    }
+
+    public function testUnknownCollectionInARouteIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Unknown collection "tagz" in route "/tags/*".');
+
+        $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /tags/*
+                collection: tagz
+                blocks:
+                  - { name: body }
+            YAML);
+    }
+
+    public function testUnknownCollectionInABlockIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Unknown collection "tagz" in block "posts" of route "/tags/*".');
+
+        $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tagz, repeat: all }
+            YAML);
+    }
+
+    public function testCollectionRequiresField(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Collection "tags" must declare "field".');
+
+        $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+            YAML);
+    }
+
+    public function testCollectionRequiresSource(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Collection "tags" must declare "source".');
+
+        $this->load(<<<'YAML'
+            collections:
+              tags:
+                field: tags
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+            YAML);
+    }
+
+    public function testCollectionWithAnUnknownKeyIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Unknown key "colour" in collection "tags".');
+
+        $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+                colour: red
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+            YAML);
+    }
+
+    public function testInvalidCollectionGroupIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Invalid "group" "week" in collection "archive": expected "month" or "year".'
+        );
+
+        $this->load(<<<'YAML'
+            collections:
+              archive:
+                source: /blog/*
+                field: date
+                group: week
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+            YAML);
+    }
+
+    public function testInvalidCollectionNameIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid collection name "Tags"');
+
+        $this->load(<<<'YAML'
+            collections:
+              Tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+            YAML);
+    }
+
+    /**
+     * The number of "*" is the form of the value: one segment for tags and years, two for
+     * a month, and a collection route is never a tree (section 26.4).
+     */
+    public function testCollectionRouteNeedsOneWildcardPerValueSegment(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Route "/archive/*" generates collection "archive" with "group: month" and must have 2 wildcard segments.'
+        );
+
+        $this->load(<<<'YAML'
+            collections:
+              archive:
+                source: /blog/*
+                field: date
+                group: month
+            routes:
+              - path: /archive/*
+                collection: archive
+                blocks:
+                  - { name: posts, collection: archive, repeat: all }
+            YAML);
+    }
+
+    public function testCollectionRouteRejectsADeepWildcard(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Route "/tags/**" generates collection "tags": "**" is not allowed.');
+
+        $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /tags/**
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+    }
+
+    public function testCollectionRouteRejectsPageFile(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Route "/tags/*" generates collection "tags" and must not have "page_file".'
+        );
+
+        $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /tags/*
+                collection: tags
+                page_file: tags.html
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+    }
+
+    public function testCollectionBlockWithPathIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Block "posts" of route "/tags/*" has "collection" and "path"; choose one.'
+        );
+
+        $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, path: "[]", repeat: all }
+            YAML);
+    }
+
+    public function testCollectionBlockWithoutRepeatIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Block "posts" of route "/tags/*" has "collection" without "repeat".');
+
+        $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags }
+            YAML);
+    }
+
+    public function testOneCollectionCannotFeedTwoRoutes(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Collection "tags" is used by more than one route.');
+
+        $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+              - path: /labels/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+    }
+
     private function config(): SiteConfig
     {
         $this->directory('content');

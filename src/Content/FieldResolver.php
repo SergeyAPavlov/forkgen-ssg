@@ -172,6 +172,12 @@ final class FieldResolver
         return null;
     }
 
+    /**
+     * "dir.*" and "page.dir.*": name, path, url and mtime of a directory; "value" and
+     * "count" only of a virtual directory, which a collection generates per value
+     * (section 26.6). On a real directory the two fall through to the message with the
+     * available names: a directory cannot know which collection it is supposed to be.
+     */
     private function directoryValue(string $prefix, string $key, ContentDirectory $directory, FieldScope $scope): string
     {
         return match ($key) {
@@ -179,16 +185,25 @@ final class FieldResolver
             'path' => $directory->path(),
             'url' => $this->urls->directory($directory->url(), $scope->pageUrl()),
             'mtime' => $directory->mtime(),
-            default => throw new ForkGenException(sprintf(
-                'Undefined built-in value "%s.%s" (known: %s.name, %s.path, %s.url, %s.mtime).',
-                $prefix,
-                $key,
-                $prefix,
-                $prefix,
-                $prefix,
-                $prefix
-            )),
+            'value' => $directory->value ?? $this->undefinedDirectoryValue($prefix, $key),
+            'count' => $directory->count === null
+                ? $this->undefinedDirectoryValue($prefix, $key)
+                : (string) $directory->count,
+            default => $this->undefinedDirectoryValue($prefix, $key),
         };
+    }
+
+    private function undefinedDirectoryValue(string $prefix, string $key): never
+    {
+        throw new ForkGenException(sprintf(
+            'Undefined built-in value "%s.%s" (known: %s.name, %s.path, %s.url, %s.mtime).',
+            $prefix,
+            $key,
+            $prefix,
+            $prefix,
+            $prefix,
+            $prefix
+        ));
     }
 
     /**
@@ -212,12 +227,12 @@ final class FieldResolver
     }
 
     /**
-     * "page.base", "page.index" and "page.url" exist on every page: they are the origin
-     * of the link form of section 22.4 and the canonical URL of section 24.2.
-     * "page.number", "page.total", "page.prev_url" and "page.next_url"
-     * exist only on a paginated route (section 19.1); the URLs are canonical in the model
-     * and converted here, so "file" style page links carry "index.html" and stay empty on
-     * the first and the last page.
+     * "page.base", "page.index", "page.url" and "page.value" exist on every page: they are
+     * the origin of the link form of section 22.4, the canonical URL of section 24.2 and the
+     * value of a collection page (section 26.6). "page.number", "page.total",
+     * "page.prev_url" and "page.next_url" exist only on a paginated route (section 19.1);
+     * the URLs are canonical in the model and converted here, so "file" style page links
+     * carry "index.html" and stay empty on the first and the last page.
      */
     private function pageValue(string $key, FieldScope $scope): string
     {
@@ -237,6 +252,18 @@ final class FieldResolver
                 $this->config->basePath,
                 $pageUrl
             );
+        }
+
+        if ($key === 'value') {
+            $value = $scope->page?->value;
+
+            if ($value === null) {
+                throw new ForkGenException(
+                    'Built-in value "page.value" is available only on a collection page.'
+                );
+            }
+
+            return $value;
         }
 
         $pagination = $scope->pagination;

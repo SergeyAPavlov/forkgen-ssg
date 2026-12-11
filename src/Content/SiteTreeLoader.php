@@ -62,11 +62,15 @@ final class SiteTreeLoader
             $this->validateFencedDivs($directory);
         }
 
+        // Values are read once per build, before matching: a bad date or a colliding slug
+        // joins the other content errors instead of failing mid-render (section 5.4).
+        $index = CollectionIndex::build($schema, $this->directories, $this->config->contentDir, $this->errors);
+
         if ($this->errors !== []) {
             throw new ForkGenException(implode(PHP_EOL, $this->errors));
         }
 
-        return $this->match($schema);
+        return $this->match($schema, $index);
     }
 
     private function walk(string $source, string $relative, bool $service): void
@@ -276,15 +280,32 @@ final class SiteTreeLoader
         return $stat === false ? null : [(int) $stat['size'], (int) $stat['mtime']];
     }
 
-    private function match(Schema $schema): SiteTree
+    /**
+     * Matches the directories of the content root against the routes and adds the pages of
+     * the collections, which no directory can match: a collection route describes the URL of
+     * a value (section 26.5). The virtual directories join the tree under their model paths,
+     * so an index page lists them like real subdirectories.
+     */
+    private function match(Schema $schema, CollectionIndex $index): SiteTree
     {
         $pages = [];
         $skipped = [];
 
-        /** Directories of the tree, used to count the items of paginated collections. */
-        $tree = new SiteTree($this->directories, [], [], []);
+        /** Real directories of the content root; collection values are not matched here. */
+        $content = $this->directories;
 
-        foreach ($this->directories as $directory) {
+        $directories = $content;
+
+        foreach ($index->directories() as $path => $virtual) {
+            $directories[$path] ??= $virtual;
+        }
+
+        ksort($directories, SORT_STRING);
+
+        /** Directories of the tree, used to count the items of paginated collections. */
+        $tree = new SiteTree($directories, [], [], []);
+
+        foreach ($content as $directory) {
             if ($directory->service) {
                 continue;
             }
@@ -299,6 +320,10 @@ final class SiteTreeLoader
             foreach ($this->pagesOf($directory, $route, $tree) as $page) {
                 $pages[] = $page;
             }
+        }
+
+        foreach ($this->collectionPages($schema, $index) as $page) {
+            $pages[] = $page;
         }
 
         usort($pages, static fn (Page $left, Page $right): int => strcmp($left->path, $right->path));
@@ -320,12 +345,72 @@ final class SiteTreeLoader
         $warnings = $schema->warnings;
 
         foreach ($schema->routes as $route) {
-            if (!$this->matchesAnyDirectory($route)) {
+            if ($route->collection !== null) {
+                if ($index->slugs($route->collection) === []) {
+                    $warnings[] = sprintf('collection "%s" matched no directories', $route->collection);
+                }
+
+                continue;
+            }
+
+            if (!$this->matchesAnyDirectory($route, $content)) {
                 $warnings[] = sprintf('route "%s" matched nothing', $route->path);
             }
         }
 
-        return new SiteTree($this->directories, $pages, $skipped, $warnings);
+        return new SiteTree($directories, $pages, $skipped, $warnings, $index);
+    }
+
+    /**
+     * Pages of the collection routes: one per value, not one per directory (section 26.5).
+     * The page renders the virtual directory of the value, which the tree holds under the
+     * same path, so "data" and "relative" agree here and a later language version can move
+     * them apart (section 26.1).
+     *
+     * @return list<Page>
+     */
+    private function collectionPages(Schema $schema, CollectionIndex $index): array
+    {
+        $pages = [];
+
+        foreach ($schema->collections as $name => $collection) {
+            $route = $schema->collectionRoute($name);
+
+            if ($route === null) {
+                continue;
+            }
+
+            foreach ($index->slugs($name) as $slug) {
+                $directory = $index->directory($name, $slug);
+
+                if ($directory === null) {
+                    continue;
+                }
+
+                $value = $index->value($name, $slug);
+                $records = count($index->records($name, $slug));
+                $total = $route->perPage === null
+                    ? 1
+                    : max(1, (int) ceil($records / $route->perPage));
+
+                for ($number = 1; $number <= $total; $number++) {
+                    $pages[] = new Page(
+                        path: $directory->path(),
+                        relative: $directory->relative,
+                        source: $directory->source,
+                        pagination: $route->perPage === null
+                            ? null
+                            : new Pagination($number, $total, $directory->relative),
+                        data: $directory->relative,
+                        collection: $name,
+                        slug: $slug,
+                        value: $value,
+                    );
+                }
+            }
+        }
+
+        return $pages;
     }
 
     /**
@@ -358,9 +443,12 @@ final class SiteTreeLoader
         return $pages;
     }
 
-    private function matchesAnyDirectory(Route $route): bool
+    /**
+     * @param array<string, ContentDirectory> $directories real directories of the content root
+     */
+    private function matchesAnyDirectory(Route $route, array $directories): bool
     {
-        foreach ($this->directories as $directory) {
+        foreach ($directories as $directory) {
             if (!$directory->service && $route->matches($directory->path())) {
                 return true;
             }

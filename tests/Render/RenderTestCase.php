@@ -96,6 +96,20 @@ abstract class RenderTestCase extends TestCase
         return $route;
     }
 
+    /**
+     * Route that generates the pages of a collection (docs/spec.md, section 26.4): a value
+     * page belongs to it, and routeFor() never returns it because it describes an URL, not a
+     * content directory.
+     */
+    protected function collectionRoute(string $collection): Route
+    {
+        $route = $this->schema()->collectionRoute($collection);
+
+        self::assertNotNull($route);
+
+        return $route;
+    }
+
     protected function page(string $path): Page
     {
         $page = $this->tree()->page($path);

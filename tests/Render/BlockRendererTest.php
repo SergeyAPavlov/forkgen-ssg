@@ -567,6 +567,189 @@ final class BlockRendererTest extends RenderTestCase
         );
     }
 
+    /**
+     * A block with "collection" repeats the records of the page value instead of the
+     * subdirectories of a path; "sort", "range" and "separator" work as for any repeater
+     * (docs/spec.md, section 26.6).
+     */
+    public function testCollectionBlockRepeatsTheRecordsOfTheValue(): void
+    {
+        $this->writeField('blog/a', 'title.md', 'A');
+        $this->writeField('blog/a', 'tags.md', 'php');
+        $this->writeField('blog/b', 'title.md', 'B');
+        $this->writeField('blog/b', 'tags.md', 'php');
+        $this->writeField('blog/c', 'title.md', 'C');
+        $this->writeField('blog/c', 'tags.md', 'php');
+        $this->writeTemplate('item', '<a href="{{ dir.url }}">{{ title|text }}</a>');
+        $this->writeRoutes(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /blog/*
+                blocks:
+                  - { name: body }
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - name: posts
+                    collection: tags
+                    repeat: "range[2:3]"
+                    template: item
+                    sort: title
+                    separator: ", "
+            YAML);
+
+        $route = $this->collectionRoute('tags');
+
+        self::assertSame(
+            '<a href="/blog/b/">B</a>, <a href="/blog/c/">C</a>',
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/tags/php'), 1)
+        );
+    }
+
+    /**
+     * An index page lists the virtual directories of the values as items, so dir.value and
+     * dir.count describe the tag without a second template form (docs/spec.md, section 26.6).
+     */
+    public function testValueDirectoryItemOnTheIndexPageSeesItsValueAndCount(): void
+    {
+        $this->writeField('tags', 'title.md', 'Tags');
+        $this->writeField('blog/a', 'tags.md', 'php');
+        $this->writeField('blog/b', 'tags.md', 'php');
+        $this->writeTemplate('value', '{{ dir.value }} {{ dir.count }} {{ dir.url }}');
+        $this->writeRoutes(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /blog/*
+                blocks:
+                  - { name: body }
+              - path: /tags
+                blocks:
+                  - name: values
+                    path: "[]"
+                    repeat: all
+                    template: value
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+
+        $route = $this->route('/tags');
+
+        self::assertSame(
+            'php 2 /tags/php/',
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/tags'), 1)
+        );
+    }
+
+    public function testCollectionBlockOnANonCollectionPageFails(): void
+    {
+        $this->writeField('tags', 'title.md', 'Tags');
+        $this->writeField('blog/a', 'tags.md', 'php');
+        $this->writeRoutes(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+
+        $route = $this->route('/tags');
+
+        try {
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/tags'), 1);
+
+            self::fail('Expected a BlockRenderException.');
+        } catch (BlockRenderException $error) {
+            self::assertSame(
+                'Block "posts" of route "/tags" uses collection "tags" outside a collection page.',
+                $error->getMessage()
+            );
+        }
+    }
+
+    public function testCollectionBlockOfAnotherCollectionFails(): void
+    {
+        $this->writeField('blog/a', 'title.md', 'A');
+        $this->writeField('blog/a', 'tags.md', 'php');
+        $this->writeRoutes(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+              titles:
+                source: /blog/*
+                field: title
+            routes:
+              - path: /blog/*
+                blocks:
+                  - { name: body }
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: titles, repeat: all }
+            YAML);
+
+        $route = $this->collectionRoute('tags');
+
+        try {
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/tags/php'), 1);
+
+            self::fail('Expected a BlockRenderException.');
+        } catch (BlockRenderException $error) {
+            self::assertSame(
+                'Block "posts" of route "/tags/*" uses collection "titles", but the page belongs to collection "tags".',
+                $error->getMessage()
+            );
+        }
+    }
+
+    /**
+     * A virtual directory keeps no fields, so a field block of a value page has nothing to
+     * render: the error names the generated directory instead of inventing content
+     * (docs/spec.md, sections 26.5 and 26.11).
+     */
+    public function testFieldBlockOfAValuePageHasNoField(): void
+    {
+        $this->writeField('blog/a', 'tags.md', 'php');
+        $this->writeRoutes(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /blog/*
+                blocks:
+                  - { name: body }
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: title }
+            YAML);
+
+        $route = $this->collectionRoute('tags');
+
+        try {
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/tags/php'), 1);
+
+            self::fail('Expected a BlockRenderException.');
+        } catch (BlockRenderException $error) {
+            self::assertStringContainsString(
+                'Undefined field "title" in "content/tags/php" (known:',
+                $error->getMessage()
+            );
+        }
+    }
+
     public function testPageBuiltinsOutsideAPaginatedRouteFail(): void
     {
         $this->writeField('blog/a', 'title.md', 'A');

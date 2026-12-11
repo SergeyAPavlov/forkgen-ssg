@@ -9,12 +9,15 @@ use DateTimeZone;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Content\CanonicalUrl;
 use ForkGen\Content\FieldResolver;
+use ForkGen\Content\Page;
 use ForkGen\Content\SiteTree;
 use ForkGen\Content\SiteTreeLoader;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Render\BlockRenderer;
 use ForkGen\Render\PageRenderer;
 use ForkGen\Render\TemplateRenderer;
+use ForkGen\Schema\Route;
+use ForkGen\Schema\Schema;
 use ForkGen\Schema\SchemaLoader;
 use ForkGen\Support\Path;
 use RecursiveDirectoryIterator;
@@ -171,7 +174,7 @@ final class SiteGenerator
         $outputs = [];
 
         foreach ($tree->pages as $page) {
-            $route = $schema->routeFor($page->path);
+            $route = self::routeOf($schema, $page);
 
             if ($route === null) {
                 throw new ForkGenException(sprintf(
@@ -287,6 +290,18 @@ final class SiteGenerator
             warnings: $tree->warnings,
             reused: $cache === null ? null : count($reused),
         );
+    }
+
+    /**
+     * Route of a page: the route that matched its directory, or the collection route of
+     * the value (section 26.5). A collection route never matches a directory, so the two
+     * lookups cannot disagree.
+     */
+    private static function routeOf(Schema $schema, Page $page): ?Route
+    {
+        return $page->collection === null
+            ? $schema->routeFor($page->path)
+            : $schema->collectionRoute($page->collection);
     }
 
     /**
