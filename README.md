@@ -6,7 +6,7 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `0.2.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `0.3.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); the full specification is in [docs/spec.md](docs/spec.md)
 > (Russian). [NOTES.md](NOTES.md) is the internal development journal.
 
@@ -22,6 +22,8 @@ names the block and the source file, and the CLI exits with code `1`.
    results as directory-style HTML (`/about/` → `about/index.html`).
 5. Assets are copied after the pages: content files keep their relative path, and
    `assets_dir` is copied into `<output>/<basename(assets_dir)>/`.
+6. With `incremental` on, `PageFingerprint` gives every page a content key and a page whose
+   key and `index.html` did not change is not rendered at all (`reused` in the report).
 
 ## Requirements
 
@@ -50,13 +52,16 @@ Packagist later:
 
 ```bash
 php bin/forkgen build --config=site/config.php   # render the demo site into build/
-php bin/forkgen build --clean                    # wipe the output directory first
+php bin/forkgen build --clean                    # wipe the output directory and the cache
 php bin/forkgen build --now=2026-01-01T00:00:00Z # reproducible "now" value
 php bin/forkgen --version
 php bin/forkgen help
 composer demo                                    # build --config=site/config.php --clean
 php -S localhost:8000 -t build                   # look at the result (optional)
 ```
+
+Run the plain build twice: the second run prints `Built 0 of 10 page(s) (forks: 0,
+reused: 10)` and writes nothing.
 
 The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes:
 `0` — everything is built, `1` — config, schema or build error, `2` — CLI error (unknown
@@ -77,11 +82,14 @@ return [
     'routes_file'   => __DIR__ . '/routes.yaml', // optional, defaults to routes.yaml
     'assets_dir'    => __DIR__ . '/static',      // optional
     'env'           => ['APP_ENV'],              // optional: env.NAME allowlist
+    'incremental'   => true,                     // optional: reuse unchanged pages
+    'cache_dir'     => __DIR__ . '/var',         // optional, defaults to var/ next to the config
 ];
 ```
 
-Unknown keys are rejected. The output directory must not overlap the sources, and the
-source directories must not contain each other.
+Unknown keys are rejected, and `incremental` must be a real boolean. The output directory
+and the cache directory must not overlap the sources, the sources must not contain each
+other, and the cache must not sit inside the output directory.
 
 
 ### `routes.yaml`
@@ -150,6 +158,43 @@ Built-in values: `site.*`, `dir.name|path|url|mtime`, `page.dir.*`, `item.index|
 (inside a repeater only), `env.NAME` (from the `env` allowlist) and `now` (one value per
 build, ISO-8601 UTC, overridden by `--now`).
 
+## Incremental builds
+
+With `'incremental' => true` the generator keeps a content key per page in
+`<cache_dir>/cache.json`. The key covers:
+
+- the fields of the page directory and of every block source directory, including every
+  item of a repeater (`title.md`, fenced divs, ...);
+- the block templates — `template`, `wrap`, `empty` — with their whole include closure;
+- `routes.yaml`: routes, `vars`, sort keys and pagination.
+
+The key is a SHA-256 over sorted `path = sha256(content)` lines with paths relative to the
+content root, so moving the site does not change it. A page is reused when its key matches
+the cache **and** its `index.html` is still in the output directory: no fork runs, nothing
+is written, and the report counts the page in `reused`.
+
+Editing `content/blog/hello/title.md` rebuilds that post and the blog listings that show
+its title; editing `templates/partials/site-nav.html` rebuilds every page that includes it.
+
+`now`, `dir.mtime` and `page.dir.mtime` produce HTML that no content key can predict, so
+pages that render them — or sort a repeater by `dir.mtime` — are always rebuilt and are
+listed as `uses now`:
+
+```
+Built 1 of 1 page(s) in 0.003 s (forks: 1, reused: 0).
+skipped:
+  / (uses now)
+```
+
+`--clean` removes the output directory and the cache. A page whose directory is gone loses
+its cache entry, but its HTML stays in the output until `--clean` (section 10.4 of the
+specification). HTML itself is not stored in the cache, so a deleted output file is rebuilt
+instead of being restored.
+
+The cache is local: it is not meant to travel between machines or CI runs. `env` values are
+not part of the key, so changed `env.*` values also require `--clean`; `--now` does not
+affect the cache, and `now` never reaches a cached page.
+
 ## Build output and report
 
 ```
@@ -163,11 +208,12 @@ build/
 ```
 
 ```
-Built 2 of 3 page(s) in 0.005 s (forks: 3).
+Built 1 of 4 page(s) in 0.005 s (forks: 3, reused: 1).
   failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
   failed /blog/bye/ block #1 "post" include "post → partials/site-head → partials/site-nav" (templates/partials/site-nav.html): Unknown placeholder "menu" ...
 skipped:
   /drafts/ (no route)
+  /about/ (unchanged)
 warnings:
   route "/shop/**" matched nothing
 ```
@@ -175,8 +221,10 @@ warnings:
 A failed page does not stop the build: the report names the page, the block number and
 name, the repeater item (`item "/blog/bye"`), the role of a list template (`wrapper` /
 `empty`), the include chain down to the failing partial and the source file or directory.
-Directories no route matched are listed under `skipped`; non-fatal schema warnings under
-`warnings`.
+Directories no route matched are listed under `skipped` together with the pages the
+incremental build did not render (`unchanged`) or could not cache (`uses now`); non-fatal
+schema warnings go under `warnings`. The `reused: N` part appears only when
+`incremental` is on.
 
 ## Project layout
 
@@ -188,7 +236,8 @@ src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefin
 src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, Page, Markdown, FieldResolver
 src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                             BlockRenderException, IncludeRenderException
-src/Generate/               SiteGenerator (forks, assets, --clean), BuildReport
+src/Generate/               SiteGenerator (forks, assets, cache, --clean), PageFingerprint,
+                            BuildCache, BuildReport
 site/                       demo site: config, routes.yaml, content, templates, static
 tests/                      PHPUnit tests and fixture sites (tests/Fixtures)
 docs/spec.md                content model and routing schema specification
@@ -202,12 +251,12 @@ composer test
 
 ## Roadmap
 
-0.3 is planned in `docs/spec.md` (sections 19–21). Two of its three stages are on master
-already: collections and pagination (`paginate`, `repeat: page`, `page.number`/`page.total`)
-and nested forks (`{{ include "partials/site-head" }}` renders a child fork). Still ahead:
+0.3 is complete (`docs/spec.md`, sections 19–22): collections and pagination (`paginate`,
+`repeat: page`, `page.number`/`page.total`), nested forks (`{{ include "partials/site-head" }}`
+renders a child fork) and incremental builds (`incremental`, `cache_dir`, `reused`).
 
-- incremental builds (`incremental`, `cache_dir`, `reused` in the report);
-- the `0.3.0` release with the documentation pass.
+Next is 0.4: link addressing — `base_path` and/or relative URLs, so that `output_dir` works
+from `file://` and from any subdirectory of a domain (section 22).
 
 Not planned yet: tags and archives, RSS/sitemap/404, `serve`/watch, i18n, plugins and events,
 asset minification and hashed filenames, composite addressing (`file.item`), nested

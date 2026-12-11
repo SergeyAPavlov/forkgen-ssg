@@ -1,0 +1,214 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ForkGen\Tests\Generate;
+
+use ForkGen\Config\SiteConfig;
+use ForkGen\Content\Page;
+use ForkGen\Content\SiteTreeLoader;
+use ForkGen\Generate\PageFingerprint;
+use ForkGen\Schema\SchemaLoader;
+use ForkGen\Tests\Support\TempDirectory;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Content key of docs/spec.md, section 19.3: the key covers the page fields, the block
+ * sources, the repeater items, the templates with their include closure and routes.yaml;
+ * pages that render the build moment get no key at all.
+ */
+final class PageFingerprintTest extends TestCase
+{
+    use TempDirectory;
+
+    protected function tearDown(): void
+    {
+        $this->cleanupTemporaryDirectory();
+    }
+
+    public function testKeyIsStableAndFollowsThePageFields(): void
+    {
+        $this->writeSite();
+
+        $first = $this->fingerprintOf('blog/hello');
+
+        self::assertTrue($first['cacheable']);
+        self::assertSame(64, strlen($first['key']));
+        self::assertSame($first, $this->fingerprintOf('blog/hello'));
+
+        $this->write('content/blog/hello/title.md', "# Hello again\n");
+
+        self::assertNotSame($first['key'], $this->fingerprintOf('blog/hello')['key']);
+    }
+
+    public function testKeyCoversTheIncludeClosure(): void
+    {
+        $this->writeSite();
+
+        $before = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('templates/partials/site-nav.html', '<nav>changed</nav>');
+
+        self::assertNotSame($before, $this->fingerprintOf('blog/hello')['key']);
+    }
+
+    public function testKeyCoversRoutesAndUsedTemplatesOnly(): void
+    {
+        $this->writeSite();
+
+        $before = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('templates/unused.html', 'unused');
+
+        self::assertSame($before, $this->fingerprintOf('blog/hello')['key']);
+
+        $this->write('routes.yaml', $this->read('routes.yaml') . "\n# changed\n");
+
+        self::assertNotSame($before, $this->fingerprintOf('blog/hello')['key']);
+    }
+
+    public function testKeyCoversRepeaterItems(): void
+    {
+        $this->writeSite();
+
+        $before = $this->fingerprintOf('blog')['key'];
+
+        $this->write('content/blog/bye/title.md', "# Bye again\n");
+
+        $after = $this->fingerprintOf('blog')['key'];
+
+        self::assertNotSame($before, $after);
+
+        $this->write('content/blog/extra/title.md', "# Extra\n");
+
+        self::assertNotSame($after, $this->fingerprintOf('blog')['key']);
+    }
+
+    public function testPagesThatRenderNowAreNotCacheable(): void
+    {
+        $this->writeSite();
+        $this->write('templates/page.html', '{{ now }}');
+
+        self::assertFalse($this->fingerprintOf('blog/hello')['cacheable']);
+    }
+
+    public function testPagesThatRenderADirectoryMtimeAreNotCacheable(): void
+    {
+        $this->writeSite();
+        $this->write('templates/item.html', '{{ dir.mtime|text }}');
+
+        self::assertFalse($this->fingerprintOf('blog')['cacheable']);
+        self::assertTrue($this->fingerprintOf('blog/hello')['cacheable']);
+    }
+
+    public function testRepeaterSortedByMtimeIsNotCacheable(): void
+    {
+        $this->writeSite();
+        $this->write('routes.yaml', <<<'YAML'
+            vars:
+              title: Test
+            routes:
+              - path: /blog
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: all
+                    template: item
+                    sort: dir.mtime
+              - path: /**
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
+
+        self::assertFalse($this->fingerprintOf('blog')['cacheable']);
+        self::assertTrue($this->fingerprintOf('about')['cacheable']);
+    }
+
+    /**
+     * @return array{key: string, cacheable: bool}
+     */
+    private function fingerprintOf(string $relative): array
+    {
+        $config = $this->config();
+        $schema = (new SchemaLoader($config))->load();
+        $tree = (new SiteTreeLoader($config))->load($schema);
+
+        $page = null;
+
+        foreach ($tree->pages as $candidate) {
+            if ($candidate->relative === $relative) {
+                $page = $candidate;
+
+                break;
+            }
+        }
+
+        self::assertInstanceOf(Page::class, $page, sprintf('Page "%s" was not found.', $relative));
+
+        $route = $schema->routeFor($page->path);
+
+        self::assertNotNull($route, sprintf('Page "%s" has no route.', $relative));
+
+        return (new PageFingerprint($config, $tree))->of($page, $route);
+    }
+
+    private function config(): SiteConfig
+    {
+        return new SiteConfig(
+            contentDir: $this->path('content'),
+            templatesDir: $this->path('templates'),
+            outputDir: $this->path('build'),
+            routesFile: $this->path('routes.yaml'),
+        );
+    }
+
+    /**
+     * Site of the fingerprint tests: a page template with a partial, and a repeater over
+     * two posts.
+     */
+    private function writeSite(): void
+    {
+        $this->write('templates/page.html', <<<'HTML'
+            {{ include "partials/site-nav" }}<h1>{{ title|text }}</h1>{{ body }}
+            HTML);
+        $this->write('templates/partials/site-nav.html', '<nav>{{ site.title|text }}</nav>');
+        $this->write('templates/item.html', '<a href="{{ dir.url }}">{{ title|text }}</a>');
+        $this->write('templates/list.html', '{{ items }}');
+
+        $this->write('routes.yaml', <<<'YAML'
+            vars:
+              title: Test
+            routes:
+              - path: /blog
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: all
+                    template: item
+                    wrap: list
+              - path: /**
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
+
+        $this->write('content/title.md', "# Home\n");
+        $this->write('content/body.md', "Welcome\n");
+        $this->write('content/about/title.md', "# About\n");
+        $this->write('content/about/body.md', "About us\n");
+        $this->write('content/blog/title.md', "# Blog\n");
+        $this->write('content/blog/hello/title.md', "# Hello\n");
+        $this->write('content/blog/hello/body.md', "Hello there\n");
+        $this->write('content/blog/bye/title.md', "# Bye\n");
+        $this->write('content/blog/bye/body.md', "Bye there\n");
+    }
+
+    private function read(string $relative): string
+    {
+        return (string) file_get_contents($this->path($relative));
+    }
+
+    private function path(string $relative): string
+    {
+        return $this->temporaryDirectory() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
+    }
+}

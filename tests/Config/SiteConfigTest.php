@@ -246,6 +246,135 @@ final class SiteConfigTest extends TestCase
         SiteConfig::fromFile($file);
     }
 
+    public function testIncrementalDefaultsToOffAndCacheToVar(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build');
+        $base = dirname((string) realpath($file));
+
+        $config = SiteConfig::fromFile($file);
+
+        self::assertFalse($config->incremental);
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'var', $config->cacheDir);
+        self::assertSame($config->cacheDir, $config->cacheDirectory());
+    }
+
+    public function testReadsIncrementalAndCacheDir(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->write('config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => 'content',
+                'templates_dir' => 'templates',
+                'output_dir' => 'build',
+                'incremental' => true,
+                'cache_dir' => 'cache',
+            ];
+            PHP);
+
+        $config = SiteConfig::fromFile($file);
+
+        self::assertTrue($config->incremental);
+        self::assertSame(
+            dirname((string) realpath($file)) . DIRECTORY_SEPARATOR . 'cache',
+            $config->cacheDirectory()
+        );
+    }
+
+    public function testIncrementalMustBeABoolean(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->write('config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => 'content',
+                'templates_dir' => 'templates',
+                'output_dir' => 'build',
+                'incremental' => 'yes',
+            ];
+            PHP);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('requires a boolean "incremental"');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testCacheInsideOutputThrows(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $this->write('config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => 'content',
+                'templates_dir' => 'templates',
+                'output_dir' => 'build',
+                'cache_dir' => 'build/var',
+            ];
+            PHP);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('cache_dir must not be inside output_dir');
+
+        SiteConfig::fromFile($this->path('config.php'));
+    }
+
+    public function testOutputInsideCacheThrows(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $this->write('config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => 'content',
+                'templates_dir' => 'templates',
+                'output_dir' => 'var/build',
+                'cache_dir' => 'var',
+            ];
+            PHP);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('output_dir must not be inside cache_dir');
+
+        SiteConfig::fromFile($this->path('config.php'));
+    }
+
+    public function testCacheInsideContentThrows(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $this->write('config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => 'content',
+                'templates_dir' => 'templates',
+                'output_dir' => 'build',
+                'cache_dir' => 'content/var',
+            ];
+            PHP);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('cache_dir must not be inside content_dir');
+
+        SiteConfig::fromFile($this->path('config.php'));
+    }
+
     private function writeConfig(string $content, string $templates, string $output): string
     {
         return $this->write('config.php', sprintf(

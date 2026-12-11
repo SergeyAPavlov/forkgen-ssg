@@ -6,6 +6,7 @@ namespace ForkGen\Tests\Generate;
 
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Generate\BuildReport;
 use ForkGen\Generate\SiteGenerator;
 use ForkGen\Render\BlockRenderException;
 use ForkGen\Tests\Support\TempDirectory;
@@ -35,6 +36,7 @@ final class SiteGeneratorTest extends TestCase
         self::assertSame(2, $report->pageCount);
         self::assertSame(['/', '/about/'], $report->written);
         self::assertSame(2, $report->forkCount);
+        self::assertNull($report->reused);
         self::assertGreaterThan(0.0, $report->seconds);
         self::assertStringStartsWith('Built 2 of 2 page(s)', $report->summary());
 
@@ -233,7 +235,7 @@ final class SiteGeneratorTest extends TestCase
         $report = $this->generator()->build();
         $summary = $report->summary();
 
-        self::assertSame(['/notes/'], $report->skipped);
+        self::assertSame(['/notes/' => BuildReport::SKIP_NO_ROUTE], $report->skipped);
         self::assertSame(['route "/promo/**" matched nothing'], $report->warnings);
         self::assertStringContainsString('skipped:' . PHP_EOL . '  /notes/ (no route)', $summary);
         self::assertStringContainsString('warnings:' . PHP_EOL . '  route "/promo/**" matched nothing', $summary);
@@ -256,7 +258,140 @@ final class SiteGeneratorTest extends TestCase
         $this->generator()->build();
     }
 
-    private function generator(?string $assetsDir = null, ?string $outputDir = null): SiteGenerator
+    public function testIncrementalBuildReusesUnchangedPages(): void
+    {
+        $this->writeIncrementalSite();
+
+        $first = $this->generator(incremental: true)->build();
+        $second = $this->generator(incremental: true)->build();
+
+        self::assertSame(0, $first->reused);
+        self::assertSame(['/', '/about/'], $first->written);
+        self::assertSame(2, $second->reused);
+        self::assertSame([], $second->written);
+        self::assertSame(0, $second->forkCount);
+        self::assertSame(
+            ['/' => BuildReport::SKIP_UNCHANGED, '/about/' => BuildReport::SKIP_UNCHANGED],
+            $second->skipped
+        );
+        self::assertStringContainsString('(forks: 0, reused: 2)', $second->summary());
+        self::assertFileExists($this->path('var/cache.json'));
+        self::assertStringContainsString('<h1>Home</h1>', $this->read('build/index.html'));
+    }
+
+    public function testIncrementalBuildRebuildsOnlyTheChangedPage(): void
+    {
+        $this->writeIncrementalSite();
+        $this->generator(incremental: true)->build();
+
+        $this->write('content/about/title.md', "# About us\n");
+
+        $report = $this->generator(incremental: true)->build();
+
+        self::assertSame(['/about/'], $report->written);
+        self::assertSame(1, $report->reused);
+        self::assertSame(['/' => BuildReport::SKIP_UNCHANGED], $report->skipped);
+        self::assertStringContainsString('<h1>About us</h1>', $this->read('build/about/index.html'));
+    }
+
+    public function testIncrementalBuildRebuildsPagesAfterAnIncludeChange(): void
+    {
+        $this->writeIncrementalSite();
+        $this->generator(incremental: true)->build();
+
+        $this->write('templates/partials/site-nav.html', '<nav>new</nav>');
+
+        $report = $this->generator(incremental: true)->build();
+
+        self::assertSame(['/', '/about/'], $report->written);
+        self::assertSame(0, $report->reused);
+    }
+
+    public function testIncrementalBuildRebuildsPagesAfterRoutesChange(): void
+    {
+        $this->writeIncrementalSite();
+        $this->generator(incremental: true)->build();
+
+        $this->writeRoutes(<<<'YAML'
+            vars:
+              title: Changed
+            routes:
+              - path: /**
+                blocks:
+                  - { name: title }
+                  - { name: body }
+            YAML);
+
+        $report = $this->generator(incremental: true)->build();
+
+        self::assertSame(['/', '/about/'], $report->written);
+        self::assertSame(0, $report->reused);
+    }
+
+    public function testPagesThatReadTheBuildMomentAreNeverCached(): void
+    {
+        $this->writePage('', 'Home');
+
+        $this->generator(incremental: true)->build();
+
+        $report = $this->generator(incremental: true)->build();
+
+        self::assertSame(0, $report->reused);
+        self::assertSame(['/'], $report->written);
+        self::assertSame(['/' => BuildReport::SKIP_USES_NOW], $report->skipped);
+        self::assertStringContainsString('(forks: 1, reused: 0)', $report->summary());
+        self::assertFileDoesNotExist($this->path('var/cache.json'));
+    }
+
+    public function testCleanRemovesTheCacheAndRebuildsEverything(): void
+    {
+        $this->writeIncrementalSite();
+        $this->generator(incremental: true)->build();
+
+        self::assertFileExists($this->path('var/cache.json'));
+
+        $report = $this->generator(incremental: true)->build(clean: true);
+
+        self::assertSame(['/', '/about/'], $report->written);
+        self::assertSame(0, $report->reused);
+    }
+
+    public function testPageIsRebuiltWhenItsOutputFileIsGone(): void
+    {
+        $this->writeIncrementalSite();
+        $this->generator(incremental: true)->build();
+
+        unlink($this->path('build/index.html'));
+
+        $report = $this->generator(incremental: true)->build();
+
+        self::assertSame(['/'], $report->written);
+        self::assertStringContainsString('<h1>Home</h1>', $this->read('build/index.html'));
+    }
+
+    public function testFailedPageLosesItsCacheEntry(): void
+    {
+        $this->writeIncrementalSite();
+        $this->write('content/broken/title.md', "# Broken\n");
+
+        $first = $this->generator(incremental: true)->build();
+
+        self::assertTrue($first->hasFailures());
+
+        $this->write('content/broken/body.md', "Fixed\n");
+
+        $report = $this->generator(incremental: true)->build();
+
+        self::assertFalse($report->hasFailures());
+        self::assertSame(['/broken/'], $report->written);
+        self::assertSame(2, $report->reused);
+    }
+
+    private function generator(
+        ?string $assetsDir = null,
+        ?string $outputDir = null,
+        bool $incremental = false,
+    ): SiteGenerator
     {
         $this->writeDefaultSite();
 
@@ -266,7 +401,29 @@ final class SiteGeneratorTest extends TestCase
             outputDir: $outputDir ?? $this->path('build'),
             routesFile: $this->path('routes.yaml'),
             assetsDir: $assetsDir,
+            incremental: $incremental,
         ));
+    }
+
+    /**
+     * Site of the incremental tests: no "now", so every page can be cached.
+     */
+    private function writeIncrementalSite(): void
+    {
+        $this->writePage('', 'Home');
+        $this->writePage('about', 'About');
+        $this->write('templates/partials/site-nav.html', '<nav>{{ site.title|text }}</nav>');
+        $this->write('templates/page.html', <<<'HTML'
+            {{ include "partials/site-nav" }}<h1>{{ title|text }}</h1>{{ body }}
+            HTML);
+        $this->writeRoutes(<<<'YAML'
+            vars:
+              title: Test
+            routes:
+              - path: /**
+                blocks:
+                  - { name: hero, template: page }
+            YAML);
     }
 
     /**

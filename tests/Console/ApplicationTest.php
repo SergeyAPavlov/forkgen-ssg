@@ -152,7 +152,7 @@ final class ApplicationTest extends TestCase
 
         self::assertSame(0, $exitCode);
         self::assertStringContainsString('forkgen ' . Application::VERSION, $stdout);
-        self::assertStringContainsString('0.2.0', $stdout);
+        self::assertStringContainsString('0.3.0', $stdout);
     }
 
 

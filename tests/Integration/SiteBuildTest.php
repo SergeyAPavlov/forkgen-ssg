@@ -7,6 +7,7 @@ namespace ForkGen\Tests\Integration;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Console\Application;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Generate\BuildReport;
 use ForkGen\Generate\SiteGenerator;
 use ForkGen\Tests\Support\FixtureDirectory;
 use PHPUnit\Framework\TestCase;
@@ -106,7 +107,7 @@ final class SiteBuildTest extends TestCase
         self::assertTrue($report->hasFailures());
         self::assertSame(11, $report->pageCount);
         self::assertCount(10, $report->written);
-        self::assertSame(['/notes/'], $report->skipped);
+        self::assertSame(['/notes/' => BuildReport::SKIP_NO_ROUTE], $report->skipped);
         self::assertSame(['route "/promo/**" matched nothing'], $report->warnings);
         self::assertStringContainsString(
             'failed /broken/ block #2 "body" (content/broken/body.md): Undefined field "body"',
@@ -191,6 +192,82 @@ final class SiteBuildTest extends TestCase
         }
     }
 
+    public function testIncrementalDemoRebuildReusesEveryPage(): void
+    {
+        $this->demoConfig(incremental: true);
+
+        $first = (new SiteGenerator($this->config()))->build();
+        $second = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame(0, $first->reused);
+        self::assertCount(10, $first->written);
+        self::assertSame(10, $second->reused);
+        self::assertSame([], $second->written);
+        self::assertSame(0, $second->forkCount);
+        self::assertCount(10, $second->skipped);
+        self::assertSame([BuildReport::SKIP_UNCHANGED], array_values(array_unique($second->skipped)));
+        self::assertStringContainsString('(forks: 0, reused: 10)', $second->summary());
+        self::assertFileExists($this->path('site/var/cache.json'));
+        self::assertFileExists($this->path('site/build/blog/hello/index.html'));
+    }
+
+    public function testIncrementalDemoRebuildsOnlyTheEditedPage(): void
+    {
+        $this->demoConfig(incremental: true);
+        (new SiteGenerator($this->config()))->build();
+
+        $this->write('site/content/about/title.md', "# О проекте\n");
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame(['/about/'], $report->written);
+        self::assertSame(9, $report->reused);
+        self::assertFileExists($this->path('site/var/cache.json'));
+    }
+
+    public function testIncrementalDemoRebuildsTheListingOfAnEditedPost(): void
+    {
+        $this->demoConfig(incremental: true);
+        (new SiteGenerator($this->config()))->build();
+
+        $this->write('site/content/blog/hello/title.md', "# Hello again\n");
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        // the post itself and the three blog listing pages show its title
+        self::assertSame(
+            ['/blog/', '/blog/page/2/', '/blog/page/3/', '/blog/hello/'],
+            $report->written
+        );
+        self::assertSame(6, $report->reused);
+    }
+
+    public function testIncrementalDemoRebuildsEveryPageAfterAPartialChange(): void
+    {
+        $this->demoConfig(incremental: true);
+        (new SiteGenerator($this->config()))->build();
+
+        $this->write('site/templates/partials/site-nav.html', "<nav class=\"site-nav\">new</nav>\n");
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertCount(10, $report->written);
+        self::assertSame(0, $report->reused);
+    }
+
+    public function testIncrementalDemoRebuildsAfterARoutesChange(): void
+    {
+        $this->demoConfig(incremental: true);
+        (new SiteGenerator($this->config()))->build();
+
+        $this->write('site/routes.yaml', $this->read('site/routes.yaml') . "\n# changed\n");
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertCount(10, $report->written);
+        self::assertSame(0, $report->reused);
+    }
+
     public function testCliBuildsTheDemoSite(): void
     {
         $this->demoConfig();
@@ -219,7 +296,7 @@ final class SiteBuildTest extends TestCase
     /**
      * Copies the demo fixture into "site" and optionally layers the broken cases on top.
      */
-    private function demoConfig(bool $failing = false): SiteConfig
+    private function demoConfig(bool $failing = false, bool $incremental = false): SiteConfig
     {
         $this->copyFixture('demo', $this->path('site'));
 
@@ -227,6 +304,25 @@ final class SiteBuildTest extends TestCase
             $this->copyFixture('failing', $this->path('site'));
         }
 
+        if ($incremental) {
+            $this->write('site/config.php', <<<'PHP'
+                <?php
+
+                return [
+                    'content_dir' => __DIR__ . '/content',
+                    'templates_dir' => __DIR__ . '/templates',
+                    'output_dir' => __DIR__ . '/build',
+                    'assets_dir' => __DIR__ . '/static',
+                    'incremental' => true,
+                ];
+                PHP);
+        }
+
+        return $this->config();
+    }
+
+    private function config(): SiteConfig
+    {
         return SiteConfig::fromFile($this->path('site/config.php'));
     }
 

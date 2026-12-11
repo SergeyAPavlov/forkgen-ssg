@@ -1,0 +1,261 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ForkGen\Generate;
+
+use ForkGen\Config\SiteConfig;
+use ForkGen\Content\ContentDirectory;
+use ForkGen\Content\Page;
+use ForkGen\Content\SiteTree;
+use ForkGen\Content\SourcePath;
+use ForkGen\Content\Subdirectories;
+use ForkGen\Render\TemplateScanner;
+use ForkGen\Schema\BlockDefinition;
+use ForkGen\Schema\Route;
+
+/**
+ * Content key of a page for the incremental build (docs/spec.md, section 19.3).
+ *
+ * The key is a SHA-256 over sorted dependency lines: the fields of the page directory, of
+ * every block source directory and of every repeater item, the block templates with their
+ * include closure, and routes.yaml (routes, vars, sort keys, pagination). Paths make the
+ * lines unique, contents make the key change as soon as anything the page can read changes.
+ *
+ * The dependency set is a superset of what the render actually reads: a repeater
+ * contributes every field of every item, so a page may be rebuilt although its HTML would
+ * have been identical, but a stale page is never reused.
+ *
+ * A page whose render depends on the build moment — `now` or a directory mtime in a used
+ * template, `sort: dir.mtime` in a repeater — gets no key: such HTML cannot be predicted
+ * from content, so the page is rebuilt every time (reason "uses now" in the report).
+ */
+final class PageFingerprint
+{
+    /**
+     * Version of the material; raising it invalidates every cached key.
+     */
+    public const VERSION = 1;
+
+    /**
+     * Include nesting limit of section 19.2; a cycle stops at the same depth.
+     */
+    private const MAX_DEPTH = 16;
+
+    /** @var array<string, string|null> absolute path => contents, null when unreadable */
+    private array $contents = [];
+
+    /** @var array<string, bool> absolute path of a template => renders the build moment */
+    private array $buildTime = [];
+
+    /** @var array<string, array{key: string, cacheable: bool}> */
+    private array $memo = [];
+
+    public function __construct(
+        private readonly SiteConfig $config,
+        private readonly SiteTree $tree,
+    ) {
+    }
+
+    /**
+     * @return array{key: string, cacheable: bool} cacheable is false for a page that
+     *                                            depends on the build moment
+     */
+    public function of(Page $page, Route $route): array
+    {
+        $url = $page->url();
+
+        if (isset($this->memo[$url])) {
+            return $this->memo[$url];
+        }
+
+        $lines = ['fingerprint ' . self::VERSION];
+        $cacheable = true;
+
+        $routes = $this->hash($this->config->routesFile);
+
+        if ($routes === null) {
+            $cacheable = false;
+        }
+
+        $lines[] = 'routes ' . ($routes ?? 'missing');
+
+        $pageDirectory = $this->tree->directory($page->relative);
+
+        if ($pageDirectory !== null) {
+            $this->addFields($lines, $pageDirectory);
+        }
+
+        foreach ($route->blocks as $block) {
+            $directories = $this->directories($page, $block);
+
+            if ($directories === null) {
+                // The block fails at render; nothing to depend on.
+                continue;
+            }
+
+            foreach ($directories as $directory) {
+                $this->addFields($lines, $directory);
+            }
+
+            if ($block->repeats && $block->sort === 'dir.mtime') {
+                $cacheable = false;
+            }
+
+            foreach (self::blockTemplates($block) as $template) {
+                $cacheable = $this->addTemplate($lines, $template) && $cacheable;
+            }
+        }
+
+        sort($lines, SORT_STRING);
+
+        $this->memo[$url] = [
+            'key' => hash('sha256', implode("\n", $lines)),
+            'cacheable' => $cacheable,
+        ];
+
+        return $this->memo[$url];
+    }
+
+    /**
+     * Directories a block reads: its own source directory, or the items of a repeater.
+     * Null when the path escapes the root or points at a missing directory.
+     *
+     * @return list<ContentDirectory>|null
+     */
+    private function directories(Page $page, BlockDefinition $block): ?array
+    {
+        $relative = SourcePath::resolve($page->relative, $block->path);
+        $base = $relative === null ? null : $this->tree->directory($relative);
+
+        if ($base === null) {
+            return null;
+        }
+
+        return $block->repeats ? Subdirectories::of($this->tree, $base) : [$base];
+    }
+
+    /**
+     * Template names of a block: the item template, the wrapper and the empty state. A
+     * field block has no template.
+     *
+     * @return list<string>
+     */
+    private static function blockTemplates(BlockDefinition $block): array
+    {
+        $names = [];
+
+        foreach ([$block->template, $block->wrap, $block->empty] as $name) {
+            if ($name !== null) {
+                $names[] = $name;
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param list<string> $lines
+     */
+    private function addFields(array &$lines, ContentDirectory $directory): void
+    {
+        foreach ($directory->fields as $field) {
+            $lines[] = sprintf(
+                'content %s %s',
+                $this->display($field->file),
+                $this->hash($field->file) ?? 'missing'
+            );
+        }
+    }
+
+    /**
+     * Adds a template and its include closure to the material and reports whether the
+     * closure is independent of the build moment.
+     *
+     * @param list<string> $lines
+     */
+    private function addTemplate(array &$lines, string $name): bool
+    {
+        $cacheable = true;
+        $seen = [];
+
+        /** @var list<array{0: string, 1: int}> $queue template name and its depth */
+        $queue = [[$name, 0]];
+
+        while ($queue !== []) {
+            [$current, $depth] = array_shift($queue);
+
+            if (isset($seen[$current])) {
+                continue;
+            }
+
+            $seen[$current] = true;
+
+            $file = $this->config->templateFile($current);
+            $hash = $this->hash($file);
+
+            $lines[] = sprintf('template %s %s', $current, $hash ?? 'missing');
+
+            if ($hash === null) {
+                continue;
+            }
+
+            if ($this->usesBuildTime($file)) {
+                $cacheable = false;
+            }
+
+            if ($depth >= self::MAX_DEPTH) {
+                continue;
+            }
+
+            foreach (TemplateScanner::includes((string) $this->contents($file)) as $include) {
+                $queue[] = [$include, $depth + 1];
+            }
+        }
+
+        return $cacheable;
+    }
+
+    private function usesBuildTime(string $file): bool
+    {
+        if (!isset($this->buildTime[$file])) {
+            $source = $this->contents($file);
+
+            $this->buildTime[$file] = $source !== null && TemplateScanner::usesBuildTime($source);
+        }
+
+        return $this->buildTime[$file];
+    }
+
+    private function hash(string $file): ?string
+    {
+        $contents = $this->contents($file);
+
+        return $contents === null ? null : hash('sha256', $contents);
+    }
+
+    private function contents(string $file): ?string
+    {
+        if (!array_key_exists($file, $this->contents)) {
+            $contents = is_file($file) ? file_get_contents($file) : false;
+
+            $this->contents[$file] = $contents === false ? null : $contents;
+        }
+
+        return $this->contents[$file];
+    }
+
+    /**
+     * Path of a content file below the content root, so the key does not depend on where
+     * the site lives (the cache itself stays local, see section 20).
+     */
+    private function display(string $file): string
+    {
+        $root = str_replace('\\', '/', rtrim($this->config->contentDir, '/\\'));
+        $normalized = str_replace('\\', '/', $file);
+
+        return str_starts_with($normalized, $root . '/')
+            ? substr($normalized, strlen($root) + 1)
+            : $normalized;
+    }
+}

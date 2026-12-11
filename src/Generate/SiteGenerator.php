@@ -25,7 +25,7 @@ use SplFileInfo;
 use Throwable;
 
 /**
- * Builds the site of the 0.2 model (docs/spec.md, sections 10 and 13).
+ * Builds the site of the 0.3 model (docs/spec.md, sections 10, 13 and 19.3).
  *
  * Validation runs first and completely: a broken config, routes file, content name or
  * template stops the build before anything is cleaned or written (section 12.1). Then
@@ -34,6 +34,13 @@ use Throwable;
  * error lands in BuildReport::failures() and the CLI returns 1.
  * Assets are copied after the pages: content files keep their relative path, the assets
  * directory lands in "<output>/<basename>/" (sections 10.2 and 10.3).
+ *
+ * The 0.3 incremental build (section 19.3) works after validation: when "incremental" is
+ * on, every page gets a content key from PageFingerprint, and a page whose key and output
+ * file are unchanged is not forked at all — it is reported as "unchanged" in
+ * BuildReport::skipped. Pages that read the build moment ("uses now") are rebuilt every
+ * time. The cache is written after the pages, so an interrupted build keeps the previous
+ * one and the next build simply renders more.
  */
 final class SiteGenerator
 {
@@ -109,7 +116,26 @@ final class SiteGenerator
 
         $this->prepareDirectory($this->config->outputDir);
 
+        $cache = $this->config->incremental ? BuildCache::load($this->config->cacheDirectory()) : null;
+        $fingerprints = new PageFingerprint($this->config, $tree);
+
+        /** @var array<string, string> $skipped path => reason */
+        $skipped = [];
+
+        foreach ($tree->skipped as $path) {
+            $skipped[$path] = BuildReport::SKIP_NO_ROUTE;
+        }
+
         $tasks = [];
+
+        /** @var array<string, true> $reused pages served from the cache */
+        $reused = [];
+
+        /** @var array<string, string> $keys page path => content key to keep */
+        $keys = [];
+
+        /** @var array<string, string> $pageKeys page path => content key of this build */
+        $pageKeys = [];
 
         foreach ($tree->pages as $page) {
             $route = $schema->routeFor($page->path);
@@ -119,6 +145,28 @@ final class SiteGenerator
                     'Page "%s" has no route; the content tree and the schema disagree.',
                     $page->url()
                 ));
+            }
+
+            $fingerprint = $fingerprints->of($page, $route);
+
+            if ($cache !== null) {
+                if ($fingerprint['cacheable'] && $cache->isFresh(
+                    $page->url(),
+                    $fingerprint['key'],
+                    $page->outputFile($this->config->outputDir)
+                )) {
+                    $skipped[$page->url()] = BuildReport::SKIP_UNCHANGED;
+                    $reused[$page->url()] = true;
+                    $keys[$page->url()] = $fingerprint['key'];
+
+                    continue;
+                }
+
+                if (!$fingerprint['cacheable']) {
+                    $skipped[$page->url()] = BuildReport::SKIP_USES_NOW;
+                } else {
+                    $pageKeys[$page->url()] = $fingerprint['key'];
+                }
             }
 
             $key = ForkKey::of($page->forkKey());
@@ -141,6 +189,14 @@ final class SiteGenerator
 
         foreach ($tree->pages as $page) {
             $sources[$page->url()] = $this->displayDirectory($page->relative);
+
+            if (isset($reused[$page->url()])) {
+                // A reused page still owns its file: an asset must not overwrite it.
+                $files[self::comparablePath($page->outputFile($this->config->outputDir))] = true;
+
+                continue;
+            }
+
             $result = $results->get($page->forkKey());
 
             if (!$result->isSuccess()) {
@@ -156,6 +212,15 @@ final class SiteGenerator
             $this->write($file, (string) $result->value);
             $files[self::comparablePath($file)] = true;
             $written[] = $page->url();
+
+            if (isset($pageKeys[$page->url()])) {
+                $keys[$page->url()] = $pageKeys[$page->url()];
+            }
+        }
+
+        if ($cache !== null) {
+            $cache->keep($keys);
+            $cache->save();
         }
 
         $this->copyAssets($tree, $files);
@@ -167,8 +232,9 @@ final class SiteGenerator
             seconds: (hrtime(true) - $startedAt) / 1_000_000_000,
             forkCount: $this->forkJoin->repository()->count(),
             sources: $sources,
-            skipped: $tree->skipped,
+            skipped: $skipped,
             warnings: $tree->warnings,
+            reused: $cache === null ? null : count($reused),
         );
     }
 
@@ -291,16 +357,27 @@ final class SiteGenerator
     }
 
     /**
-     * Removes the output directory before the build (section 10.4).
+     * Removes the output directory before the build (section 10.4). The cache of the
+     * incremental build goes with it (section 19.3), also when the output directory is
+     * already gone.
      */
     private function clean(): void
     {
         $target = $this->config->outputDir;
 
-        if (!is_dir($target)) {
-            return;
+        if (is_dir($target)) {
+            $this->cleanOutput($target);
         }
 
+        BuildCache::clear($this->config->cacheDirectory());
+    }
+
+    /**
+     * Removes the output directory after the safety checks of section 10.4, so a
+     * dangerous `output_dir` never costs the cache.
+     */
+    private function cleanOutput(string $target): void
+    {
         $real = realpath($target) ?: $target;
         $workingDirectory = realpath((string) getcwd()) ?: (string) getcwd();
 

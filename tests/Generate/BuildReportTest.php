@@ -47,7 +47,7 @@ final class BuildReportTest extends TestCase
             seconds: 0.005,
             forkCount: 3,
             sources: ['/blog/hello/' => 'content/blog/hello'],
-            skipped: ['/drafts/'],
+            skipped: ['/drafts/' => BuildReport::SKIP_NO_ROUTE],
             warnings: ['route "/shop/**" matched nothing'],
         );
 
@@ -114,6 +114,39 @@ final class BuildReportTest extends TestCase
                 . ' (templates/partials/nav.html): Undefined placeholder "menu" in "templates/partials/nav.html".',
             $report->summary()
         );
+    }
+
+    public function testSummaryPrintsReusedCountsAndSkipReasons(): void
+    {
+        $report = new BuildReport(
+            pageCount: 3,
+            written: ['/blog/hello/'],
+            failures: [],
+            seconds: 0.010,
+            forkCount: 1,
+            skipped: [
+                '/' => BuildReport::SKIP_UNCHANGED,
+                '/about/' => BuildReport::SKIP_USES_NOW,
+                '/notes/' => BuildReport::SKIP_NO_ROUTE,
+            ],
+            reused: 1,
+        );
+
+        self::assertSame(implode(PHP_EOL, [
+            'Built 1 of 3 page(s) in 0.010 s (forks: 1, reused: 1).',
+            'skipped:',
+            '  / (unchanged)',
+            '  /about/ (uses now)',
+            '  /notes/ (no route)',
+        ]), $report->summary());
+    }
+
+    public function testSummaryWithoutIncrementalHasNoReusedCount(): void
+    {
+        $report = new BuildReport(1, ['/'], [], 0.001, 1);
+
+        self::assertNull($report->reused);
+        self::assertSame('Built 1 of 1 page(s) in 0.001 s (forks: 1).', $report->summary());
     }
 
     public function testSummaryWithoutFailuresHasOneLine(): void

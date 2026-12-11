@@ -11,7 +11,9 @@ use ForkGen\Exceptions\ForkGenException;
  *
  * The 0.2 config holds machine paths and build settings only (docs/spec.md, section 2):
  * content_dir, templates_dir and output_dir are required; routes_file defaults to
- * "routes.yaml" next to the config file; assets_dir and env are optional.
+ * "routes.yaml" next to the config file; assets_dir and env are optional. The 0.3
+ * incremental build adds "incremental" (default false) and "cache_dir" (default "var"
+ * next to the config file).
  *
  * Relative paths are resolved against the directory of the config file, so a site
  * directory can be moved without changes. Unknown keys are rejected: a typo must not
@@ -22,11 +24,25 @@ final class SiteConfig
 {
     public const DEFAULT_ROUTES_FILE = 'routes.yaml';
 
+    public const DEFAULT_CACHE_DIR = 'var';
+
     /** @var list<string> keys allowed in the config file */
-    public const KEYS = ['content_dir', 'templates_dir', 'output_dir', 'routes_file', 'assets_dir', 'env'];
+    public const KEYS = [
+        'content_dir',
+        'templates_dir',
+        'output_dir',
+        'routes_file',
+        'assets_dir',
+        'env',
+        'incremental',
+        'cache_dir',
+    ];
 
     /**
      * @param list<string> $env names of environment variables exposed as env.NAME
+     * @param bool         $incremental reuse pages whose content key did not change;
+     *                                  cache_dir is resolved by fromFile() and falls back
+     *                                  to "var" next to routes_file when built by hand
      */
     public function __construct(
         public readonly string $contentDir,
@@ -35,7 +51,20 @@ final class SiteConfig
         public readonly string $routesFile,
         public readonly ?string $assetsDir = null,
         public readonly array $env = [],
+        public readonly bool $incremental = false,
+        public readonly ?string $cacheDir = null,
     ) {
+    }
+
+    /**
+     * Cache directory of the incremental build (docs/spec.md, section 19.3): "cache_dir",
+     * or "var" next to the config file. fromFile() always resolves it.
+     */
+    public function cacheDirectory(): string
+    {
+        return $this->cacheDir !== null && $this->cacheDir !== ''
+            ? $this->cacheDir
+            : dirname($this->routesFile) . DIRECTORY_SEPARATOR . self::DEFAULT_CACHE_DIR;
     }
 
     public static function fromFile(string $file): self
@@ -69,14 +98,17 @@ final class SiteConfig
         $routesFile = self::optionalPath($data, 'routes_file', $file, $baseDir, $errors)
             ?? self::resolve($baseDir, self::DEFAULT_ROUTES_FILE);
         $assetsDir = self::optionalPath($data, 'assets_dir', $file, $baseDir, $errors);
+        $cacheDir = self::optionalPath($data, 'cache_dir', $file, $baseDir, $errors)
+            ?? self::resolve($baseDir, self::DEFAULT_CACHE_DIR);
         $env = self::envList($data, $file, $errors);
+        $incremental = self::flag($data, 'incremental', $file, $errors);
 
         self::requireDirectory($contentDir, $errors);
         self::requireDirectory($templatesDir, $errors);
         self::requireDirectory($assetsDir, $errors);
 
         if ($contentDir !== null && $templatesDir !== null && $outputDir !== null) {
-            self::checkLocations($contentDir, $templatesDir, $assetsDir, $outputDir, $errors);
+            self::checkLocations($contentDir, $templatesDir, $assetsDir, $outputDir, $cacheDir, $errors);
         }
 
         if ($errors !== []) {
@@ -90,6 +122,8 @@ final class SiteConfig
             routesFile: $routesFile,
             assetsDir: $assetsDir,
             env: $env,
+            incremental: $incremental,
+            cacheDir: $cacheDir,
         );
     }
 
@@ -175,6 +209,29 @@ final class SiteConfig
     }
 
     /**
+     * Strict boolean flag: a value like "true" or 1 must not enable the cache silently.
+     *
+     * @param array<mixed> $data
+     * @param list<string> $errors
+     */
+    private static function flag(array $data, string $key, string $file, array &$errors): bool
+    {
+        if (!array_key_exists($key, $data)) {
+            return false;
+        }
+
+        $value = $data[$key];
+
+        if (!is_bool($value)) {
+            $errors[] = sprintf('Site config "%s" requires a boolean "%s".', $file, $key);
+
+            return false;
+        }
+
+        return $value;
+    }
+
+    /**
      * @param list<string> $errors
      */
     private static function requireDirectory(?string $directory, array &$errors): void
@@ -185,8 +242,9 @@ final class SiteConfig
     }
 
     /**
-     * Location invariants of docs/spec.md, section 2: the output directory must not
-     * overlap the sources, and the sources must not be nested in each other.
+     * Location invariants of docs/spec.md, sections 2 and 19.3: the output directory and
+     * the cache directory must not overlap the sources, the sources must not be nested in
+     * each other, and --clean must never touch the cache or the sources at once.
      *
      * @param list<string> $errors
      */
@@ -195,6 +253,7 @@ final class SiteConfig
         string $templatesDir,
         ?string $assetsDir,
         string $outputDir,
+        ?string $cacheDir,
         array &$errors,
     ): void {
         /** @var array<string, string> $sources */
@@ -225,6 +284,23 @@ final class SiteConfig
                 || self::isInside($sources[$second], $sources[$first])
             ) {
                 $errors[] = sprintf('%s and %s must not be nested.', $first, $second);
+            }
+        }
+
+        if ($cacheDir === null) {
+            return;
+        }
+
+        /** @var array<string, string> $locations */
+        $locations = ['output_dir' => $outputDir] + $sources;
+
+        foreach ($locations as $key => $directory) {
+            if (self::isInside($directory, $cacheDir)) {
+                $errors[] = sprintf('cache_dir must not be inside %s.', $key);
+            }
+
+            if (self::isInside($cacheDir, $directory)) {
+                $errors[] = sprintf('%s must not be inside cache_dir.', $key);
             }
         }
     }

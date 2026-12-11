@@ -1,5 +1,6 @@
 /vendor/
 /build/
+/site/var/
 /.phpunit.cache/
 /.phpunit.result.cache
 /phpunit.xml

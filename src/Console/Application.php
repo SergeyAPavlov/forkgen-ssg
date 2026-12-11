@@ -21,7 +21,7 @@ final class Application
 {
     public const NAME = 'forkgen';
 
-    public const VERSION = '0.2.0';
+    public const VERSION = '0.3.0';
 
     private const FLAGS = ['clean'];
 
@@ -101,7 +101,7 @@ final class Application
             '',
             'Options:',
             '  --config=PATH  site config file (default: site/config.php)',
-            '  --clean        remove the output directory before the build',
+            '  --clean        remove the output directory and the build cache before the build',
             '  --now=VALUE    build moment for reproducible output, e.g. 2026-01-01T00:00:00Z',
             '  --version, -V  shows the version',
             '',
