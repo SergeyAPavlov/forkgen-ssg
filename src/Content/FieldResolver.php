@@ -12,7 +12,9 @@ use ForkGen\Schema\Schema;
  * Resolves field names and built-in values for a block (docs/spec.md, sections 6 and 8).
  *
  * Order: built-in value, field file, fenced div, error. A field is read once per build
- * and cached, so repeated references do not re-parse Markdown.
+ * and cached, so repeated references do not re-parse Markdown. "site.base_path" is a
+ * built-in value that shadows a var of the same name: the schema rejects such a var
+ * (docs/spec.md, sections 8 and 22.4).
  */
 final class FieldResolver
 {
@@ -123,6 +125,10 @@ final class FieldResolver
 
         if (str_starts_with($name, 'site.')) {
             $key = substr($name, 5);
+
+            if ($key === 'base_path') {
+                return $this->config->basePath;
+            }
 
             if ($key !== '' && array_key_exists($key, $this->schema->vars)) {
                 return self::scalar($this->schema->vars[$key]);

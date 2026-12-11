@@ -109,6 +109,17 @@ final class FieldResolverTest extends TestCase
         self::assertSame('ForkGen demo', $resolver->html('site.title', $scope));
         self::assertSame('Sergey', $resolver->html('site.author.name', $scope));
         self::assertSame('true', $resolver->html('site.published', $scope));
+        self::assertSame('/', $resolver->html('site.base_path', $scope));
+    }
+
+    public function testSiteBasePathComesFromTheConfig(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+        $resolver = $this->resolver([], ["'base_path' => 'demo',"]);
+        $scope = $this->scope('post');
+
+        self::assertSame('/demo/', $resolver->html('site.base_path', $scope));
+        self::assertSame('/demo/', $resolver->text('site.base_path', $scope));
     }
 
     public function testUndefinedSiteVariableThrows(): void
@@ -298,7 +309,7 @@ final class FieldResolverTest extends TestCase
         $this->resolver()->html('site', $this->scope('post'));
     }
 
-    private function resolver(array $env = []): FieldResolver
+    private function resolver(array $env = [], array $config = []): FieldResolver
     {
         $this->directory('site/content');
         $this->directory('site/templates');
@@ -320,16 +331,19 @@ final class FieldResolverTest extends TestCase
                 blocks:
                   - { name: body }
             YAML);
-        $this->write('site/config.php', sprintf(<<<'PHP'
-            <?php
 
-            return [
-                'content_dir' => __DIR__ . '/content',
-                'templates_dir' => __DIR__ . '/templates',
-                'output_dir' => __DIR__ . '/../build',
-                'env' => %s,
-            ];
-            PHP, var_export($env, true)));
+        $lines = [
+            "'content_dir' => __DIR__ . '/content',",
+            "'templates_dir' => __DIR__ . '/templates',",
+            "'output_dir' => __DIR__ . '/../build',",
+            "'env' => " . var_export($env, true) . ',',
+        ];
+
+        foreach ($config as $line) {
+            $lines[] = $line;
+        }
+
+        $this->write('site/config.php', "<?php\n\nreturn [\n    " . implode("\n    ", $lines) . "\n];\n");
 
         $config = SiteConfig::fromFile($this->path('site/config.php'));
         $schema = (new SchemaLoader($config))->load();

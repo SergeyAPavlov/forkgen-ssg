@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ForkGen\Tests\Config;
 
 use ForkGen\Config\SiteConfig;
+use ForkGen\Config\UrlStyle;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Tests\Support\TempDirectory;
 use PHPUnit\Framework\TestCase;
@@ -375,22 +376,164 @@ final class SiteConfigTest extends TestCase
         SiteConfig::fromFile($this->path('config.php'));
     }
 
-    private function writeConfig(string $content, string $templates, string $output): string
+    public function testBasePathDefaultsToTheRootAndAbsoluteUrlStyle(): void
     {
-        return $this->write('config.php', sprintf(
-            <<<'PHP'
-                <?php
+        $this->directory('content');
+        $this->directory('templates');
 
-                return [
-                    'content_dir' => %s,
-                    'templates_dir' => %s,
-                    'output_dir' => %s,
-                ];
-                PHP,
-            var_export($content, true),
-            var_export($templates, true),
-            var_export($output, true),
-        ));
+        $config = SiteConfig::fromFile($this->writeConfig('content', 'templates', 'build'));
+
+        self::assertSame('/', $config->basePath);
+        self::assertSame(UrlStyle::Absolute, $config->urlStyle);
+    }
+
+    public function testNormalizesBasePath(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $cases = [
+            'my-site' => '/my-site/',
+            '/deep/my-site/' => '/deep/my-site/',
+            '/' => '/',
+            './x/' => '/x/',
+            'v1.0~beta' => '/v1.0~beta/',
+        ];
+
+        foreach ($cases as $given => $expected) {
+            $config = SiteConfig::fromFile($this->writeConfig('content', 'templates', 'build', [
+                "'base_path' => " . var_export($given, true) . ',',
+            ]));
+
+            self::assertSame($expected, $config->basePath, $given);
+        }
+    }
+
+    public function testBasePathMustBeANonEmptyString(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'base_path' => 42,"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('requires a non-empty string "base_path"');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testBasePathRejectsUnsafeValues(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $cases = [
+            '/a/../b/' => '".." is not allowed',
+            '/a//b/' => '"//" is not allowed',
+            'my-site\\sub' => 'use "/" as the separator',
+            '/My-Site/' => 'only lowercase letters, digits, "-", "_", "." and "~" are allowed in "My-Site"',
+        ];
+
+        foreach ($cases as $given => $message) {
+            $file = $this->writeConfig('content', 'templates', 'build', [
+                "'base_path' => " . var_export($given, true) . ',',
+            ]);
+
+            try {
+                SiteConfig::fromFile($file);
+                self::fail(sprintf('Expected a config error for "%s".', $given));
+            } catch (ForkGenException $error) {
+                self::assertStringContainsString($message, $error->getMessage(), $given);
+            }
+        }
+    }
+
+    public function testUrlStyleIsRead(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $cases = [
+            'absolute' => UrlStyle::Absolute,
+            'relative' => UrlStyle::Relative,
+            'file' => UrlStyle::File,
+        ];
+
+        foreach ($cases as $given => $expected) {
+            $config = SiteConfig::fromFile($this->writeConfig('content', 'templates', 'build', [
+                "'url_style' => '" . $given . "',",
+            ]));
+
+            self::assertSame($expected, $config->urlStyle, $given);
+        }
+    }
+
+    public function testUnknownUrlStyleThrows(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'url_style' => 'deep',"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Unknown "url_style" "deep" (known: absolute, relative, file).');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testUrlStyleMustBeAString(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'url_style' => true,"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('requires a string "url_style"');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testBasePathRequiresAbsoluteUrlStyle(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        foreach (['relative', 'file'] as $style) {
+            $file = $this->writeConfig('content', 'templates', 'build', [
+                "'base_path' => '/my-site/',",
+                "'url_style' => '" . $style . "',",
+            ]);
+
+            try {
+                SiteConfig::fromFile($file);
+                self::fail(sprintf('Expected a config error for "url_style: %s".', $style));
+            } catch (ForkGenException $error) {
+                self::assertStringContainsString(
+                    '"base_path" requires "url_style: absolute"',
+                    $error->getMessage(),
+                    $style
+                );
+            }
+        }
+    }
+
+    /**
+     * @param list<string> $extra additional entries, already written as PHP lines
+     */
+    private function writeConfig(string $content, string $templates, string $output, array $extra = []): string
+    {
+        $lines = [
+            "'content_dir' => " . var_export($content, true) . ',',
+            "'templates_dir' => " . var_export($templates, true) . ',',
+            "'output_dir' => " . var_export($output, true) . ',',
+        ];
+
+        foreach ($extra as $line) {
+            $lines[] = $line;
+        }
+
+        return $this->write('config.php', "<?php\n\nreturn [\n    " . implode("\n    ", $lines) . "\n];\n");
     }
 
     private function directory(string $relative): string

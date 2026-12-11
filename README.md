@@ -257,8 +257,11 @@ composer test
 `repeat: page`, `page.number`/`page.total`), nested forks (`{{ include "partials/site-head" }}`
 renders a child fork) and incremental builds (`incremental`, `cache_dir`, `reused`).
 
-Next is 0.4: link addressing — `base_path` and/or relative URLs, so that `output_dir` works
-from `file://` and from any subdirectory of a domain (section 22).
+Next is 0.4: link addressing — `base_path`, relative URLs (`url_style: relative`) and
+`file://` builds (`url_style: file`), so that `output_dir` works from a subdirectory of a
+domain and from a double-click on `index.html` (section 22). The config keys `base_path`,
+`url_style` and the built-in value `site.base_path` are in place and validated; the URL
+conversion itself lands in the next stage.
 
 Not planned yet: tags and archives, RSS/sitemap/404, `serve`/watch, i18n, plugins and events,
 asset minification and hashed filenames, composite addressing (`file.item`), nested

@@ -38,6 +38,12 @@ final class SchemaLoader
 
     private const RESERVED_NAMES = ['site', 'dir', 'env', 'now', 'item', 'page'];
 
+    /**
+     * Top-level var names owned by built-in values (docs/spec.md, section 8): a var
+     * "base_path" would be shadowed by "site.base_path", so it is rejected instead.
+     */
+    private const RESERVED_VARS = ['base_path'];
+
     private const DIR_SORT_KEYS = ['dir.name', 'dir.path', 'dir.url', 'dir.mtime'];
 
     /** @var list<string> */
@@ -177,6 +183,17 @@ final class SchemaLoader
             }
 
             $path = $prefix === '' ? $key : $prefix . '.' . $key;
+
+            if ($prefix === '' && in_array($key, self::RESERVED_VARS, true)) {
+                $this->errors[] = sprintf(
+                    'Variable "%s" in "%s" is reserved by the built-in value "site.%s".',
+                    $key,
+                    $file,
+                    $key
+                );
+
+                continue;
+            }
 
             if (is_array($leaf)) {
                 if (array_is_list($leaf) || $leaf === []) {

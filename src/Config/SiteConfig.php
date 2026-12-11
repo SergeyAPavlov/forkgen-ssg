@@ -14,7 +14,9 @@ use ForkGen\Support\Path;
  * content_dir, templates_dir and output_dir are required; routes_file defaults to
  * "routes.yaml" next to the config file; assets_dir and env are optional. The 0.3
  * incremental build adds "incremental" (default false) and "cache_dir" (default "var"
- * next to the config file).
+ * next to the config file). The 0.4 link addressing adds "base_path" (default "/", the
+ * URL prefix of a build deployed below the domain root) and "url_style" (default
+ * "absolute"; section 22.3).
  *
  * Relative paths are resolved against the directory of the config file, so a site
  * directory can be moved without changes. Unknown keys are rejected: a typo must not
@@ -37,6 +39,8 @@ final class SiteConfig
         'env',
         'incremental',
         'cache_dir',
+        'base_path',
+        'url_style',
     ];
 
     /**
@@ -44,6 +48,9 @@ final class SiteConfig
      * @param bool         $incremental reuse pages whose content key did not change;
      *                                  cache_dir is resolved by fromFile() and falls back
      *                                  to "var" next to routes_file when built by hand
+     * @param string       $basePath    URL prefix of the site ("/" or "/my-site/"), the
+     *                                  value behind site.base_path (section 22.3)
+     * @param UrlStyle     $urlStyle    link form written into HTML (section 22.3)
      */
     public function __construct(
         public readonly string $contentDir,
@@ -54,6 +61,8 @@ final class SiteConfig
         public readonly array $env = [],
         public readonly bool $incremental = false,
         public readonly ?string $cacheDir = null,
+        public readonly string $basePath = '/',
+        public readonly UrlStyle $urlStyle = UrlStyle::Absolute,
     ) {
     }
 
@@ -103,6 +112,12 @@ final class SiteConfig
             ?? self::resolve($baseDir, self::DEFAULT_CACHE_DIR);
         $env = self::envList($data, $file, $errors);
         $incremental = self::flag($data, 'incremental', $file, $errors);
+        $basePath = self::basePath($data, $file, $errors);
+        $urlStyle = self::urlStyle($data, $file, $errors);
+
+        if ($urlStyle !== UrlStyle::Absolute && $basePath !== '/') {
+            $errors[] = '"base_path" requires "url_style: absolute" ("relative" and "file" build links from the current page).';
+        }
 
         self::requireDirectory($contentDir, $errors);
         self::requireDirectory($templatesDir, $errors);
@@ -125,6 +140,8 @@ final class SiteConfig
             env: $env,
             incremental: $incremental,
             cacheDir: $cacheDir,
+            basePath: $basePath,
+            urlStyle: $urlStyle,
         );
     }
 
@@ -230,6 +247,109 @@ final class SiteConfig
         }
 
         return $value;
+    }
+
+    /**
+     * "base_path": URL prefix of a build deployed below the domain root (docs/spec.md,
+     * sections 2 and 22.3). The value is normalized to "/my-site/": slashes are added,
+     * "/" stays the site root. ".." would escape the prefix, "//" would turn the link
+     * into a protocol-relative one, and characters outside the URL-safe set are rejected
+     * instead of being percent-encoded silently.
+     *
+     * @param array<mixed> $data
+     * @param list<string> $errors
+     */
+    private static function basePath(array $data, string $file, array &$errors): string
+    {
+        if (!array_key_exists('base_path', $data)) {
+            return '/';
+        }
+
+        $value = $data['base_path'];
+
+        if (!is_string($value) || trim($value) === '') {
+            $errors[] = sprintf(
+                'Site config "%s" requires a non-empty string "base_path"; use "/" for the site root.',
+                $file
+            );
+
+            return '/';
+        }
+
+        $path = trim($value);
+
+        if (str_contains($path, '\\')) {
+            $errors[] = sprintf('Invalid "base_path" "%s": use "/" as the separator.', $path);
+
+            return '/';
+        }
+
+        if (preg_match('#//#', $path) === 1) {
+            $errors[] = sprintf('Invalid "base_path" "%s": "//" is not allowed.', $path);
+
+            return '/';
+        }
+
+        $segments = [];
+
+        foreach (explode('/', trim($path, '/')) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+
+            if ($segment === '..') {
+                $errors[] = sprintf('Invalid "base_path" "%s": ".." is not allowed.', $path);
+
+                return '/';
+            }
+
+            if (preg_match('/^[\p{Ll}\p{Nd}_.~-]+$/u', $segment) !== 1) {
+                $errors[] = sprintf(
+                    'Invalid "base_path" "%s": only lowercase letters, digits, "-", "_", "." and "~" are allowed in "%s".',
+                    $path,
+                    $segment
+                );
+
+                return '/';
+            }
+
+            $segments[] = $segment;
+        }
+
+        return $segments === [] ? '/' : '/' . implode('/', $segments) . '/';
+    }
+
+    /**
+     * "url_style": the link form written into HTML (docs/spec.md, section 22.3). An
+     * unknown value is an error, not a silent fallback to "absolute": a typo must not
+     * change the output unnoticed.
+     *
+     * @param array<mixed> $data
+     * @param list<string> $errors
+     */
+    private static function urlStyle(array $data, string $file, array &$errors): UrlStyle
+    {
+        if (!array_key_exists('url_style', $data)) {
+            return UrlStyle::Absolute;
+        }
+
+        $value = $data['url_style'];
+
+        if (!is_string($value)) {
+            $errors[] = sprintf('Site config "%s" requires a string "url_style".', $file);
+
+            return UrlStyle::Absolute;
+        }
+
+        $style = UrlStyle::tryFrom($value);
+
+        if ($style === null) {
+            $errors[] = sprintf('Unknown "url_style" "%s" (known: absolute, relative, file).', $value);
+
+            return UrlStyle::Absolute;
+        }
+
+        return $style;
     }
 
     /**

@@ -148,6 +148,21 @@ final class SchemaLoaderTest extends TestCase
             YAML);
     }
 
+    public function testVarReservedByABuiltInValueIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Variable "base_path" in');
+
+        $this->load(<<<'YAML'
+            vars:
+              base_path: /my-site/
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+            YAML);
+    }
+
     public function testUnknownTopLevelKeyIsRejected(): void
     {
         $this->expectException(ForkGenException::class);
