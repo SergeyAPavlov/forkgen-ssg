@@ -105,6 +105,21 @@ abstract class RenderTestCase extends TestCase
         return $page;
     }
 
+    /**
+     * Page of a paginated route: page 1 is the directory itself, pages 2+ live under
+     * "page/N/" (docs/spec.md, section 19.1).
+     */
+    protected function pageNumber(string $path, int $number): Page
+    {
+        foreach ($this->tree()->pagesFor(trim($path, '/')) as $page) {
+            if ($page->pagination?->number === $number) {
+                return $page;
+            }
+        }
+
+        self::fail(sprintf('Page "%s" number %d was not generated.', $path, $number));
+    }
+
     protected function templateRenderer(): TemplateRenderer
     {
         return new TemplateRenderer($this->config(), $this->resolver());

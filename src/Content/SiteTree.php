@@ -30,6 +30,10 @@ final class SiteTree
         return $this->directories[$relative] ?? null;
     }
 
+    /**
+     * The first page generated for a directory path; a paginated route yields several
+     * pages for one path, see pagesFor() (docs/spec.md, section 19.1).
+     */
     public function page(string $path): ?Page
     {
         foreach ($this->pages as $page) {
@@ -39,6 +43,25 @@ final class SiteTree
         }
 
         return null;
+    }
+
+    /**
+     * Pages generated for one content directory: one page, or one page per slice of a
+     * paginated route (docs/spec.md, section 19.1).
+     *
+     * @return list<Page>
+     */
+    public function pagesFor(string $relative): array
+    {
+        $pages = [];
+
+        foreach ($this->pages as $page) {
+            if ($page->relative === $relative) {
+                $pages[] = $page;
+            }
+        }
+
+        return $pages;
     }
 
     /**

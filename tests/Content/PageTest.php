@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ForkGen\Tests\Content;
 
 use ForkGen\Content\Page;
+use ForkGen\Content\Pagination;
 use PHPUnit\Framework\TestCase;
 
 final class PageTest extends TestCase
@@ -51,7 +52,44 @@ final class PageTest extends TestCase
         );
     }
 
-    private function page(string $relative): Page
+    public function testPaginatedPageUsesThePageSegment(): void
+    {
+        $page = $this->paginatedPage('blog', 2, 3);
+
+        self::assertSame('/blog/page/2/', $page->url());
+        self::assertSame('blog-page-2', $page->forkKey());
+        self::assertSame(
+            'build' . DIRECTORY_SEPARATOR . 'blog' . DIRECTORY_SEPARATOR . 'page' . DIRECTORY_SEPARATOR . '2'
+                . DIRECTORY_SEPARATOR . 'index.html',
+            $page->outputFile('build')
+        );
+    }
+
+    public function testFirstPageOfAPaginatedRouteKeepsTheUnpaginatedUrl(): void
+    {
+        $page = $this->paginatedPage('blog', 1, 3);
+
+        self::assertSame('/blog/', $page->url());
+        self::assertSame('blog', $page->forkKey());
+        self::assertSame(
+            'build' . DIRECTORY_SEPARATOR . 'blog' . DIRECTORY_SEPARATOR . 'index.html',
+            $page->outputFile('build')
+        );
+    }
+
+    public function testPaginationOfTheContentRootUsesThePageSegments(): void
+    {
+        $page = $this->paginatedPage('', 2, 2);
+
+        self::assertSame('/page/2/', $page->url());
+        self::assertSame('page-2', $page->forkKey());
+        self::assertSame(
+            'build' . DIRECTORY_SEPARATOR . 'page' . DIRECTORY_SEPARATOR . '2' . DIRECTORY_SEPARATOR . 'index.html',
+            $page->outputFile('build')
+        );
+    }
+
+    private function page(string $relative, ?Pagination $pagination = null): Page
     {
         $source = $relative === '' ? 'content' : 'content/' . $relative;
 
@@ -59,7 +97,13 @@ final class PageTest extends TestCase
             path: $relative === '' ? '/' : '/' . $relative,
             relative: $relative,
             source: $source,
+            pagination: $pagination,
         );
+    }
+
+    private function paginatedPage(string $relative, int $number, int $total): Page
+    {
+        return $this->page($relative, new Pagination($number, $total, $relative));
     }
 }
 

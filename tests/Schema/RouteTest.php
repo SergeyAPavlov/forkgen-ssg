@@ -73,5 +73,13 @@ final class RouteTest extends TestCase
 
         self::assertSame('/blog', $route->path);
         self::assertSame([$definition], $route->blocks);
+        self::assertNull($route->perPage);
+    }
+
+    public function testStoresPerPageOfAPaginatedRoute(): void
+    {
+        $route = new Route('/blog/', [new BlockDefinition('posts')], 2);
+
+        self::assertSame(2, $route->perPage);
     }
 }

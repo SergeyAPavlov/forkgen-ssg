@@ -280,6 +280,101 @@ final class SiteTreeLoaderTest extends TestCase
         );
     }
 
+    public function testPaginatedRouteMultipliesPages(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+
+        foreach (['a', 'b', 'c', 'd', 'e'] as $name) {
+            $this->write('site/content/blog/' . $name . '/title.md', strtoupper($name));
+        }
+
+        $tree = $this->tree(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+              - path: /blog
+                paginate: { per_page: 2 }
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: page
+            YAML);
+
+        self::assertSame(
+            ['/', '/blog', '/blog', '/blog'],
+            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+        );
+        self::assertSame(
+            ['/', '/blog/', '/blog/page/2/', '/blog/page/3/'],
+            array_map(static fn (Page $page): string => $page->url(), $tree->pages)
+        );
+        self::assertSame(
+            ['page', 'blog', 'blog-page-2', 'blog-page-3'],
+            array_map(static fn (Page $page): string => $page->forkKey(), $tree->pages)
+        );
+        self::assertCount(3, $tree->pagesFor('blog'));
+        self::assertSame(1, $tree->page('/blog')?->pagination?->number);
+
+        $last = $tree->pages[3]->pagination;
+
+        self::assertNotNull($last);
+        self::assertSame(3, $last->number);
+        self::assertSame(3, $last->total);
+        self::assertTrue($last->isLast());
+    }
+
+    public function testEmptyCollectionYieldsOnePage(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->directory('site/content/blog');
+
+        $tree = $this->tree(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - { name: body }
+              - path: /blog
+                paginate: { per_page: 2 }
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: page
+            YAML);
+
+        $pagination = $tree->page('/blog')?->pagination;
+
+        self::assertNotNull($pagination);
+        self::assertSame(1, $pagination->number);
+        self::assertSame(1, $pagination->total);
+        self::assertSame('/blog/', $pagination->url());
+    }
+
+    public function testGeneratedPageCollidesWithAForkKeyOfARealDirectory(): void
+    {
+        foreach (['a', 'b', 'c'] as $name) {
+            $this->write('site/content/blog/' . $name . '/title.md', strtoupper($name));
+        }
+
+        $this->directory('site/content/blog-page-2');
+
+        $errors = $this->errors(<<<'YAML'
+            routes:
+              - path: /blog
+                paginate: { per_page: 1 }
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: page
+              - path: /blog-page-2
+                blocks:
+                  - { name: body }
+            YAML);
+
+        self::assertCount(1, $errors);
+        self::assertStringContainsString('share the fork key "blog-page-2"', $errors[0]);
+    }
+
     public function testSymlinkedDirectoryIsRejected(): void
     {
         $this->write('site/content/title.md', 'Home');

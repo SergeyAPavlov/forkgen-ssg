@@ -101,7 +101,7 @@ final class FieldResolver
         if ($name === 'now'
             || str_starts_with($name, 'site.')
             || str_starts_with($name, 'dir.')
-            || str_starts_with($name, 'page.dir.')
+            || str_starts_with($name, 'page.')
             || str_starts_with($name, 'item.')
             || str_starts_with($name, 'env.')
         ) {
@@ -139,6 +139,10 @@ final class FieldResolver
             return $this->directoryValue('page.dir', substr($name, 9), $scope->pageDirectory);
         }
 
+        if (str_starts_with($name, 'page.')) {
+            return $this->pageValue(substr($name, 5), $scope);
+        }
+
         if (str_starts_with($name, 'item.')) {
             return $this->itemValue($name, $scope);
         }
@@ -165,6 +169,34 @@ final class FieldResolver
                 $prefix,
                 $prefix,
                 $prefix
+            )),
+        };
+    }
+
+    /**
+     * "page.number", "page.total", "page.prev_url" and "page.next_url" exist only on a
+     * paginated route (docs/spec.md, section 19.1); the URLs stay canonical here, a
+     * different link style would be applied at the render boundary (section 22).
+     */
+    private function pageValue(string $key, FieldScope $scope): string
+    {
+        $pagination = $scope->pagination;
+
+        if ($pagination === null) {
+            throw new ForkGenException(sprintf(
+                'Built-in value "page.%s" is available only on a paginated route.',
+                $key
+            ));
+        }
+
+        return match ($key) {
+            'number' => (string) $pagination->number,
+            'total' => (string) $pagination->total,
+            'prev_url' => $pagination->prevUrl(),
+            'next_url' => $pagination->nextUrl(),
+            default => throw new ForkGenException(sprintf(
+                'Undefined built-in value "page.%s" (known: page.number, page.total, page.prev_url, page.next_url).',
+                $key
             )),
         };
     }
@@ -312,6 +344,10 @@ final class FieldResolver
 
         if ($scope->inRepeater()) {
             $known[] = 'item.*';
+        }
+
+        if ($scope->pagination !== null) {
+            $known[] = 'page.*';
         }
 
         return $known;

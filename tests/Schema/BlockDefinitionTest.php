@@ -24,6 +24,7 @@ final class BlockDefinitionTest extends TestCase
         self::assertNull($block->wrap);
         self::assertNull($block->empty);
         self::assertSame("\n", $block->separator);
+        self::assertFalse($block->paginated);
     }
 
     public function testStoresConfiguredValues(): void
@@ -40,6 +41,7 @@ final class BlockDefinitionTest extends TestCase
             wrap: 'post-list',
             empty: 'post-list-empty',
             separator: '',
+            paginated: true,
         );
 
         self::assertSame('/blog', $block->path);
@@ -52,5 +54,6 @@ final class BlockDefinitionTest extends TestCase
         self::assertSame('post-list', $block->wrap);
         self::assertSame('post-list-empty', $block->empty);
         self::assertSame('', $block->separator);
+        self::assertTrue($block->paginated);
     }
 }

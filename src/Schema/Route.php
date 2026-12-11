@@ -12,6 +12,9 @@ namespace ForkGen\Schema;
  *   /about     exactly /about;
  *   /blog/*    exactly one segment after /blog;
  *   /blog/**   zero or more segments after /blog, allowed only as the last segment.
+ *
+ * "perPage" comes from "paginate": the route yields one page per slice of its
+ * collection (section 19.1); null means the route is not paginated.
  */
 final class Route
 {
@@ -25,7 +28,7 @@ final class Route
     /**
      * @param list<BlockDefinition> $blocks
      */
-    public function __construct(string $path, array $blocks)
+    public function __construct(string $path, array $blocks, public readonly ?int $perPage = null)
     {
         $this->path = self::normalizePath($path);
         $this->blocks = $blocks;

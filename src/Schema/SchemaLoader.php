@@ -20,7 +20,7 @@ final class SchemaLoader
 {
     private const TOP_LEVEL_KEYS = ['vars', 'routes'];
 
-    private const ROUTE_KEYS = ['path', 'blocks'];
+    private const ROUTE_KEYS = ['path', 'paginate', 'blocks'];
 
     private const BLOCK_KEYS = [
         'name', 'path', 'template', 'repeat', 'sort', 'order', 'wrap', 'empty', 'separator',
@@ -226,14 +226,31 @@ final class SchemaLoader
             }
         }
 
+        $paginate = array_key_exists('paginate', $entry);
+        $perPage = $paginate ? $this->perPage($entry['paginate'], $label) : null;
+
         if ($path === null) {
             return null;
         }
 
+        $blocks = $this->routeBlocks($entry, $path);
+
+        $this->checkPagination($paginate, $blocks, $path);
+
+        return new Route($path, $blocks, $perPage);
+    }
+
+    /**
+     * @param array<mixed> $entry
+     *
+     * @return list<BlockDefinition>
+     */
+    private function routeBlocks(array $entry, string $path): array
+    {
         if (!array_key_exists('blocks', $entry)) {
             $this->errors[] = sprintf('Route "%s" has no blocks.', $path);
 
-            return new Route($path, []);
+            return [];
         }
 
         $blocksValue = $entry['blocks'];
@@ -241,10 +258,91 @@ final class SchemaLoader
         if (!is_array($blocksValue) || !array_is_list($blocksValue)) {
             $this->errors[] = sprintf('Route "%s": "blocks" must be a list.', $path);
 
-            return new Route($path, []);
+            return [];
         }
 
-        return new Route($path, $this->blocks($blocksValue, $path));
+        return $this->blocks($blocksValue, $path);
+    }
+
+    /**
+     * "paginate": a map with a single key "per_page" (section 19.1). Returns null when the
+     * value is broken; the error is already recorded.
+     */
+    private function perPage(mixed $value, string $label): ?int
+    {
+        if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+            $this->errors[] = sprintf('Route %s: "paginate" must be a map.', $label);
+
+            return null;
+        }
+
+        foreach (array_keys($value) as $key) {
+            if ($key !== 'per_page') {
+                $this->errors[] = sprintf('Unknown key "%s" in paginate of route %s.', (string) $key, $label);
+            }
+        }
+
+        if (!array_key_exists('per_page', $value)) {
+            $this->errors[] = sprintf('Route %s: "paginate" requires "per_page".', $label);
+
+            return null;
+        }
+
+        $perPage = $value['per_page'];
+
+        if (!is_int($perPage) || $perPage < 1) {
+            $this->errors[] = 'Invalid pagination: per_page must be a positive integer.';
+
+            return null;
+        }
+
+        return $perPage;
+    }
+
+    /**
+     * "paginate" and "repeat: page" come in pairs: one collection, one page repeater
+     * (section 19.1).
+     *
+     * @param list<BlockDefinition> $blocks
+     */
+    private function checkPagination(bool $paginate, array $blocks, string $routePath): void
+    {
+        $pageBlocks = [];
+
+        foreach ($blocks as $block) {
+            if ($block->paginated) {
+                $pageBlocks[] = $block->name;
+            }
+        }
+
+        if (!$paginate) {
+            foreach ($pageBlocks as $name) {
+                $this->errors[] = sprintf(
+                    'Block "%s" in route "%s": repeat: page requires paginate.',
+                    $name,
+                    $routePath
+                );
+            }
+
+            return;
+        }
+
+        if ($pageBlocks === []) {
+            $this->errors[] = sprintf(
+                'Route "%s": paginate requires exactly one block with repeat: page.',
+                $routePath
+            );
+
+            return;
+        }
+
+        foreach (array_slice($pageBlocks, 1) as $name) {
+            $this->errors[] = sprintf(
+                'Duplicate repeat: page block "%s" in route "%s".',
+                $name,
+                $routePath
+            );
+        }
     }
 
     /**
@@ -329,7 +427,7 @@ final class SchemaLoader
             ? $this->templateName($data['empty'], 'empty', $display, $routePath)
             : null;
 
-        [$repeats, $range] = $this->repeat($data['repeat'] ?? null, $isList, $display, $routePath);
+        [$repeats, $range, $paginated] = $this->repeat($data['repeat'] ?? null, $isList, $display, $routePath);
 
         $sort = array_key_exists('sort', $data)
             ? $this->sortKey($data['sort'], $display, $routePath)
@@ -382,16 +480,18 @@ final class SchemaLoader
             wrap: $wrap,
             empty: $empty,
             separator: $separator,
+            paginated: $paginated,
         );
     }
 
     /**
-     * @return array{0: bool, 1: array{0: int, 1: int}|null} repeats flag and the 1-based range
+     * @return array{0: bool, 1: array{0: int, 1: int}|null, 2: bool}
+     *         repeats flag, the 1-based range and the "repeat: page" flag
      */
     private function repeat(mixed $value, bool $isList, string $display, string $routePath): array
     {
         if ($value === null) {
-            return [$isList, null];
+            return [$isList, null, false];
         }
 
         if (!is_string($value)) {
@@ -401,7 +501,7 @@ final class SchemaLoader
                 $routePath
             );
 
-            return [$isList, null];
+            return [$isList, null, false];
         }
 
         if ($value === 'all') {
@@ -413,7 +513,19 @@ final class SchemaLoader
                 );
             }
 
-            return [true, null];
+            return [true, null, false];
+        }
+
+        if ($value === 'page') {
+            if (!$isList) {
+                $this->errors[] = sprintf(
+                    'Block %s in route "%s": "repeat" requires a list path ("[]").',
+                    $display,
+                    $routePath
+                );
+            }
+
+            return [true, null, true];
         }
 
         if (preg_match('/^range\[([1-9]\d*):([1-9]\d*)\]$/', $value, $matches) === 1) {
@@ -425,17 +537,17 @@ final class SchemaLoader
                 );
             }
 
-            return [true, [(int) $matches[1], (int) $matches[2]]];
+            return [true, [(int) $matches[1], (int) $matches[2]], false];
         }
 
         $this->errors[] = sprintf(
-            'Block %s in route "%s": invalid repeat "%s", expected "all" or "range[start:end]".',
+            'Block %s in route "%s": invalid repeat "%s", expected "all", "range[start:end]" or "page".',
             $display,
             $routePath,
             $value
         );
 
-        return [$isList, null];
+        return [$isList, null, false];
     }
 
     private function sortKey(mixed $value, string $display, string $routePath): string

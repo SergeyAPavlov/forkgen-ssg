@@ -10,6 +10,8 @@ use ForkGen\Content\FieldResolver;
 use ForkGen\Content\FieldScope;
 use ForkGen\Content\Page;
 use ForkGen\Content\SiteTree;
+use ForkGen\Content\SourcePath;
+use ForkGen\Content\Subdirectories;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Schema\BlockDefinition;
 use ForkGen\Schema\Route;
@@ -19,9 +21,9 @@ use ForkGen\Schema\Route;
  *
  * A block without "template" is the field named after the block; with it, the block is a
  * text template. A repeater collects the direct subdirectories of its source directory,
- * sorts them, applies "range" and renders every item with its own scope; the fragments
- * are joined by "separator" and wrapped by "wrap", or replaced by "empty" for an empty
- * list.
+ * sorts them, applies "range" or the slice of the current pagination page, and renders
+ * every item with its own scope; the fragments are joined by "separator" and wrapped by
+ * "wrap", or replaced by "empty" for an empty list.
  *
  * Failures never escape as plain messages: every error becomes a BlockRenderException
  * carrying the block number, the block name, the item path and the source, so the build
@@ -56,7 +58,7 @@ final class BlockRenderer
     private function renderBlock(Route $route, BlockDefinition $block, Page $page, int $number): string
     {
         $directory = $this->directory($route, $block, $page);
-        $scope = new FieldScope($directory, $this->pageDirectory($page));
+        $scope = self::scope($directory, $this->pageDirectory($page), $page);
 
         if ($block->template !== null) {
             return $this->template($block->template, $scope, $number, $block);
@@ -119,7 +121,10 @@ final class BlockRenderer
     {
         $pageDirectory = $this->pageDirectory($page);
         $base = $this->directory($route, $block, $page);
-        $items = self::slice($this->sort($this->children($base), $block, $pageDirectory, $number), $block->range);
+        $items = $this->sort(Subdirectories::of($this->tree, $base), $block, $pageDirectory, $number);
+        $items = $block->paginated
+            ? self::pageSlice($items, $route, $page, $block)
+            : self::slice($items, $block->range);
         $count = count($items);
 
         if ($count === 0) {
@@ -127,7 +132,7 @@ final class BlockRenderer
                 ? ''
                 : $this->template(
                     $block->empty,
-                    new FieldScope($pageDirectory, $pageDirectory),
+                    self::scope($pageDirectory, $pageDirectory, $page),
                     $number,
                     $block,
                     role: BlockRenderException::ROLE_EMPTY,
@@ -138,7 +143,7 @@ final class BlockRenderer
         $fragments = [];
 
         foreach ($items as $position => $item) {
-            $scope = new FieldScope($item, $pageDirectory, $position + 1, $count);
+            $scope = self::scope($item, $pageDirectory, $page, $position + 1, $count);
 
             $fragments[] = $block->template === null
                 ? $this->itemField($block, $item, $scope, $number)
@@ -153,12 +158,54 @@ final class BlockRenderer
 
         return $this->template(
             $block->wrap,
-            new FieldScope($pageDirectory, $pageDirectory),
+            self::scope($pageDirectory, $pageDirectory, $page),
             $number,
             $block,
             role: BlockRenderException::ROLE_WRAPPER,
             extra: ['items' => $joined, 'count' => (string) $count],
         );
+    }
+
+    /**
+     * What a template sees: the block directory, the page directory, the item position
+     * and the pagination page of the route (docs/spec.md, sections 8 and 19.1).
+     */
+    private static function scope(
+        ContentDirectory $directory,
+        ContentDirectory $pageDirectory,
+        Page $page,
+        ?int $index = null,
+        ?int $count = null,
+    ): FieldScope {
+        return new FieldScope($directory, $pageDirectory, $index, $count, $page->pagination);
+    }
+
+    /**
+     * Items of the current pagination page. The collection is cut after sorting, so the
+     * pages show consecutive slices of one order; item.index and item.count stay local
+     * to the page, exactly like they are local to a "range" (docs/spec.md, section 19.1).
+     *
+     * @param list<ContentDirectory> $items
+     *
+     * @return list<ContentDirectory>
+     */
+    private static function pageSlice(
+        array $items,
+        Route $route,
+        Page $page,
+        BlockDefinition $block,
+    ): array {
+        $pagination = $page->pagination;
+
+        if ($pagination === null || $route->perPage === null) {
+            throw new ForkGenException(sprintf(
+                'Block "%s" in route "%s": "repeat: page" requires "paginate" with "per_page".',
+                $block->name,
+                $route->path
+            ));
+        }
+
+        return array_slice($items, ($pagination->number - 1) * $route->perPage, $route->perPage);
     }
 
     private function itemField(BlockDefinition $block, ContentDirectory $item, FieldScope $scope, int $number): string
@@ -174,39 +221,6 @@ final class BlockRenderer
                 reason: $error->getMessage(),
             );
         }
-    }
-
-    /**
-     * Items of a repeater: the direct subdirectories of the source directory, without
-     * recursion; service ("_") directories are never items (docs/spec.md, section 9.1).
-     * A block may still point at a service directory; then its subdirectories are items.
-     *
-     * @return list<ContentDirectory>
-     */
-    private function children(ContentDirectory $base): array
-    {
-        $prefix = $base->relative === '' ? '' : $base->relative . '/';
-        $items = [];
-
-        foreach ($this->tree->directories as $relative => $directory) {
-            if ($relative === '' || str_starts_with($directory->name(), '_')) {
-                continue;
-            }
-
-            if ($prefix === '') {
-                if (!str_contains($relative, '/')) {
-                    $items[] = $directory;
-                }
-
-                continue;
-            }
-
-            if (str_starts_with($relative, $prefix) && !str_contains(substr($relative, strlen($prefix)), '/')) {
-                $items[] = $directory;
-            }
-        }
-
-        return $items;
     }
 
     /**
@@ -319,7 +333,7 @@ final class BlockRenderer
 
     private function directory(Route $route, BlockDefinition $block, Page $page): ContentDirectory
     {
-        $relative = self::relativePath($page->relative, $block->path);
+        $relative = SourcePath::resolve($page->relative, $block->path);
 
         if ($relative === null) {
             throw new ForkGenException(sprintf(
@@ -340,40 +354,6 @@ final class BlockRenderer
         }
 
         return $directory;
-    }
-
-    /**
-     * The directory a block reads: "" is the page itself, "/x" starts at the content root,
-     * "x" and "../x" start at the page directory (docs/spec.md, section 5.3). Returns null
-     * when ".." goes above the content root.
-     */
-    private static function relativePath(string $pageRelative, string $blockPath): ?string
-    {
-        if ($blockPath === '') {
-            return $pageRelative;
-        }
-
-        if (str_starts_with($blockPath, '/')) {
-            return trim($blockPath, '/');
-        }
-
-        $segments = $pageRelative === '' ? [] : explode('/', $pageRelative);
-
-        foreach (explode('/', $blockPath) as $segment) {
-            if ($segment !== '..') {
-                $segments[] = $segment;
-
-                continue;
-            }
-
-            if ($segments === []) {
-                return null;
-            }
-
-            array_pop($segments);
-        }
-
-        return implode('/', $segments);
     }
 
     private function pageDirectory(Page $page): ContentDirectory

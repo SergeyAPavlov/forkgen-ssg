@@ -16,16 +16,19 @@ routes:
       - { name: foot, template: site-foot }
 
   - path: /blog
+    paginate: { per_page: 2 }
     blocks:
       - { name: head, template: site-head }
       - name: posts
         path: "[]"
+        repeat: page
         template: post-item
         sort: date
         order: desc
         wrap: post-list
         empty: post-list-empty
         separator: "\n"
+      - { name: pager, template: pager }
       - { name: foot, template: site-foot }
 
   - path: /blog/*

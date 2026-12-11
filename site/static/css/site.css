@@ -16,3 +16,16 @@ body {
     padding: 0.5rem 1rem;
     background: #f3f7fc;
 }
+
+.pager {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    justify-content: space-between;
+    margin: 2rem 0;
+}
+
+/* Pagination has no conditions in 0.3: an absent link keeps an empty href. */
+.pager a[href=""] {
+    visibility: hidden;
+}

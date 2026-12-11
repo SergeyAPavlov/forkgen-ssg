@@ -180,17 +180,24 @@ final class SiteTreeLoader
         $pages = [];
         $skipped = [];
 
+        /** Directories of the tree, used to count the items of paginated collections. */
+        $tree = new SiteTree($this->directories, [], [], []);
+
         foreach ($this->directories as $directory) {
             if ($directory->service) {
                 continue;
             }
 
-            if ($schema->routeFor($directory->path()) === null) {
+            $route = $schema->routeFor($directory->path());
+
+            if ($route === null) {
                 $skipped[] = $directory->url();
                 continue;
             }
 
-            $pages[] = new Page($directory->path(), $directory->relative, $directory->source);
+            foreach ($this->pagesOf($directory, $route, $tree) as $page) {
+                $pages[] = $page;
+            }
         }
 
         usort($pages, static fn (Page $left, Page $right): int => strcmp($left->path, $right->path));
@@ -220,6 +227,36 @@ final class SiteTreeLoader
         }
 
         return new SiteTree($this->directories, $pages, $skipped, $warnings);
+    }
+
+    /**
+     * Pages of one content directory: one page, or one page per slice of a paginated
+     * collection (docs/spec.md, section 19.1). An empty collection still yields one
+     * page, so the "empty" template of the page repeater is rendered.
+     *
+     * @return list<Page>
+     */
+    private function pagesOf(ContentDirectory $directory, Route $route, SiteTree $tree): array
+    {
+        if ($route->perPage === null) {
+            return [new Page($directory->path(), $directory->relative, $directory->source)];
+        }
+
+        $items = count(Subdirectories::of($tree, $directory));
+        $total = max(1, (int) ceil($items / $route->perPage));
+
+        $pages = [];
+
+        for ($number = 1; $number <= $total; $number++) {
+            $pages[] = new Page(
+                $directory->path(),
+                $directory->relative,
+                $directory->source,
+                new Pagination($number, $total, $directory->relative),
+            );
+        }
+
+        return $pages;
     }
 
     private function matchesAnyDirectory(Route $route): bool

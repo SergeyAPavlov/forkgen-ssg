@@ -7,6 +7,7 @@ namespace ForkGen\Tests\Content;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Content\FieldResolver;
 use ForkGen\Content\FieldScope;
+use ForkGen\Content\Pagination;
 use ForkGen\Content\SiteTree;
 use ForkGen\Content\SiteTreeLoader;
 use ForkGen\Exceptions\ForkGenException;
@@ -180,6 +181,42 @@ final class FieldResolverTest extends TestCase
         $this->resolver()->html('item.index', $this->scope('post'));
     }
 
+    public function testPageBuiltinsOnAPaginatedRoute(): void
+    {
+        $this->write('site/content/blog/title.md', 'Blog');
+        $resolver = $this->resolver();
+        $scope = $this->scope('blog', null, null, null, new Pagination(2, 3, 'blog'));
+
+        self::assertSame('2', $resolver->html('page.number', $scope));
+        self::assertSame('3', $resolver->html('page.total', $scope));
+        self::assertSame('/blog/', $resolver->html('page.prev_url', $scope));
+        self::assertSame('/blog/page/3/', $resolver->html('page.next_url', $scope));
+        self::assertTrue($resolver->has('page.number', $scope));
+        self::assertContains('page.*', $resolver->known($scope));
+    }
+
+    public function testPageBuiltinsRequireAPaginatedRoute(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Built-in value "page.number" is available only on a paginated route.');
+
+        $this->resolver()->html('page.number', $this->scope('post'));
+    }
+
+    public function testUndefinedPageBuiltinThrows(): void
+    {
+        $this->write('site/content/blog/title.md', 'Blog');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Undefined built-in value "page.foo" (known: page.number, page.total, page.prev_url, page.next_url).'
+        );
+
+        $this->resolver()->html('page.foo', $this->scope('blog', null, null, null, new Pagination(1, 2, 'blog')));
+    }
+
     public function testUndefinedDirBuiltinThrows(): void
     {
         $this->write('site/content/post/title.md', 'Post');
@@ -301,8 +338,13 @@ final class FieldResolverTest extends TestCase
         return new FieldResolver($config, $schema, '2026-01-15T00:00:00Z');
     }
 
-    private function scope(string $directory, ?string $page = null, ?int $index = null, ?int $count = null): FieldScope
-    {
+    private function scope(
+        string $directory,
+        ?string $page = null,
+        ?int $index = null,
+        ?int $count = null,
+        ?Pagination $pagination = null,
+    ): FieldScope {
         self::assertNotNull($this->tree);
 
         $blockDirectory = $this->tree->directory($directory);
@@ -311,7 +353,7 @@ final class FieldResolverTest extends TestCase
         self::assertNotNull($blockDirectory);
         self::assertNotNull($pageDirectory);
 
-        return new FieldScope($blockDirectory, $pageDirectory, $index, $count);
+        return new FieldScope($blockDirectory, $pageDirectory, $index, $count, $pagination);
     }
 
     private function directory(string $relative): string

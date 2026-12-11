@@ -26,14 +26,28 @@ final class SiteBuildTest extends TestCase
         $this->cleanupTemporaryDirectory();
     }
 
-    public function testDemoSiteBuildsFivePagesWithAssets(): void
+    public function testDemoSiteBuildsEveryPageIncludingPagination(): void
     {
         $report = (new SiteGenerator($this->demoConfig()))->build();
 
         self::assertFalse($report->hasFailures());
-        self::assertSame(5, $report->pageCount);
-        self::assertSame(['/', '/about/', '/blog/', '/blog/bye/', '/blog/hello/'], $report->written);
-        self::assertSame(5, $report->forkCount);
+        self::assertSame(10, $report->pageCount);
+        self::assertSame(
+            [
+                '/',
+                '/about/',
+                '/blog/',
+                '/blog/page/2/',
+                '/blog/page/3/',
+                '/blog/bye/',
+                '/blog/collections/',
+                '/blog/fork-keys/',
+                '/blog/hello/',
+                '/blog/pagination/',
+            ],
+            $report->written
+        );
+        self::assertSame(10, $report->forkCount);
         self::assertSame([], $report->skipped);
         self::assertSame([], $report->warnings);
 
@@ -45,12 +59,26 @@ final class SiteBuildTest extends TestCase
         self::assertStringContainsString('<div class="note">', $this->read('site/build/blog/hello/index.html'));
         self::assertStringContainsString('cover.jpg', $this->read('site/build/blog/hello/index.html'));
 
-        $blog = $this->read('site/build/blog/index.html');
+        $first = $this->read('site/build/blog/index.html');
 
         self::assertLessThan(
-            (int) strpos($blog, '/blog/bye/'),
-            (int) strpos($blog, '/blog/hello/')
+            (int) strpos($first, '/blog/collections/'),
+            (int) strpos($first, '/blog/hello/')
         );
+        self::assertStringNotContainsString('/blog/bye/', $first);
+        self::assertStringContainsString('<span class="pages">1 / 3</span>', $first);
+        self::assertStringContainsString('href="/blog/page/2/"', $first);
+
+        $second = $this->read('site/build/blog/page/2/index.html');
+
+        self::assertStringContainsString('/blog/pagination/', $second);
+        self::assertStringContainsString('href="/blog/"', $second);
+        self::assertStringContainsString('href="/blog/page/3/"', $second);
+
+        $third = $this->read('site/build/blog/page/3/index.html');
+
+        self::assertStringContainsString('/blog/bye/', $third);
+        self::assertStringContainsString('<span class="pages">3 / 3</span>', $third);
 
         self::assertFileExists($this->path('site/build/blog/hello/cover.jpg'));
         self::assertSame(
@@ -70,8 +98,8 @@ final class SiteBuildTest extends TestCase
         $summary = $report->summary();
 
         self::assertTrue($report->hasFailures());
-        self::assertSame(6, $report->pageCount);
-        self::assertCount(5, $report->written);
+        self::assertSame(11, $report->pageCount);
+        self::assertCount(10, $report->written);
         self::assertSame(['/notes/'], $report->skipped);
         self::assertSame(['route "/promo/**" matched nothing'], $report->warnings);
         self::assertStringContainsString(
@@ -178,7 +206,7 @@ final class SiteBuildTest extends TestCase
 
         self::assertSame('', (string) stream_get_contents($stderr));
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString('Built 5 of 5 page(s)', (string) stream_get_contents($stdout));
+        self::assertStringContainsString('Built 10 of 10 page(s)', (string) stream_get_contents($stdout));
         self::assertFileExists($this->path('site/build/index.html'));
     }
 

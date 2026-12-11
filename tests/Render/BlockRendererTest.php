@@ -476,5 +476,93 @@ final class BlockRendererTest extends RenderTestCase
             self::assertSame('Undefined sort key "date" for item "/blog/b".', $error->getMessage());
         }
     }
+
+    public function testPageRepeaterRendersTheSliceOfTheCurrentPage(): void
+    {
+        foreach (['a', 'b', 'c', 'd', 'e'] as $name) {
+            $this->writeField('blog/' . $name, 'title.md', strtoupper($name));
+        }
+
+        $this->writeTemplate('post-item', '{{ title|text }}{{ item.index }}');
+        $this->writeRoutes(<<<'YAML'
+            routes:
+              - path: /blog
+                paginate: { per_page: 2 }
+                blocks:
+                  - { name: posts, path: "[]", repeat: page, template: post-item }
+            YAML);
+
+        $route = $this->route('/blog');
+        $block = $route->blocks[0];
+
+        self::assertSame(
+            "A1\nB2",
+            $this->blockRenderer()->render($route, $block, $this->pageNumber('/blog', 1), 1)
+        );
+        self::assertSame(
+            "C1\nD2",
+            $this->blockRenderer()->render($route, $block, $this->pageNumber('/blog', 2), 1)
+        );
+        self::assertSame(
+            'E1',
+            $this->blockRenderer()->render($route, $block, $this->pageNumber('/blog', 3), 1)
+        );
+    }
+
+    public function testPageBuiltinsAreVisibleInBlockTemplates(): void
+    {
+        $this->writeField('blog/a', 'title.md', 'A');
+        $this->writeField('blog/b', 'title.md', 'B');
+        $this->writeField('blog/c', 'title.md', 'C');
+        $this->writeTemplate('pager', '{{ page.number }}/{{ page.total }} [{{ page.prev_url }}] [{{ page.next_url }}]');
+        $this->writeRoutes(<<<'YAML'
+            routes:
+              - path: /blog
+                paginate: { per_page: 1 }
+                blocks:
+                  - { name: pager, template: pager }
+                  - { name: posts, path: "[]", repeat: page }
+            YAML);
+
+        $route = $this->route('/blog');
+
+        self::assertSame(
+            '1/3 [] [/blog/page/2/]',
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->pageNumber('/blog', 1), 1)
+        );
+        self::assertSame(
+            '2/3 [/blog/] [/blog/page/3/]',
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->pageNumber('/blog', 2), 1)
+        );
+        self::assertSame(
+            '3/3 [/blog/page/2/] []',
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->pageNumber('/blog', 3), 1)
+        );
+    }
+
+    public function testPageBuiltinsOutsideAPaginatedRouteFail(): void
+    {
+        $this->writeField('blog/a', 'title.md', 'A');
+        $this->writeTemplate('pager', '{{ page.number }}');
+        $this->writeRoutes(<<<'YAML'
+            routes:
+              - path: /blog
+                blocks:
+                  - { name: pager, template: pager }
+            YAML);
+
+        $route = $this->route('/blog');
+
+        try {
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1);
+
+            self::fail('Expected a BlockRenderException.');
+        } catch (BlockRenderException $error) {
+            self::assertStringContainsString(
+                'Built-in value "page.number" is available only on a paginated route.',
+                $error->getMessage()
+            );
+        }
+    }
 }
 

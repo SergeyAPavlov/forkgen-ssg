@@ -490,6 +490,171 @@ final class SchemaLoaderTest extends TestCase
             YAML);
     }
 
+    public function testPaginateAndRepeatPageAreParsed(): void
+    {
+        $this->write('templates/post-list.html', '{{ items }}');
+
+        $schema = $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+              - path: /blog
+                paginate: { per_page: 2 }
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: page
+                    sort: date
+                    order: desc
+                    wrap: post-list
+            YAML);
+
+        [$home, $blog] = $schema->routes;
+
+        self::assertNull($home->perPage);
+        self::assertSame(2, $blog->perPage);
+
+        $posts = $blog->blocks[0];
+
+        self::assertTrue($posts->repeats);
+        self::assertTrue($posts->paginated);
+        self::assertNull($posts->range);
+        self::assertSame('date', $posts->sort);
+        self::assertSame('desc', $posts->order);
+        self::assertSame('post-list', $posts->wrap);
+    }
+
+    public function testRepeatPageRequiresAPaginate(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Block "posts" in route "/blog": repeat: page requires paginate.');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: page
+            YAML);
+    }
+
+    public function testPaginateRequiresARepeatPageBlock(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Route "/blog": paginate requires exactly one block with repeat: page.');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog
+                paginate: { per_page: 2 }
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: all
+            YAML);
+    }
+
+    public function testDuplicateRepeatPageBlockIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Duplicate repeat: page block "more" in route "/blog".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog
+                paginate: { per_page: 2 }
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: page
+                  - name: more
+                    path: "[]"
+                    repeat: page
+            YAML);
+    }
+
+    public function testRepeatPageRequiresAListPath(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('requires a list path ("[]")');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog
+                paginate: { per_page: 2 }
+                blocks:
+                  - name: posts
+                    path: posts
+                    repeat: page
+            YAML);
+    }
+
+    public function testPaginateRequiresPerPage(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Route "/blog": "paginate" requires "per_page".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog
+                paginate: {}
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: page
+            YAML);
+    }
+
+    public function testPerPageMustBeAPositiveInteger(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid pagination: per_page must be a positive integer.');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog
+                paginate: { per_page: 0 }
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: page
+            YAML);
+    }
+
+    public function testPaginateMustBeAMap(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Route "/blog": "paginate" must be a map.');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog
+                paginate: 2
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: page
+            YAML);
+    }
+
+    public function testUnknownPaginateKeyIsRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Unknown key "limit" in paginate of route "/blog".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog
+                paginate: { per_page: 2, limit: 1 }
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: page
+            YAML);
+    }
+
     public function testInvalidOrderIsRejected(): void
     {
         $this->expectException(ForkGenException::class);
