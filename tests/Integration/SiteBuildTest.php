@@ -35,11 +35,14 @@ final class SiteBuildTest extends TestCase
         $report = (new SiteGenerator($this->demoConfig()))->build();
 
         self::assertFalse($report->hasFailures());
-        self::assertSame(12, $report->pageCount);
+        self::assertSame(18, $report->pageCount);
         self::assertSame(
             [
                 '/',
                 '/about/',
+                // the values of the two collections: a month of the archive, a tag
+                '/archive/2025/12/',
+                '/archive/2026/01/',
                 '/blog/',
                 '/blog/page/2/',
                 '/blog/page/3/',
@@ -51,13 +54,17 @@ final class SiteBuildTest extends TestCase
                 // the two file pages of section 24.1: a feed and the 404 page
                 '/feed.xml',
                 '/404.html',
+                '/tags/',
+                '/tags/fork-join/',
+                '/tags/php/',
+                '/tags/tools/',
             ],
             $report->written
         );
         // one fork per page plus a child fork per include: page/post include head (which
-        // includes nav) and foot — 7 pages × 3; post-list adds pager — 3 blog pages × 4;
-        // the feed wraps its item template, the 404 page is a page template — 48 in total
-        self::assertSame(48, $report->forkCount);
+        // includes nav) and foot; post-list adds pager; a value page adds its own head
+        // partial; the feed wraps its item template — 72 in total
+        self::assertSame(72, $report->forkCount);
         self::assertSame([], $report->skipped);
         self::assertSame([], $report->warnings);
 
@@ -93,6 +100,31 @@ final class SiteBuildTest extends TestCase
 
         self::assertStringContainsString('/blog/bye/', $third);
         self::assertStringContainsString('<span class="pages">3 / 3</span>', $third);
+
+        // the self-built index of the values uses the virtual directories as items
+        $tags = $this->read('site/build/tags/index.html');
+
+        self::assertStringContainsString('<h1>Теги</h1>', $tags);
+        self::assertStringContainsString('href="/tags/fork-join/"', $tags);
+        self::assertStringContainsString('href="/tags/php/"', $tags);
+        self::assertStringContainsString('href="/tags/tools/"', $tags);
+        self::assertStringContainsString('<span class="count">2</span>', $tags);
+
+        // a value page names its value and repeats the records of that value only
+        $php = $this->read('site/build/tags/php/index.html');
+
+        self::assertStringContainsString('<h1>php</h1>', $php);
+        self::assertStringContainsString('<title>php — ForkGen demo</title>', $php);
+        self::assertStringContainsString('/blog/collections/', $php);
+        self::assertStringContainsString('/blog/hello/', $php);
+        self::assertStringNotContainsString('/blog/pagination/', $php);
+
+        $month = $this->read('site/build/archive/2026/01/index.html');
+
+        self::assertStringContainsString('<h1>2026-01</h1>', $month);
+        self::assertStringContainsString('/blog/hello/', $month);
+        self::assertStringNotContainsString('/blog/bye/', $month);
+        self::assertStringContainsString('/blog/bye/', $this->read('site/build/archive/2025/12/index.html'));
 
         self::assertFileExists($this->path('site/build/blog/hello/cover.jpg'));
         self::assertSame(
@@ -150,10 +182,16 @@ final class SiteBuildTest extends TestCase
 
         self::assertStringStartsWith('<?xml version="1.0" encoding="UTF-8"?>', $sitemap);
         self::assertNotFalse(simplexml_load_string($sitemap), 'The sitemap must be well-formed XML.');
-        // ten HTML pages: the two file pages of section 24.1 are artifacts, not pages
-        self::assertSame(10, substr_count($sitemap, '<loc>'));
+        // sixteen HTML pages: the two file pages of section 24.1 are artifacts, not pages
+        self::assertSame(16, substr_count($sitemap, '<loc>'));
         self::assertStringNotContainsString('404.html', $sitemap);
         self::assertStringNotContainsString('feed.xml', $sitemap);
+        self::assertStringContainsString('    <loc>https://example.test/tags/php/</loc>', $sitemap);
+        self::assertStringContainsString('    <loc>https://example.test/archive/2026/01/</loc>', $sitemap);
+        self::assertStringContainsString(
+            '<link rel="canonical" href="https://example.test/tags/php/">',
+            $this->read('site/build/tags/php/index.html')
+        );
         self::assertLessThan(
             (int) strpos($sitemap, 'https://example.test/about/'),
             (int) strpos($sitemap, 'https://example.test/')
@@ -234,8 +272,8 @@ final class SiteBuildTest extends TestCase
         $summary = $report->summary();
 
         self::assertTrue($report->hasFailures());
-        self::assertSame(13, $report->pageCount);
-        self::assertCount(12, $report->written);
+        self::assertSame(19, $report->pageCount);
+        self::assertCount(18, $report->written);
         self::assertSame(['/notes/' => BuildReport::SKIP_NO_ROUTE], $report->skipped);
         self::assertSame(['route "/promo/**" matched nothing'], $report->warnings);
         self::assertStringContainsString(
@@ -350,13 +388,13 @@ final class SiteBuildTest extends TestCase
         $second = (new SiteGenerator($this->config()))->build();
 
         self::assertSame(0, $first->reused);
-        self::assertCount(12, $first->written);
-        self::assertSame(12, $second->reused);
+        self::assertCount(18, $first->written);
+        self::assertSame(18, $second->reused);
         self::assertSame([], $second->written);
         self::assertSame(0, $second->forkCount);
-        self::assertCount(12, $second->skipped);
+        self::assertCount(18, $second->skipped);
         self::assertSame([BuildReport::SKIP_UNCHANGED], array_values(array_unique($second->skipped)));
-        self::assertStringContainsString('(forks: 0, reused: 12)', $second->summary());
+        self::assertStringContainsString('(forks: 0, reused: 18)', $second->summary());
         self::assertFileExists($this->path('site/var/cache.json'));
         self::assertFileExists($this->path('site/build/blog/hello/index.html'));
     }
@@ -374,14 +412,18 @@ final class SiteBuildTest extends TestCase
 
         self::assertIsArray($cache);
         self::assertSame(1, $cache['version']);
-        self::assertCount(12, $cache['pages']);
+        self::assertCount(18, $cache['pages']);
 
         $divs = $cache['divs'];
 
         self::assertIsArray($divs);
-        self::assertCount(24, $divs);
+        // every markdown field of the tree: 24 of 0.7, the two fields of "content/tags" and
+        // the three value fields "tags.md" of the records
+        self::assertCount(29, $divs);
         self::assertSame(['note'], $divs['blog/hello/body.md']['names']);
         self::assertSame(['note'], $divs['blog/pagination/body.md']['names']);
+        // a value field is a markdown field like the others: the div cache keeps it too
+        self::assertSame([], $divs['blog/hello/tags.md']['names']);
         // a field without divs is an entry too: the next build does not parse it either
         self::assertSame([], $divs['about/title.md']['names']);
         self::assertGreaterThan(0, $divs['about/title.md']['size']);
@@ -399,7 +441,7 @@ final class SiteBuildTest extends TestCase
         $clean = (new SiteGenerator($this->config()))->build(clean: true);
 
         self::assertSame(0, $clean->reused);
-        self::assertCount(12, $clean->written);
+        self::assertCount(18, $clean->written);
 
         $afterClean = json_decode($this->read('site/var/cache.json'), true);
 
@@ -408,12 +450,12 @@ final class SiteBuildTest extends TestCase
 
         $second = (new SiteGenerator($this->config()))->build();
 
-        self::assertSame(12, $second->reused);
+        self::assertSame(18, $second->reused);
 
         $afterSecond = json_decode($this->read('site/var/cache.json'), true);
 
         self::assertIsArray($afterSecond);
-        self::assertCount(24, $afterSecond['divs']);
+        self::assertCount(29, $afterSecond['divs']);
     }
 
     public function testIncrementalDemoRebuildsOnlyTheEditedPage(): void
@@ -426,7 +468,7 @@ final class SiteBuildTest extends TestCase
         $report = (new SiteGenerator($this->config()))->build();
 
         self::assertSame(['/about/'], $report->written);
-        self::assertSame(11, $report->reused);
+        self::assertSame(17, $report->reused);
         self::assertFileExists($this->path('site/var/cache.json'));
     }
 
@@ -439,12 +481,51 @@ final class SiteBuildTest extends TestCase
 
         $report = (new SiteGenerator($this->config()))->build();
 
-        // the post itself, the three blog listing pages and the feed show its title
+        // the post itself, the three blog listing pages and the feed show its title; the
+        // pages of the record's tag and month repeat every field of the record (26.8)
         self::assertSame(
-            ['/blog/', '/blog/page/2/', '/blog/page/3/', '/blog/hello/', '/feed.xml'],
+            [
+                '/archive/2026/01/',
+                '/blog/',
+                '/blog/page/2/',
+                '/blog/page/3/',
+                '/blog/hello/',
+                '/feed.xml',
+                '/tags/fork-join/',
+                '/tags/php/',
+            ],
             $report->written
         );
-        self::assertSame(7, $report->reused);
+        self::assertSame(10, $report->reused);
+    }
+
+    /**
+     * A new record joins a tag and a month: the value pages rebuild with the new item and
+     * the index of the values counts it, without "--clean" (docs/spec.md, section 26.8).
+     * The page of a value the record did not join stays in the cache.
+     */
+    public function testAddingARecordRebuildsTheValuePagesOfItsTagAndMonth(): void
+    {
+        $this->demoConfig(incremental: true);
+        (new SiteGenerator($this->config()))->build();
+
+        $this->write('site/content/blog/newcomer/title.md', "# Newcomer\n");
+        $this->write('site/content/blog/newcomer/date.md', "2026-01-14\n");
+        $this->write('site/content/blog/newcomer/body.md', "Новая запись.\n");
+        $this->write('site/content/blog/newcomer/tags.md', "php\n");
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertFalse($report->hasFailures());
+        self::assertContains('/blog/newcomer/', $report->written);
+        self::assertContains('/tags/', $report->written);
+        self::assertContains('/tags/php/', $report->written);
+        self::assertContains('/archive/2026/01/', $report->written);
+        self::assertNotContains('/tags/tools/', $report->written);
+        self::assertNotContains('/tags/fork-join/', $report->written);
+
+        self::assertStringContainsString('/blog/newcomer/', $this->read('site/build/tags/php/index.html'));
+        self::assertStringContainsString('<span class="count">3</span>', $this->read('site/build/tags/index.html'));
     }
 
     public function testIncrementalDemoRebuildsEveryPageAfterAPartialChange(): void
@@ -457,7 +538,7 @@ final class SiteBuildTest extends TestCase
         $report = (new SiteGenerator($this->config()))->build();
 
         // every page whose templates reach the partial; the feed template does not include it
-        self::assertCount(11, $report->written);
+        self::assertCount(17, $report->written);
         self::assertSame(1, $report->reused);
     }
 
@@ -470,7 +551,7 @@ final class SiteBuildTest extends TestCase
 
         $report = (new SiteGenerator($this->config()))->build();
 
-        self::assertCount(12, $report->written);
+        self::assertCount(18, $report->written);
         self::assertSame(0, $report->reused);
     }
 
@@ -485,13 +566,14 @@ final class SiteBuildTest extends TestCase
         $report = (new SiteGenerator($this->config()))->build();
 
         self::assertFalse($report->hasFailures());
-        self::assertSame(12, $report->pageCount);
+        self::assertSame(18, $report->pageCount);
 
         $home = $this->read('site/build/index.html');
 
         self::assertStringContainsString('href="./"', $home);
         self::assertStringContainsString('href="./about/"', $home);
         self::assertStringContainsString('href="./blog/"', $home);
+        self::assertStringContainsString('href="./tags/"', $home);
 
         $post = $this->read('site/build/blog/hello/index.html');
 
@@ -513,6 +595,12 @@ final class SiteBuildTest extends TestCase
         self::assertStringContainsString('href="../../../blog/"', $second);
         self::assertStringContainsString('href="../../../blog/page/3/"', $second);
         self::assertStringContainsString('href="../../../blog/', $second);
+
+        // a value page is two levels deep too: the records link relative to it
+        $tag = $this->read('site/build/tags/php/index.html');
+
+        self::assertStringContainsString('href="../../blog/hello/"', $tag);
+        self::assertStringContainsString('href="../../tags/"', $tag);
     }
 
     /**
@@ -597,7 +685,7 @@ final class SiteBuildTest extends TestCase
             }
         }
 
-        self::assertSame(11, $pages);
+        self::assertSame(17, $pages);
     }
 
     public function testBasePathPrefixesEveryGeneratedLink(): void
@@ -642,7 +730,7 @@ final class SiteBuildTest extends TestCase
 
         $report = (new SiteGenerator($this->config()))->build();
 
-        self::assertCount(12, $report->written);
+        self::assertCount(18, $report->written);
         self::assertSame(0, $report->reused);
         self::assertStringContainsString('href="./about/"', $this->read('site/build/index.html'));
     }
@@ -668,7 +756,7 @@ final class SiteBuildTest extends TestCase
 
         self::assertSame('', (string) stream_get_contents($stderr));
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString('Built 12 of 12 page(s)', (string) stream_get_contents($stdout));
+        self::assertStringContainsString('Built 18 of 18 page(s)', (string) stream_get_contents($stdout));
         self::assertFileExists($this->path('site/build/index.html'));
     }
 

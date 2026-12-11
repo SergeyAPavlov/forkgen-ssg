@@ -249,6 +249,32 @@ final class PageFingerprintTest extends TestCase
     }
 
     /**
+     * The page that lists the values names every record of every value in its material: a
+     * record that joins a value rebuilds the index, while an edit of a record body does not,
+     * because the index reads the names and the count only (docs/spec.md, section 26.8).
+     */
+    public function testKeyOfAValueListingCoversTheRecordsOfTheValues(): void
+    {
+        $this->writeSite();
+
+        $index = $this->fingerprintOf('tags')['key'];
+
+        $this->write('content/blog/newcomer/title.md', "# Newcomer\n");
+        $this->write('content/blog/newcomer/tags.md', "php\n");
+
+        $afterJoin = $this->fingerprintOf('tags')['key'];
+
+        self::assertNotSame($index, $afterJoin);
+
+        $value = $this->fingerprintOf('tags/php')['key'];
+
+        $this->write('content/blog/newcomer/body.md', "Newcomer text\n");
+
+        self::assertSame($afterJoin, $this->fingerprintOf('tags')['key']);
+        self::assertNotSame($value, $this->fingerprintOf('tags/php')['key']);
+    }
+
+    /**
      * @return array{key: string, cacheable: bool}
      */
     private function fingerprintOf(
@@ -330,6 +356,12 @@ final class PageFingerprintTest extends TestCase
                     repeat: all
                     template: item
                     wrap: list
+              - path: /tags
+                blocks:
+                  - name: values
+                    path: "[]"
+                    repeat: all
+                    template: item
               - path: /**
                 blocks:
                   - { name: hero, template: page }
@@ -344,6 +376,8 @@ final class PageFingerprintTest extends TestCase
         $this->write('content/about/title.md', "# About\n");
         $this->write('content/about/body.md', "About us\n");
         $this->write('content/blog/title.md', "# Blog\n");
+        $this->write('content/tags/title.md', "# Tags\n");
+        $this->write('content/tags/body.md', "Values of the blog\n");
         $this->write('content/blog/hello/title.md', "# Hello\n");
         $this->write('content/blog/hello/body.md', "Hello there\n");
         $this->write('content/blog/hello/tags.md', "php, tools\n");

@@ -2,6 +2,15 @@ vars:
   title: ForkGen demo
   base_url: https://example.test
 
+collections:
+  tags:
+    source: /blog/*
+    field: tags
+  archive:
+    source: /blog/*
+    field: date
+    group: month
+
 routes:
   - path: /
     blocks:
@@ -50,6 +59,39 @@ routes:
     page_file: 404.html
     blocks:
       - { name: body, template: page }
+
+  - path: /tags
+    blocks:
+      - name: tags
+        path: "[]"
+        repeat: all
+        template: tag-item
+        wrap: tag-list
+        separator: "\n"
+
+  - path: /tags/*
+    collection: tags
+    blocks:
+      - name: posts
+        collection: tags
+        repeat: all
+        template: post-item
+        sort: date
+        order: desc
+        wrap: value-list
+        separator: "\n"
+
+  - path: /archive/*/*
+    collection: archive
+    blocks:
+      - name: posts
+        collection: archive
+        repeat: all
+        template: post-item
+        sort: date
+        order: desc
+        wrap: value-list
+        separator: "\n"
 
   - path: /promo/**
     blocks:

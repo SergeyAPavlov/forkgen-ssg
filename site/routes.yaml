@@ -2,6 +2,15 @@ vars:
   title: ForkGen demo
   base_url: https://example.test
 
+collections:
+  tags:
+    source: /blog/*
+    field: tags
+  archive:
+    source: /blog/*
+    field: date
+    group: month
+
 routes:
   - path: /
     blocks:
@@ -44,3 +53,39 @@ routes:
     page_file: 404.html
     blocks:
       - { name: body, template: page }
+
+  # Collections (docs/spec.md, section 26.9): "/tags" lists the values as items of the
+  # directory, a value page repeats the records of its tag, a month page the records of
+  # its month; both leave the route to the value and render "page.value".
+  - path: /tags
+    blocks:
+      - name: tags
+        path: "[]"
+        repeat: all
+        template: tag-item
+        wrap: tag-list
+        separator: "\n"
+
+  - path: /tags/*
+    collection: tags
+    blocks:
+      - name: posts
+        collection: tags
+        repeat: all
+        template: post-item
+        sort: date
+        order: desc
+        wrap: value-list
+        separator: "\n"
+
+  - path: /archive/*/*
+    collection: archive
+    blocks:
+      - name: posts
+        collection: archive
+        repeat: all
+        template: post-item
+        sort: date
+        order: desc
+        wrap: value-list
+        separator: "\n"

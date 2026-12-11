@@ -39,7 +39,7 @@ final class DevServerTest extends TestCase
         $first = $server->build();
 
         self::assertInstanceOf(BuildReport::class, $first);
-        self::assertCount(12, $first->written);
+        self::assertCount(18, $first->written);
         self::assertSame(0, $first->reused);
         // "serve" forces the incremental build, so the cache appears although the config of
         // the fixture does not enable it (section 23.3).
@@ -54,7 +54,7 @@ final class DevServerTest extends TestCase
 
         self::assertStringContainsString('changed: ', $output);
         self::assertStringContainsString('title.md', $output);
-        self::assertStringContainsString('reused: 7)', $output);
+        self::assertStringContainsString('reused: 10)', $output);
         self::assertStringContainsString(
             '<h1>Hello again</h1>',
             (string) file_get_contents($this->path('site/build/blog/hello/index.html'))
@@ -79,7 +79,7 @@ final class DevServerTest extends TestCase
         $this->write('site/routes.yaml', $routes . "\n# fixed\n");
 
         self::assertTrue($server->tick());
-        self::assertStringContainsString('Built 12 of 12 page(s)', $this->stdoutContents());
+        self::assertStringContainsString('Built 18 of 18 page(s)', $this->stdoutContents());
         self::assertStringContainsString('reused: 0)', $this->stdoutContents());
     }
 

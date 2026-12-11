@@ -123,6 +123,7 @@ final class PageFingerprint
 
             foreach ($directories as $directory) {
                 $this->addFields($lines, $directory);
+                $this->addValue($lines, $directory);
             }
 
             if ($block->repeats && $block->sort === 'dir.mtime') {
@@ -237,6 +238,33 @@ final class PageFingerprint
                 $this->display($field->file),
                 $this->hash($field->file) ?? 'missing'
             );
+        }
+    }
+
+    /**
+     * Material of a virtual directory: the value it stands for and the records that belong to
+     * it, so a page listing values reads "dir.value" and "dir.count" from its key (section
+     * 26.8). The fields of the records stay out: the value page covers them, a listing only
+     * counts and names the records.
+     *
+     * @param list<string> $lines
+     */
+    private function addValue(array &$lines, ContentDirectory $directory): void
+    {
+        if (!$directory->virtual) {
+            return;
+        }
+
+        $records = $this->tree->collections?->recordsAt($directory->relative);
+
+        if ($records === null) {
+            return;
+        }
+
+        $lines[] = sprintf('value %s %s', $directory->relative, $directory->value ?? '-');
+
+        foreach ($records as $record) {
+            $lines[] = sprintf('value record %s %s', $directory->relative, $record->relative);
         }
     }
 

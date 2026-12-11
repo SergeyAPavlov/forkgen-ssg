@@ -6,14 +6,16 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `0.7.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `0.8.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
 > output file (`page_file`: `404.html`, `feed.xml`), `page.url` gives the canonical URL of a
 > page and `sitemap: true` writes `sitemap.xml` (section 24); the incremental cache also
 > keeps the fenced div names of markdown fields, so validation does not re-parse an unchanged
-> file (section 25). The full specification is in
+> file (section 25); collections group records by a field value (`tags.md` → `/tags/php/`,
+> `date` + `group: month` → `/archive/2026/01/`) without generating content directories
+> (section 26). The full specification is in
 > [docs/spec.md](docs/spec.md) (Russian). [NOTES.md](NOTES.md) is the internal development
 > journal.
 
@@ -21,6 +23,8 @@ names the block and the source file, and the CLI exits with code `1`.
 
 1. A directory of the content tree is a page: `content/blog/hello/` becomes `/blog/hello/`.
    Routes in `routes.yaml` decide which directories are pages and which blocks render them.
+   A route with `collection` is the exception: it gets one virtual page per field value
+   (`/tags/php/`) and renders the records that carry the value (section 26).
 2. Each page is a flat concatenation of blocks. A block either renders one content field
    (`title.md`, `body.md`, ...) or runs a text template with `{{ placeholders }}`.
 3. A repeater block walks the direct subdirectories of its source directory, sorts them,
@@ -154,6 +158,50 @@ the navigation and `</html>` into partials, so the blocks above only name the co
 - Names are lowercase letters, digits, `-` and `_`; invalid names fail validation with a
   suggested replacement.
 
+### Collections by field value
+
+A collection turns one field of every record into pages (`docs/spec.md`, section 26). Declare
+it next to `vars`, then give one route to the values:
+
+```yaml
+collections:
+  tags:
+    source: /blog/*          # which directories are the records
+    field: tags              # the field that holds the values
+  archive:
+    source: /blog/*
+    field: date
+    group: month             # 2026-01, 2025-12: the value is a date period
+
+routes:
+  - path: /tags/*            # one wildcard segment per value segment
+    collection: tags
+    blocks:
+      - name: posts
+        collection: tags     # the records that carry this tag
+        repeat: all
+        template: post-item
+        sort: date
+        order: desc
+        wrap: value-list
+
+  - path: /archive/*/*       # a month is two segments
+    collection: archive
+    blocks:
+      - { name: posts, collection: archive, repeat: all, template: post-item, wrap: value-list }
+```
+
+Values live in the record, not in the tree: `content/blog/hello/tags.md` holds
+`php, fork-join` (a comma or a newline separates values), and the field is not rendered —
+`{{ tags|text }}` prints it as written. No `content/tags/php/` is created: the value page is
+a virtual page whose data directory is the virtual directory of the value. A value index
+(`/tags/`) is an ordinary route over a real directory (`content/tags/`) whose items are the
+virtual value directories, so `dir.value` and `dir.count` list the tags and their record
+counts, while `page.value` gives the value on its own page (`PHP`, `2026-01`). Values are
+slugged for URLs (`PHP 8` → `/tags/php-8/`), two values with one slug are an error, and a
+record without the field simply has no collection pages. `paginate` pages the records of the
+value (`/tags/php/page/2/`); `page_file` is not allowed on a collection route.
+
 ### Templates
 
 Templates are `.html` files in `templates_dir`, referenced without the extension.
@@ -174,7 +222,9 @@ validation, so a missing or malformed include fails before the build:
 Built-in values: `vars` as `site.*`, plus `site.base_path` and `site.assets_url`;
 `dir.name|path|url|mtime`, `page.dir.*`, `item.index|first|last`
 (inside a repeater only), `page.number|total|prev_url|next_url` (on a paginated route
-only), `page.base`/`page.index` (the link prefix and the `file`-style file name), `page.url`
+only), `page.value` (on a collection route only), `dir.value`/`dir.count` (on a virtual
+value directory only), `page.base`/`page.index` (the link prefix and the `file`-style file
+name), `page.url`
 (the absolute canonical URL), `env.NAME` (from the `env` allowlist) and `now` (one value per
 build, ISO-8601 UTC, overridden by `--now`). With the default `url_style: absolute` the URLs
 are site-root paths, so `{{ dir.url }}` is ready for `href`; `page.index` is empty and
@@ -249,7 +299,7 @@ Three capabilities, no new dependencies (`docs/spec.md`, section 24):
   clone, so the same content would give a different sitemap on every machine.
 
 The demo site uses all three: `/not-found` → `build/404.html`, `/feed` → `build/feed.xml`
-(RSS 2.0 over the blog posts) and `build/sitemap.xml` with ten URLs. A build without
+(RSS 2.0 over the blog posts) and `build/sitemap.xml` with sixteen URLs. A build without
 `sitemap`, `page_file` or `page.url` behaves exactly as in 0.5.
 
 ## Incremental builds
@@ -259,6 +309,10 @@ With `'incremental' => true` the generator keeps a content key per page in
 
 - the fields of the page directory and of every block source directory, including every
   item of a repeater (`title.md`, fenced divs, ...);
+- for a collection page, every record of its value (a new record with this tag rebuilds the
+  page, an edit of an unrelated field does not) and, for a page that lists values, the
+  records each value holds — so a record joining a tag rebuilds `/tags/`, while editing its
+  body rebuilds only the value pages;
 - the block templates — `template`, `wrap`, `empty` — with their whole include closure;
 - `routes.yaml`: routes, `vars`, sort keys and pagination.
 
@@ -367,9 +421,10 @@ schema warnings go under `warnings`. The `reused: N` part appears only when
 bin/forkgen                 CLI entry point
 src/Console/Application.php build/help/version, --config/--clean/--now, exit codes
 src/Config/                 SiteConfig (loading, path and link validation), UrlStyle
-src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefinition
-src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, Page, Markdown,
-                            FieldResolver, UrlConverter, CanonicalUrl
+src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefinition,
+                            Collection
+src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, CollectionIndex,
+                            Page, Markdown, FieldResolver, UrlConverter, CanonicalUrl
 src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                             BlockRenderException, IncludeRenderException
 src/Generate/               SiteGenerator (forks, assets, sitemap, cache, --clean),
@@ -377,7 +432,8 @@ src/Generate/               SiteGenerator (forks, assets, sitemap, cache, --clea
 src/Serve/                  DevServer (php -S + rebuild loop), TreeWatcher (polling snapshot)
 site/                       demo site: config, routes.yaml, content, templates, static
 tests/                      PHPUnit tests and fixture sites (tests/Fixtures)
-docs/spec.md                content model, routing schema, links, dev server and SEO
+docs/spec.md                content model, routing schema, collections, links, dev server,
+                            SEO and incremental builds
 ```
 
 ## Tests
@@ -387,6 +443,15 @@ composer test
 ```
 
 ## Roadmap
+
+0.8 is complete (`docs/spec.md`, section 26): collections by field value. A `collections` key
+names a source route and a field (`tags`, `date`); a route with `collection` gets one page per
+value (`/tags/php/`, `/archive/2026/01/` with `group: month`), its blocks repeat the records
+that carry the value, and `page.value`, `dir.value`, `dir.count` expose the value. Values live
+in ordinary content files (`tags.md`), so no content directory is generated for a virtual page.
+
+0.7 is complete (`docs/spec.md`, section 25): the fenced div index of markdown fields is
+cached, so a second build validates fields without re-parsing.
 
 0.6 is complete (`docs/spec.md`, section 24): SEO files. A route can name its output file with
 `page_file` (`404.html`, `feed.xml`), `page.url` builds the absolute canonical URL from
@@ -407,7 +472,7 @@ Earlier: 0.3 — collections and pagination (`paginate`, `repeat: page`,
 `page.number`/`page.total`), nested forks (`{{ include "partials/site-head" }}` renders a
 child fork) and incremental builds (`incremental`, `cache_dir`, `reused`).
 
-Not planned yet: tags and archives, `<lastmod>` and sitemap splitting, i18n, plugins and
+Not planned yet: `<lastmod>` and sitemap splitting, i18n, plugins and
 events, asset minification and hashed filenames, composite addressing (`file.item`), nested
 repeaters, percent-encoded URLs, live reload.
 

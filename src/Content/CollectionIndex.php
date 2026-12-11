@@ -31,11 +31,13 @@ final class CollectionIndex
      * @param array<string, array<string, array{key: string, value: string, file: string, records: list<ContentDirectory>}>> $values
      *                                                                                                collection => slug => value
      * @param array<string, array<string, string>>                                     $paths       model path of a value
+     * @param array<string, array{0: string, 1: string}>                               $keys        model path => [collection, slug]
      */
     private function __construct(
         private readonly array $directories,
         private readonly array $values,
         private readonly array $paths,
+        private readonly array $keys,
     ) {
     }
 
@@ -52,6 +54,7 @@ final class CollectionIndex
     {
         $values = [];
         $paths = [];
+        $keys = [];
         $directories = [];
 
         foreach ($schema->collections as $name => $collection) {
@@ -69,6 +72,7 @@ final class CollectionIndex
                 $slug = (string) $slug;
                 $path = implode('/', array_merge($prefix, $collection->pathSegments($slug)));
                 $paths[$name][$slug] = $path;
+                $keys[$path] = [$name, $slug];
 
                 if (isset($content[$path])) {
                     $errors[] = sprintf(
@@ -91,7 +95,7 @@ final class CollectionIndex
 
         ksort($directories, SORT_STRING);
 
-        return new self($directories, $values, $paths);
+        return new self($directories, $values, $paths, $keys);
     }
 
     /**
@@ -128,6 +132,21 @@ final class CollectionIndex
     public function records(string $name, string $slug): array
     {
         return $this->values[$name][$slug]['records'] ?? [];
+    }
+
+    /**
+     * Records of the value whose virtual directory sits at a model path ("tags/php").
+     * PageFingerprint uses it for the material of a page that lists values: a record that
+     * joins or leaves a value changes the key of such a page (section 26.8). Null when the
+     * path does not belong to a value.
+     *
+     * @return list<ContentDirectory>|null
+     */
+    public function recordsAt(string $path): ?array
+    {
+        $key = $this->keys[$path] ?? null;
+
+        return $key === null ? null : $this->values[$key[0]][$key[1]]['records'];
     }
 
     /**
