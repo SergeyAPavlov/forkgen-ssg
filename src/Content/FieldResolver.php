@@ -296,7 +296,13 @@ final class FieldResolver
         }
 
         if ($key === 'lang') {
-            return $scope->page?->lang ?? $scope->lang() ?? $this->defaultLanguage('page.lang');
+            $lang = $scope->page?->lang;
+
+            if ($lang === null) {
+                $lang = $scope->lang();
+            }
+
+            return $lang ?? $this->defaultLanguage('page.lang');
         }
 
         if ($key === 'lang_prefix') {
@@ -304,7 +310,11 @@ final class FieldResolver
             // "languages"), "<lang>/" on a version. It is a raw path segment for
             // "{{ page.base }}{{ page.lang_prefix }}about/", so it is never converted by
             // "url_style" (section 27.7).
-            $lang = $scope->page?->lang ?? $scope->lang();
+            $lang = $scope->page?->lang;
+
+            if ($lang === null) {
+                $lang = $scope->lang();
+            }
 
             return $lang === null ? '' : $lang . '/';
         }

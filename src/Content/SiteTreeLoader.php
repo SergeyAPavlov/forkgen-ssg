@@ -617,7 +617,8 @@ final class SiteTreeLoader
         $versions = [];
 
         foreach ($pages as $page) {
-            $key = $page->routePath() . '#' . ($page->pagination?->number ?? 1);
+            $number = $page->pagination?->number;
+            $key = $page->routePath() . '#' . ($number ?? 1);
             $versions[$key][$page->lang ?? $default] = $page;
         }
 
