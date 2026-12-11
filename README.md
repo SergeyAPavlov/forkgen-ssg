@@ -6,12 +6,14 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `0.5.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `0.6.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
-> site on change and serves it with the built-in PHP server (section 23). The full
-> specification is in [docs/spec.md](docs/spec.md) (Russian). [NOTES.md](NOTES.md) is the
-> internal development journal.
+> site on change and serves it with the built-in PHP server (section 23); a page can name its
+> output file (`page_file`: `404.html`, `feed.xml`), `page.url` gives the canonical URL of a
+> page and `sitemap: true` writes `sitemap.xml` (section 24). The full specification is in
+> [docs/spec.md](docs/spec.md) (Russian). [NOTES.md](NOTES.md) is the internal development
+> journal.
 
 ## How it works
 
@@ -64,8 +66,8 @@ php bin/forkgen help
 composer demo                                    # build --config=site/config.php --clean
 ```
 
-Run the plain build twice: the second run prints `Built 0 of 10 page(s) (forks: 0,
-reused: 10)` and writes nothing.
+Run the plain build twice: the second run prints `Built 0 of 12 page(s) (forks: 0,
+reused: 12)` and writes nothing.
 
 The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes:
 `0` — everything is built, `1` — config, schema or build error, `2` — CLI error (unknown
@@ -90,15 +92,17 @@ return [
     'cache_dir'     => __DIR__ . '/var',         // optional, defaults to var/ next to the config
     'base_path'     => '/my-site/',              // optional: URL prefix below the domain root
     'url_style'     => 'absolute',               // optional: absolute | relative | file
+    'sitemap'       => true,                     // optional: write sitemap.xml (section 24.3)
 ];
 ```
 
-Unknown keys are rejected, and `incremental` must be a real boolean. The output directory
-and the cache directory must not overlap the sources, the sources must not contain each
-other, and the cache must not sit inside the output directory. The name of `assets_dir` is
-a URL segment as well — lowercase letters, digits, `-`, `_`, `.`, `~` — because the
+Unknown keys are rejected, and `incremental` and `sitemap` must be real booleans. The output
+directory and the cache directory must not overlap the sources, the sources must not contain
+each other, and the cache must not sit inside the output directory. The name of `assets_dir`
+is a URL segment as well — lowercase letters, digits, `-`, `_`, `.`, `~` — because the
 directory is copied to `<output>/<name>/` and linked as `site.assets_url`. `base_path` and
-`url_style` are explained under [Link addressing](#link-addressing).
+`url_style` are explained under [Link addressing](#link-addressing), `sitemap` under
+[SEO files](#seo-files).
 
 
 ### `routes.yaml`
@@ -168,11 +172,11 @@ validation, so a missing or malformed include fails before the build:
 Built-in values: `vars` as `site.*`, plus `site.base_path` and `site.assets_url`;
 `dir.name|path|url|mtime`, `page.dir.*`, `item.index|first|last`
 (inside a repeater only), `page.number|total|prev_url|next_url` (on a paginated route
-only), `page.base`/`page.index` (the link prefix and the `file`-style file name), `env.NAME`
-(from the `env` allowlist) and `now` (one value per build, ISO-8601 UTC, overridden by
-`--now`). With the default `url_style: absolute` the URLs are site-root paths, so
-`{{ dir.url }}` is ready for `href`; `page.index` is empty and changes nothing. See
-[Link addressing](#link-addressing) for the other modes.
+only), `page.base`/`page.index` (the link prefix and the `file`-style file name), `page.url`
+(the absolute canonical URL), `env.NAME` (from the `env` allowlist) and `now` (one value per
+build, ISO-8601 UTC, overridden by `--now`). With the default `url_style: absolute` the URLs
+are site-root paths, so `{{ dir.url }}` is ready for `href`; `page.index` is empty and
+changes nothing. See [Link addressing](#link-addressing) for the other modes.
 
 ### Link addressing
 
@@ -202,6 +206,50 @@ Switching `url_style` or `base_path`, or renaming `assets_dir`, changes the HTML
 page, so those values are part of the incremental content key: the next build renders every
 page instead of reusing HTML in the old form.
 
+### SEO files
+
+Three capabilities, no new dependencies (`docs/spec.md`, section 24):
+
+- `page_file` on a route writes its page to that file in the root of `output_dir` instead of
+  `<directory>/index.html`, so a 404 page and a feed are pages like any other:
+
+  ```yaml
+  - path: /not-found
+    page_file: 404.html
+    blocks:
+      - { name: body, template: page }
+
+  - path: /feed
+    page_file: feed.xml
+    blocks:
+      - name: items
+        path: "/blog[]"       # absolute path with a list suffix
+        repeat: all
+        template: feed-item
+        sort: date
+        order: desc
+        wrap: feed
+  ```
+
+  The URL of such a page is the file (`/404.html`), so `page.base`, `page.index` and
+  `page.url` stay correct; the name is one lowercase segment (letters, digits, `.`, `-`, `_`),
+  and two pages naming the same file are an `Output collision` error.
+
+- `page.url` is the canonical URL of a page: `base_url` from `vars`, `base_path` from the
+  config and the page URL. It is always absolute and ignores `url_style`, so one line in a
+  layout covers the whole site: `<link rel="canonical" href="{{ page.url }}">`. A site
+  without `base_url` fails with `Built-in value "page.url" requires "base_url" in vars.`
+
+- `'sitemap' => true` writes `sitemap.xml` into the root of `output_dir` with every HTML page
+  in model order, canonical URL of each. Pagination pages are listed too; pages with
+  `page_file` (artifacts, not pages) and pages that failed this build are not. `<lastmod>` is
+  deliberately absent: it would come from mtime, and a fresh clone has the mtimes of the
+  clone, so the same content would give a different sitemap on every machine.
+
+The demo site uses all three: `/not-found` → `build/404.html`, `/feed` → `build/feed.xml`
+(RSS 2.0 over the blog posts) and `build/sitemap.xml` with ten URLs. A build without
+`sitemap`, `page_file` or `page.url` behaves exactly as in 0.5.
+
 ## Incremental builds
 
 With `'incremental' => true` the generator keeps a content key per page in
@@ -214,8 +262,9 @@ With `'incremental' => true` the generator keeps a content key per page in
 
 The key is a SHA-256 over sorted `path = sha256(content)` lines with paths relative to the
 content root, so moving the site does not change it. A page is reused when its key matches
-the cache **and** its `index.html` is still in the output directory: no fork runs, nothing
-is written, and the report counts the page in `reused`.
+the cache **and** its output file (`index.html`, `404.html`, `feed.xml`, ...) is still in the
+output directory: no fork runs, nothing is written, and the report counts the page in
+`reused`.
 
 Editing `content/blog/hello/title.md` rebuilds that post and the blog listings that show
 its title; editing `templates/partials/site-nav.html` rebuilds every page that includes it.
@@ -250,7 +299,7 @@ php bin/forkgen serve --port=8080     # another port, 1-65535
 `serve` builds the site, starts `php -S 127.0.0.1:8000 -t build` and rebuilds whenever a file
 of `content_dir`, `templates_dir`, `assets_dir`, `routes_file` or the config file changes.
 Editing `site/content/blog/hello/title.md` prints the changed path and
-`Built 4 of 10 page(s) … (reused: 6)` next to the running server; refresh the browser to see
+`Built 5 of 12 page(s) … (reused: 7)` next to the running server; refresh the browser to see
 the result. `Ctrl+C` stops both processes.
 
 - The incremental build is forced on even when the config says `"incremental": false`, so the
@@ -279,6 +328,9 @@ build/
   blog/hello/index.html
   blog/hello/cover.jpg
   static/css/site.css
+  404.html            # a page with page_file (section 24.1)
+  feed.xml            # a page with page_file built by a repeater
+  sitemap.xml         # written when "sitemap" is on (section 24.3)
 ```
 
 ```
@@ -308,15 +360,15 @@ src/Console/Application.php build/help/version, --config/--clean/--now, exit cod
 src/Config/                 SiteConfig (loading, path and link validation), UrlStyle
 src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefinition
 src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, Page, Markdown,
-                            FieldResolver, UrlConverter
+                            FieldResolver, UrlConverter, CanonicalUrl
 src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                             BlockRenderException, IncludeRenderException
-src/Generate/               SiteGenerator (forks, assets, cache, --clean), PageFingerprint,
-                            BuildCache, BuildReport
+src/Generate/               SiteGenerator (forks, assets, sitemap, cache, --clean),
+                            PageFingerprint, BuildCache, BuildReport, Sitemap
 src/Serve/                  DevServer (php -S + rebuild loop), TreeWatcher (polling snapshot)
 site/                       demo site: config, routes.yaml, content, templates, static
 tests/                      PHPUnit tests and fixture sites (tests/Fixtures)
-docs/spec.md                content model, routing schema and dev server specification
+docs/spec.md                content model, routing schema, links, dev server and SEO
 ```
 
 ## Tests
@@ -326,6 +378,11 @@ composer test
 ```
 
 ## Roadmap
+
+0.6 is complete (`docs/spec.md`, section 24): SEO files. A route can name its output file with
+`page_file` (`404.html`, `feed.xml`), `page.url` builds the absolute canonical URL from
+`base_url` and `base_path`, and `'sitemap' => true` writes `sitemap.xml` in model order. The
+sitemap has no `<lastmod>` on purpose: mtime is not reproducible after a clone.
 
 0.5 is complete (`docs/spec.md`, section 23): the development server. `forkgen serve` builds
 the site incrementally, serves `output_dir` with `php -S 127.0.0.1:8000` and rebuilds when a
@@ -341,8 +398,8 @@ Earlier: 0.3 — collections and pagination (`paginate`, `repeat: page`,
 `page.number`/`page.total`), nested forks (`{{ include "partials/site-head" }}` renders a
 child fork) and incremental builds (`incremental`, `cache_dir`, `reused`).
 
-Not planned yet: tags and archives, RSS/sitemap/404, i18n, plugins and events, asset
-minification and hashed filenames, composite addressing (`file.item`), nested
+Not planned yet: tags and archives, `<lastmod>` and sitemap splitting, i18n, plugins and
+events, asset minification and hashed filenames, composite addressing (`file.item`), nested
 repeaters, percent-encoded URLs, live reload.
 
 ## License

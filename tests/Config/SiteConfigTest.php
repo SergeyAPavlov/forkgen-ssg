@@ -310,6 +310,55 @@ final class SiteConfigTest extends TestCase
         SiteConfig::fromFile($file);
     }
 
+    /**
+     * "sitemap" of docs/spec.md, section 24.3 is off by default and strictly a boolean:
+     * a site that did not ask for a sitemap must not get one.
+     */
+    public function testSitemapDefaultsToOffAndIsRead(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build');
+
+        self::assertFalse(SiteConfig::fromFile($file)->sitemap);
+
+        $file = $this->write('config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => 'content',
+                'templates_dir' => 'templates',
+                'output_dir' => 'build',
+                'sitemap' => true,
+            ];
+            PHP);
+
+        self::assertTrue(SiteConfig::fromFile($file)->sitemap);
+    }
+
+    public function testSitemapMustBeABoolean(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->write('config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => 'content',
+                'templates_dir' => 'templates',
+                'output_dir' => 'build',
+                'sitemap' => 'yes',
+            ];
+            PHP);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('requires a boolean "sitemap"');
+
+        SiteConfig::fromFile($file);
+    }
+
     public function testCacheInsideOutputThrows(): void
     {
         $this->directory('content');

@@ -306,7 +306,7 @@ final class SiteTreeLoader
     private function pagesOf(ContentDirectory $directory, Route $route, SiteTree $tree): array
     {
         if ($route->perPage === null) {
-            return [new Page($directory->path(), $directory->relative, $directory->source)];
+            return [new Page($directory->path(), $directory->relative, $directory->source, null, $route->pageFile)];
         }
 
         $items = count(Subdirectories::of($tree, $directory));

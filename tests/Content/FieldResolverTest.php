@@ -219,6 +219,90 @@ final class FieldResolverTest extends TestCase
         self::assertContains('page.*', $resolver->known($scope));
     }
 
+    /**
+     * "page.url" is the canonical URL of docs/spec.md, section 24.2: "base_url" of the vars
+     * plus "base_path" of the config plus the page URL.
+     */
+    public function testPageUrlIsTheAbsoluteCanonicalUrl(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $resolver = $this->resolver();
+
+        self::assertSame('https://example.test/', $resolver->html('page.url', $this->scope('')));
+        self::assertSame(
+            'https://example.test/blog/hello/',
+            $resolver->html('page.url', $this->scope('blog/hello'))
+        );
+
+        $prefixed = $this->resolver([], ["'base_path' => '/my-site/',"]);
+
+        self::assertSame(
+            'https://example.test/my-site/blog/hello/',
+            $prefixed->html('page.url', $this->scope('blog/hello'))
+        );
+    }
+
+    /**
+     * The canonical link does not follow the form of the HTML: a relative build writes
+     * "../" links and still points at the absolute URL of the page (section 24.2).
+     */
+    public function testPageUrlStaysAbsoluteInTheRelativeStyle(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $resolver = $this->resolver([], ["'url_style' => 'relative',"]);
+        $scope = $this->scope('blog/hello');
+
+        self::assertSame('../../', $resolver->html('page.base', $scope));
+        self::assertSame('https://example.test/blog/hello/', $resolver->html('page.url', $scope));
+    }
+
+    /**
+     * A page with "page_file" is served from its file, so its canonical URL is the file URL
+     * and its base is the output root (docs/spec.md, sections 22.4 and 24.1).
+     */
+    public function testPageUrlOfAFilePageIsTheFileUrl(): void
+    {
+        $this->write('site/content/not-found/title.md', 'Missing');
+        $resolver = $this->resolver([], ["'url_style' => 'relative',"]);
+
+        self::assertNotNull($this->tree);
+
+        $directory = $this->tree->directory('not-found');
+
+        self::assertNotNull($directory);
+
+        $scope = new FieldScope($directory, $directory, null, null, null, '/404.html');
+
+        self::assertSame('https://example.test/404.html', $resolver->html('page.url', $scope));
+        // the file lives in the output root, one level above nothing: links start at "./"
+        self::assertSame('./', $resolver->html('page.base', $scope));
+        self::assertSame('', $resolver->html('page.index', $scope));
+        self::assertSame('./not-found/', $resolver->html('dir.url', $scope));
+    }
+
+    public function testPageUrlRequiresBaseUrl(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Built-in value "page.url" requires "base_url" in vars.');
+
+        $this->resolver([], [], null)->html('page.url', $this->scope('post'));
+    }
+
+    public function testPageUrlRejectsARelativeBaseUrl(): void
+    {
+        $this->write('site/content/post/title.md', 'Post');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Variable "base_url" must be an absolute URL (http:// or https://), "example.test" given.'
+        );
+
+        $this->resolver([], [], 'example.test')->html('page.url', $this->scope('post'));
+    }
+
     public function testRelativeStyleConvertsUrlsFromThePage(): void
     {
         $this->write('site/content/blog/hello/title.md', 'Hello');
@@ -303,7 +387,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Undefined built-in value "page.foo" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index).'
+            'Undefined built-in value "page.foo" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url).'
         );
 
         $this->resolver()->html('page.foo', $this->scope('blog', null, null, null, new Pagination(1, 2, 'blog')));
@@ -390,16 +474,26 @@ final class FieldResolverTest extends TestCase
         $this->resolver()->html('site', $this->scope('post'));
     }
 
-    private function resolver(array $env = [], array $config = []): FieldResolver
-    {
+    /**
+     * @param list<string> $env     names of the "env" allowlist
+     * @param list<string> $config  extra config lines
+     * @param string|null  $baseUrl value of "base_url" in the vars; null leaves the var out
+     */
+    private function resolver(
+        array $env = [],
+        array $config = [],
+        ?string $baseUrl = 'https://example.test',
+    ): FieldResolver {
         $this->directory('site/content');
         $this->directory('site/templates');
-        $this->write('site/routes.yaml', <<<'YAML'
-            vars:
-              title: ForkGen demo
-              author:
-                name: Sergey
-              published: true
+
+        $vars = "vars:\n  title: ForkGen demo\n  author:\n    name: Sergey\n  published: true\n";
+
+        if ($baseUrl !== null) {
+            $vars .= '  base_url: ' . $baseUrl . "\n";
+        }
+
+        $this->write('site/routes.yaml', $vars . <<<'YAML'
 
             routes:
               - path: /

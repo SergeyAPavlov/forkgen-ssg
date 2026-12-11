@@ -15,6 +15,10 @@ namespace ForkGen\Schema;
  *
  * "perPage" comes from "paginate": the route yields one page per slice of its
  * collection (section 19.1); null means the route is not paginated.
+ *
+ * "pageFile" comes from "page_file" (section 24.1): the page is written to that file of the
+ * output root instead of "<directory>/index.html", so "404.html" and "feed.xml" become pages
+ * like any other. null means the directory layout of section 10.1.
  */
 final class Route
 {
@@ -28,8 +32,12 @@ final class Route
     /**
      * @param list<BlockDefinition> $blocks
      */
-    public function __construct(string $path, array $blocks, public readonly ?int $perPage = null)
-    {
+    public function __construct(
+        string $path,
+        array $blocks,
+        public readonly ?int $perPage = null,
+        public readonly ?string $pageFile = null,
+    ) {
         $this->path = self::normalizePath($path);
         $this->blocks = $blocks;
         $this->pattern = self::compile($this->path);
@@ -106,6 +114,26 @@ final class Route
     public static function isDirectoryName(string $name): bool
     {
         return preg_match('/^[\p{Ll}_][\p{Ll}\p{Nd}_-]*$/u', $name) === 1;
+    }
+
+    /**
+     * Returns the reason why "page_file" is not a usable file name, or null when it is.
+     * The name is a single segment of the output root: no separators, no ".." and no
+     * leading dot, so a page cannot be written outside "output_dir" (sections 11 and 24.1).
+     * Lowercase only, like directory names (3.1) and "assets_dir" (10.3): an uppercase name
+     * would land on a case-insensitive file system as the same file as its lowercase twin.
+     */
+    public static function pageFileError(string $name): ?string
+    {
+        if (trim($name) === '') {
+            return 'must not be empty';
+        }
+
+        if (preg_match('/^[a-z0-9][a-z0-9._-]*$/', $name) !== 1) {
+            return 'only lowercase letters, digits, ".", "-" and "_" are allowed, and the name must start with a lowercase letter or a digit';
+        }
+
+        return null;
     }
 
     /**

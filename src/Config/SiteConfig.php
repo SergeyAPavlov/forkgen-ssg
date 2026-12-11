@@ -43,6 +43,7 @@ final class SiteConfig
         'cache_dir',
         'base_path',
         'url_style',
+        'sitemap',
     ];
 
     /**
@@ -53,6 +54,7 @@ final class SiteConfig
      * @param string       $basePath    URL prefix of the site ("/" or "/my-site/"), the
      *                                  value behind site.base_path (section 22.3)
      * @param UrlStyle     $urlStyle    link form written into HTML (section 22.3)
+     * @param bool         $sitemap     write "<output_dir>/sitemap.xml" (section 24.3)
      */
     public function __construct(
         public readonly string $contentDir,
@@ -65,6 +67,7 @@ final class SiteConfig
         public readonly ?string $cacheDir = null,
         public readonly string $basePath = '/',
         public readonly UrlStyle $urlStyle = UrlStyle::Absolute,
+        public readonly bool $sitemap = false,
     ) {
     }
 
@@ -136,6 +139,7 @@ final class SiteConfig
         $incremental = self::flag($data, 'incremental', $file, $errors);
         $basePath = self::basePath($data, $file, $errors);
         $urlStyle = self::urlStyle($data, $file, $errors);
+        $sitemap = self::flag($data, 'sitemap', $file, $errors);
 
         if ($urlStyle !== UrlStyle::Absolute && $basePath !== '/') {
             $errors[] = '"base_path" requires "url_style: absolute" ("relative" and "file" build links from the current page).';
@@ -164,6 +168,7 @@ final class SiteConfig
             cacheDir: $cacheDir,
             basePath: $basePath,
             urlStyle: $urlStyle,
+            sitemap: $sitemap,
         );
     }
 

@@ -67,13 +67,25 @@ final class UrlConverter
     }
 
     /**
-     * Depth of a canonical URL: "/" is 0, "/blog/" is 1, "/blog/page/2/" is 3.
+     * Depth of a canonical URL: "/" is 0, "/blog/" is 1, "/blog/page/2/" is 3, and a file
+     * URL counts its directory only ("/404.html" is 0, "feed.xml" lives in the output root;
+     * section 24.1).
      */
     private static function depth(string $url): int
     {
         $path = trim($url, '/');
 
-        return $path === '' ? 0 : substr_count($path, '/') + 1;
+        if ($path === '') {
+            return 0;
+        }
+
+        $segments = explode('/', $path);
+
+        if (!str_ends_with($url, '/')) {
+            array_pop($segments);
+        }
+
+        return count($segments);
     }
 
     private static function prefix(int $depth): string

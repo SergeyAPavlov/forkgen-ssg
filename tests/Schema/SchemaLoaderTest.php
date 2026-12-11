@@ -524,6 +524,97 @@ final class SchemaLoaderTest extends TestCase
             YAML);
     }
 
+    /**
+     * "page_file" of docs/spec.md, section 24.1: the page is written to that file of the
+     * output root, so a feed and a 404 page are pages like any other.
+     */
+    public function testPageFileIsParsed(): void
+    {
+        $schema = $this->load(<<<'YAML'
+            routes:
+              - path: /feed
+                page_file: feed.xml
+                blocks:
+                  - { name: items }
+              - path: /not-found
+                page_file: 404.html
+                blocks:
+                  - { name: title }
+              - path: /about
+                blocks:
+                  - { name: title }
+            YAML);
+
+        [$feed, $notFound, $about] = $schema->routes;
+
+        self::assertSame('feed.xml', $feed->pageFile);
+        self::assertSame('404.html', $notFound->pageFile);
+        self::assertNull($about->pageFile);
+    }
+
+    public function testPageFileMustBeANonEmptyString(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Route "/feed": "page_file" must be a non-empty string.');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /feed
+                page_file: 42
+                blocks:
+                  - { name: items }
+            YAML);
+    }
+
+    public function testPageFileMustBeASingleFileName(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Invalid "page_file" "../404.html" in route "/not-found": only lowercase letters, digits, ".", "-" and "_" are allowed, and the name must start with a lowercase letter or a digit.'
+        );
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /not-found
+                page_file: ../404.html
+                blocks:
+                  - { name: title }
+            YAML);
+    }
+
+    public function testPageFileMustBeLowercase(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid "page_file" "Feed.XML" in route "/feed"');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /feed
+                page_file: Feed.XML
+                blocks:
+                  - { name: items }
+            YAML);
+    }
+
+    public function testPageFileCannotBeCombinedWithPaginate(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Route "/blog": "page_file" cannot be combined with "paginate" (a paginated route writes one directory per page).'
+        );
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /blog
+                page_file: blog.xml
+                paginate: { per_page: 2 }
+                blocks:
+                  - name: posts
+                    path: "[]"
+                    repeat: page
+            YAML);
+    }
+
     public function testPaginateAndRepeatPageAreParsed(): void
     {
         $this->write('templates/post-list.html', '{{ items }}');

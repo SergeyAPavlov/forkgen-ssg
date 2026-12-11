@@ -28,7 +28,7 @@ final class SchemaLoader
 {
     private const TOP_LEVEL_KEYS = ['vars', 'routes'];
 
-    private const ROUTE_KEYS = ['path', 'paginate', 'blocks'];
+    private const ROUTE_KEYS = ['path', 'paginate', 'blocks', 'page_file'];
 
     private const BLOCK_KEYS = [
         'name', 'path', 'template', 'repeat', 'sort', 'order', 'wrap', 'empty', 'separator',
@@ -304,6 +304,7 @@ final class SchemaLoader
 
         $paginate = array_key_exists('paginate', $entry);
         $perPage = $paginate ? $this->perPage($entry['paginate'], $label) : null;
+        $pageFile = $this->pageFile($entry, $label, $paginate);
 
         if ($path === null) {
             return null;
@@ -313,7 +314,50 @@ final class SchemaLoader
 
         $this->checkPagination($paginate, $blocks, $path);
 
-        return new Route($path, $blocks, $perPage);
+        return new Route($path, $blocks, $perPage, $pageFile);
+    }
+
+    /**
+     * "page_file": a single file name of the output root, so "404.html" and "feed.xml"
+     * are pages too (section 24.1). A paginated route writes one directory per page and
+     * cannot name its output file; the combination is rejected instead of silently
+     * ignoring one of the keys. Returns null when the key is absent or broken.
+     *
+     * @param array<mixed> $entry
+     */
+    private function pageFile(array $entry, string $label, bool $paginate): ?string
+    {
+        if (!array_key_exists('page_file', $entry)) {
+            return null;
+        }
+
+        $value = $entry['page_file'];
+
+        if (!is_string($value) || trim($value) === '') {
+            $this->errors[] = sprintf('Route %s: "page_file" must be a non-empty string.', $label);
+
+            return null;
+        }
+
+        $name = trim($value);
+        $reason = Route::pageFileError($name);
+
+        if ($reason !== null) {
+            $this->errors[] = sprintf('Invalid "page_file" "%s" in route %s: %s.', $name, $label, $reason);
+
+            return null;
+        }
+
+        if ($paginate) {
+            $this->errors[] = sprintf(
+                'Route %s: "page_file" cannot be combined with "paginate" (a paginated route writes one directory per page).',
+                $label
+            );
+
+            return null;
+        }
+
+        return $name;
     }
 
     /**

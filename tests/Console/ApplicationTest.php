@@ -193,8 +193,8 @@ final class ApplicationTest extends TestCase
         [$exitCode, $stdout] = $this->runApplication(['forkgen', '--version']);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString('forkgen ' . Application::VERSION, $stdout);
-        self::assertStringContainsString('0.5.0', $stdout);
+        // the version itself is checked against composer.json by testVersionMatchesComposerJson
+        self::assertSame('forkgen ' . Application::VERSION . PHP_EOL, $stdout);
     }
 
 

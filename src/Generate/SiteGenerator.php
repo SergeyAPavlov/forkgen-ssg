@@ -7,6 +7,7 @@ namespace ForkGen\Generate;
 use DateTimeImmutable;
 use DateTimeZone;
 use ForkGen\Config\SiteConfig;
+use ForkGen\Content\CanonicalUrl;
 use ForkGen\Content\FieldResolver;
 use ForkGen\Content\SiteTree;
 use ForkGen\Content\SiteTreeLoader;
@@ -43,6 +44,10 @@ use Throwable;
  * BuildReport::skipped. Pages that read the build moment ("uses now") are rebuilt every
  * time. The cache is written after the pages, so an interrupted build keeps the previous
  * one and the next build simply renders more.
+ *
+ * The SEO release (section 24) adds two output files that are not content directories: a
+ * page may name its file with "page_file" ("404.html", "feed.xml"), and "sitemap: true"
+ * writes "sitemap.xml" after the pages, before the assets, so an asset cannot overwrite it.
  */
 final class SiteGenerator
 {
@@ -107,6 +112,12 @@ final class SiteGenerator
         $schema = (new SchemaLoader($this->config))->load();
         $tree = (new SiteTreeLoader($this->config))->load($schema);
 
+        // The origin of the sitemap is part of validation: a build without "base_url" must
+        // stop before anything is cleaned, written or cached (sections 12.1 and 24.3).
+        $sitemapBase = $this->config->sitemap
+            ? CanonicalUrl::base($schema->vars, 'Config "sitemap"')
+            : null;
+
         if ($clean) {
             $this->clean();
         }
@@ -144,6 +155,9 @@ final class SiteGenerator
         /** @var array<string, string> $pageKeys page path => content key of this build */
         $pageKeys = [];
 
+        /** @var array<string, string> $outputs comparable output file => page path */
+        $outputs = [];
+
         foreach ($tree->pages as $page) {
             $route = $schema->routeFor($page->path);
 
@@ -153,6 +167,19 @@ final class SiteGenerator
                     $page->url()
                 ));
             }
+
+            $comparable = Path::comparable($page->outputFile($this->config->outputDir));
+
+            if (isset($outputs[$comparable])) {
+                throw new ForkGenException(sprintf(
+                    'Output collision: "%s" is written by the pages of "%s" and "%s".',
+                    $this->displayOutputFile($page->outputFile($this->config->outputDir)),
+                    $outputs[$comparable],
+                    $page->path
+                ));
+            }
+
+            $outputs[$comparable] = $page->path;
 
             $fingerprint = $fingerprints->of($page, $route);
 
@@ -230,6 +257,10 @@ final class SiteGenerator
             $cache->save();
         }
 
+        if ($sitemapBase !== null) {
+            $files = $this->writeSitemap($sitemapBase, $tree, $failures, $files);
+        }
+
         $this->copyAssets($tree, $files);
 
         return new BuildReport(
@@ -268,6 +299,59 @@ final class SiteGenerator
         if (file_put_contents($file, $html, LOCK_EX) === false) {
             throw new ForkGenException(sprintf('Cannot write "%s".', $file));
         }
+    }
+
+    /**
+     * Writes "sitemap.xml" into the output root (docs/spec.md, section 24.3).
+     *
+     * Listed: every page of the model without "page_file". A file page is an artifact
+     * ("404.html", "feed.xml"), not a page a visitor navigates to, and a page that failed
+     * this build has no HTML to point at. The order is the page order of the model, so the
+     * file is reproducible.
+     *
+     * @param string                    $base     origin of canonical URLs ("base_url" without a trailing slash)
+     * @param array<string, \Throwable> $failures page path => render error
+     * @param array<string, true>       $files    normalized paths written by pages
+     *
+     * @return array<string, true> the files map with the sitemap added
+     */
+    private function writeSitemap(string $base, SiteTree $tree, array $failures, array $files): array
+    {
+        $urls = [];
+
+        foreach ($tree->pages as $page) {
+            if ($page->pageFile !== null || isset($failures[$page->url()])) {
+                continue;
+            }
+
+            $urls[] = CanonicalUrl::of($base, $this->config->basePath, $page->url());
+        }
+
+        $file = $this->config->outputDir . DIRECTORY_SEPARATOR . Sitemap::FILE;
+        $comparable = Path::comparable($file);
+
+        if (isset($files[$comparable])) {
+            throw new ForkGenException(sprintf(
+                'Output collision: "%s" is already written by a page.',
+                Sitemap::FILE
+            ));
+        }
+
+        $this->write($file, Sitemap::render($urls));
+        $files[$comparable] = true;
+
+        return $files;
+    }
+
+    /**
+     * Output file as diagnostics show it: relative to the output directory with "/" as the
+     * separator ("blog/hello/index.html", "404.html").
+     */
+    private function displayOutputFile(string $file): string
+    {
+        $relative = substr($file, strlen(rtrim($this->config->outputDir, '/\\')) + 1);
+
+        return str_replace('\\', '/', $relative);
     }
 
     /**

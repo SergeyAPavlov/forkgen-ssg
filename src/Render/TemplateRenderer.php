@@ -197,7 +197,14 @@ final class TemplateRenderer
      */
     private static function includeScope(FieldScope $scope): FieldScope
     {
-        return new FieldScope($scope->pageDirectory, $scope->pageDirectory, null, null, $scope->pagination);
+        return new FieldScope(
+            $scope->pageDirectory,
+            $scope->pageDirectory,
+            null,
+            null,
+            $scope->pagination,
+            $scope->pageUrl
+        );
     }
 
     /**

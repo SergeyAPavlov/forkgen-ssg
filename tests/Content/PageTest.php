@@ -52,6 +52,29 @@ final class PageTest extends TestCase
         );
     }
 
+    /**
+     * A route with "page_file" writes its page to that file of the output root and is
+     * served from it, so the model URL is the file URL (docs/spec.md, section 24.1).
+     */
+    public function testPageFileNamesTheOutputFile(): void
+    {
+        $page = new Page('/not-found', 'not-found', 'content/not-found', null, '404.html');
+
+        self::assertSame('/404.html', $page->url());
+        self::assertSame('build' . DIRECTORY_SEPARATOR . '404.html', $page->outputFile('build'));
+        self::assertSame('not-found', $page->forkKey());
+        self::assertSame('/not-found', $page->path);
+    }
+
+    public function testPageFileOfANestedDirectoryStillLandsInTheOutputRoot(): void
+    {
+        $page = new Page('/blog/feed', 'blog/feed', 'content/blog/feed', null, 'feed.xml');
+
+        self::assertSame('/feed.xml', $page->url());
+        self::assertSame('build' . DIRECTORY_SEPARATOR . 'feed.xml', $page->outputFile('build'));
+        self::assertSame('blog-feed', $page->forkKey());
+    }
+
     public function testPaginatedPageUsesThePageSegment(): void
     {
         $page = $this->paginatedPage('blog', 2, 3);

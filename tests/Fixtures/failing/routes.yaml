@@ -34,6 +34,23 @@ routes:
     blocks:
       - { name: post, template: post }
 
+  - path: /feed
+    page_file: feed.xml
+    blocks:
+      - name: items
+        path: "/blog[]"
+        repeat: all
+        template: feed-item
+        sort: date
+        order: desc
+        wrap: feed
+        separator: "\n"
+
+  - path: /not-found
+    page_file: 404.html
+    blocks:
+      - { name: body, template: page }
+
   - path: /promo/**
     blocks:
       - { name: body }

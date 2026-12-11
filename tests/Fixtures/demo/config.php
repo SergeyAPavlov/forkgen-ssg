@@ -8,4 +8,7 @@ return [
     'templates_dir' => __DIR__ . '/templates',
     'output_dir' => __DIR__ . '/build',
     'assets_dir' => __DIR__ . '/static',
+    // Canonical links (page.url) and sitemap.xml need an absolute "base_url" in the vars
+    // of routes.yaml; the sitemap itself is switched on here (docs/spec.md, section 24.3).
+    'sitemap' => true,
 ];

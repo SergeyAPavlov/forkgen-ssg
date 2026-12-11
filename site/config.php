@@ -11,4 +11,7 @@ return [
     'output_dir' => dirname(__DIR__) . '/build',
     'assets_dir' => __DIR__ . '/static',
     'incremental' => true,
+    // Canonical links (page.url) and sitemap.xml need the absolute "base_url" of the vars
+    // in routes.yaml; the sitemap itself is switched on here (docs/spec.md, section 24.3).
+    'sitemap' => true,
 ];

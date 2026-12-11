@@ -35,7 +35,7 @@ final class SiteBuildTest extends TestCase
         $report = (new SiteGenerator($this->demoConfig()))->build();
 
         self::assertFalse($report->hasFailures());
-        self::assertSame(10, $report->pageCount);
+        self::assertSame(12, $report->pageCount);
         self::assertSame(
             [
                 '/',
@@ -48,12 +48,16 @@ final class SiteBuildTest extends TestCase
                 '/blog/fork-keys/',
                 '/blog/hello/',
                 '/blog/pagination/',
+                // the two file pages of section 24.1: a feed and the 404 page
+                '/feed.xml',
+                '/404.html',
             ],
             $report->written
         );
         // one fork per page plus a child fork per include: page/post include head (which
-        // includes nav) and foot — 7 pages × 3; post-list adds pager — 3 blog pages × 4
-        self::assertSame(43, $report->forkCount);
+        // includes nav) and foot — 7 pages × 3; post-list adds pager — 3 blog pages × 4;
+        // the feed wraps its item template, the 404 page is a page template — 48 in total
+        self::assertSame(48, $report->forkCount);
         self::assertSame([], $report->skipped);
         self::assertSame([], $report->warnings);
 
@@ -100,6 +104,128 @@ final class SiteBuildTest extends TestCase
         self::assertStringNotContainsString('warnings:', $report->summary());
     }
 
+    /**
+     * SEO output of docs/spec.md, section 24: the canonical link of "page.url" follows the
+     * page (pagination pages point at themselves), "404.html" and "feed.xml" are pages with
+     * their own file names, and "sitemap.xml" lists the HTML pages only, in model order.
+     */
+    public function testDemoSiteWritesCanonicalLinksFeedNotFoundPageAndSitemap(): void
+    {
+        $report = (new SiteGenerator($this->demoConfig()))->build();
+
+        self::assertFalse($report->hasFailures());
+
+        self::assertStringContainsString(
+            '<link rel="canonical" href="https://example.test/">',
+            $this->read('site/build/index.html')
+        );
+        self::assertStringContainsString(
+            '<link rel="canonical" href="https://example.test/blog/page/2/">',
+            $this->read('site/build/blog/page/2/index.html')
+        );
+
+        $notFound = $this->read('site/build/404.html');
+
+        self::assertStringContainsString('<h1>Страница не найдена</h1>', $notFound);
+        self::assertStringContainsString(
+            '<link rel="canonical" href="https://example.test/404.html">',
+            $notFound
+        );
+        // the page is served from "404.html": the directory URL of the content is not a page
+        self::assertFileDoesNotExist($this->path('site/build/not-found/index.html'));
+
+        $feed = $this->read('site/build/feed.xml');
+
+        self::assertStringStartsWith('<?xml version="1.0" encoding="UTF-8"?>', $feed);
+        self::assertNotFalse(simplexml_load_string($feed), 'The feed must be well-formed XML.');
+        self::assertSame(5, substr_count($feed, '<item>'));
+        self::assertStringContainsString('<link>https://example.test/blog/hello/</link>', $feed);
+        // the newest post comes first: "hello" (2026-01-15) before "bye" (2025-12-20)
+        self::assertLessThan(
+            (int) strpos($feed, '/blog/bye/'),
+            (int) strpos($feed, '/blog/hello/')
+        );
+
+        $sitemap = $this->read('site/build/sitemap.xml');
+
+        self::assertStringStartsWith('<?xml version="1.0" encoding="UTF-8"?>', $sitemap);
+        self::assertNotFalse(simplexml_load_string($sitemap), 'The sitemap must be well-formed XML.');
+        // ten HTML pages: the two file pages of section 24.1 are artifacts, not pages
+        self::assertSame(10, substr_count($sitemap, '<loc>'));
+        self::assertStringNotContainsString('404.html', $sitemap);
+        self::assertStringNotContainsString('feed.xml', $sitemap);
+        self::assertLessThan(
+            (int) strpos($sitemap, 'https://example.test/about/'),
+            (int) strpos($sitemap, 'https://example.test/')
+        );
+        self::assertStringContainsString('    <loc>https://example.test/blog/hello/</loc>', $sitemap);
+    }
+
+    /**
+     * "sitemap" needs an absolute "base_url" in the vars (sections 24.2 and 24.3): a
+     * relative or missing origin would write links nobody can follow.
+     */
+    public function testSitemapRequiresBaseUrl(): void
+    {
+        $config = $this->demoConfig();
+        $this->write('site/routes.yaml', <<<'YAML'
+            routes:
+              - path: /about
+                blocks:
+                  - { name: title }
+            YAML);
+
+        try {
+            (new SiteGenerator($config))->build();
+
+            self::fail('A sitemap without base_url must stop the build.');
+        } catch (ForkGenException $error) {
+            self::assertStringContainsString(
+                'Config "sitemap" requires "base_url" in vars.',
+                $error->getMessage()
+            );
+        }
+
+        // the origin is checked with the schema: nothing is written and no cache appears
+        self::assertDirectoryDoesNotExist($this->path('site/build'));
+        self::assertFileDoesNotExist($this->path('site/var/cache.json'));
+    }
+
+    /**
+     * A schema with two routes that name the same "page_file" cannot write both pages: the
+     * second write would silently replace the first (section 24.1).
+     */
+    public function testTwoPagesWithTheSamePageFileAreRejected(): void
+    {
+        $config = $this->demoConfig();
+        $this->write('site/routes.yaml', <<<'YAML'
+            vars:
+              base_url: https://example.test
+            routes:
+              - path: /about
+                page_file: 404.html
+                blocks:
+                  - { name: title }
+              - path: /not-found
+                page_file: 404.html
+                blocks:
+                  - { name: title }
+            YAML);
+
+        try {
+            (new SiteGenerator($config))->build();
+
+            self::fail('Two pages must not share one output file.');
+        } catch (ForkGenException $error) {
+            self::assertStringContainsString(
+                'Output collision: "404.html" is written by the pages of "/about" and "/not-found".',
+                $error->getMessage()
+            );
+        }
+
+        self::assertFileDoesNotExist($this->path('site/build/404.html'));
+    }
+
     public function testBrokenPageFailsOnlyItselfAndReportHasSections(): void
     {
         $config = $this->demoConfig(failing: true);
@@ -108,8 +234,8 @@ final class SiteBuildTest extends TestCase
         $summary = $report->summary();
 
         self::assertTrue($report->hasFailures());
-        self::assertSame(11, $report->pageCount);
-        self::assertCount(10, $report->written);
+        self::assertSame(13, $report->pageCount);
+        self::assertCount(12, $report->written);
         self::assertSame(['/notes/' => BuildReport::SKIP_NO_ROUTE], $report->skipped);
         self::assertSame(['route "/promo/**" matched nothing'], $report->warnings);
         self::assertStringContainsString(
@@ -194,6 +320,8 @@ final class SiteBuildTest extends TestCase
     {
         $config = $this->demoConfig();
         $this->write('site/routes.yaml', <<<'YAML'
+            vars:
+              base_url: https://example.test
             routes:
               - path: /**
                 blocks:
@@ -222,13 +350,13 @@ final class SiteBuildTest extends TestCase
         $second = (new SiteGenerator($this->config()))->build();
 
         self::assertSame(0, $first->reused);
-        self::assertCount(10, $first->written);
-        self::assertSame(10, $second->reused);
+        self::assertCount(12, $first->written);
+        self::assertSame(12, $second->reused);
         self::assertSame([], $second->written);
         self::assertSame(0, $second->forkCount);
-        self::assertCount(10, $second->skipped);
+        self::assertCount(12, $second->skipped);
         self::assertSame([BuildReport::SKIP_UNCHANGED], array_values(array_unique($second->skipped)));
-        self::assertStringContainsString('(forks: 0, reused: 10)', $second->summary());
+        self::assertStringContainsString('(forks: 0, reused: 12)', $second->summary());
         self::assertFileExists($this->path('site/var/cache.json'));
         self::assertFileExists($this->path('site/build/blog/hello/index.html'));
     }
@@ -243,7 +371,7 @@ final class SiteBuildTest extends TestCase
         $report = (new SiteGenerator($this->config()))->build();
 
         self::assertSame(['/about/'], $report->written);
-        self::assertSame(9, $report->reused);
+        self::assertSame(11, $report->reused);
         self::assertFileExists($this->path('site/var/cache.json'));
     }
 
@@ -256,12 +384,12 @@ final class SiteBuildTest extends TestCase
 
         $report = (new SiteGenerator($this->config()))->build();
 
-        // the post itself and the three blog listing pages show its title
+        // the post itself, the three blog listing pages and the feed show its title
         self::assertSame(
-            ['/blog/', '/blog/page/2/', '/blog/page/3/', '/blog/hello/'],
+            ['/blog/', '/blog/page/2/', '/blog/page/3/', '/blog/hello/', '/feed.xml'],
             $report->written
         );
-        self::assertSame(6, $report->reused);
+        self::assertSame(7, $report->reused);
     }
 
     public function testIncrementalDemoRebuildsEveryPageAfterAPartialChange(): void
@@ -273,8 +401,9 @@ final class SiteBuildTest extends TestCase
 
         $report = (new SiteGenerator($this->config()))->build();
 
-        self::assertCount(10, $report->written);
-        self::assertSame(0, $report->reused);
+        // every page whose templates reach the partial; the feed template does not include it
+        self::assertCount(11, $report->written);
+        self::assertSame(1, $report->reused);
     }
 
     public function testIncrementalDemoRebuildsAfterARoutesChange(): void
@@ -286,7 +415,7 @@ final class SiteBuildTest extends TestCase
 
         $report = (new SiteGenerator($this->config()))->build();
 
-        self::assertCount(10, $report->written);
+        self::assertCount(12, $report->written);
         self::assertSame(0, $report->reused);
     }
 
@@ -301,7 +430,7 @@ final class SiteBuildTest extends TestCase
         $report = (new SiteGenerator($this->config()))->build();
 
         self::assertFalse($report->hasFailures());
-        self::assertSame(10, $report->pageCount);
+        self::assertSame(12, $report->pageCount);
 
         $home = $this->read('site/build/index.html');
 
@@ -316,6 +445,8 @@ final class SiteBuildTest extends TestCase
         self::assertStringContainsString('href="../../blog/"', $post);
         self::assertStringContainsString('href="../../static/css/site.css"', $post);
         self::assertStringContainsString('src="cover.jpg"', $post);
+        // the canonical URL of section 24.2 stays absolute in every style
+        self::assertStringContainsString('<link rel="canonical" href="https://example.test/blog/hello/">', $post);
 
         $first = $this->read('site/build/blog/index.html');
 
@@ -411,7 +542,7 @@ final class SiteBuildTest extends TestCase
             }
         }
 
-        self::assertSame(10, $pages);
+        self::assertSame(11, $pages);
     }
 
     public function testBasePathPrefixesEveryGeneratedLink(): void
@@ -456,7 +587,7 @@ final class SiteBuildTest extends TestCase
 
         $report = (new SiteGenerator($this->config()))->build();
 
-        self::assertCount(10, $report->written);
+        self::assertCount(12, $report->written);
         self::assertSame(0, $report->reused);
         self::assertStringContainsString('href="./about/"', $this->read('site/build/index.html'));
     }
@@ -482,7 +613,7 @@ final class SiteBuildTest extends TestCase
 
         self::assertSame('', (string) stream_get_contents($stderr));
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString('Built 10 of 10 page(s)', (string) stream_get_contents($stdout));
+        self::assertStringContainsString('Built 12 of 12 page(s)', (string) stream_get_contents($stdout));
         self::assertFileExists($this->path('site/build/index.html'));
     }
 

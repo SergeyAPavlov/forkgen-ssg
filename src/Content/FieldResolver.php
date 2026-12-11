@@ -212,8 +212,9 @@ final class FieldResolver
     }
 
     /**
-     * "page.base" and "page.index" exist on every page: they are the origin of the link
-     * form of section 22.4. "page.number", "page.total", "page.prev_url" and "page.next_url"
+     * "page.base", "page.index" and "page.url" exist on every page: they are the origin
+     * of the link form of section 22.4 and the canonical URL of section 24.2.
+     * "page.number", "page.total", "page.prev_url" and "page.next_url"
      * exist only on a paginated route (section 19.1); the URLs are canonical in the model
      * and converted here, so "file" style page links carry "index.html" and stay empty on
      * the first and the last page.
@@ -228,6 +229,14 @@ final class FieldResolver
 
         if ($key === 'index') {
             return $this->urls->index();
+        }
+
+        if ($key === 'url') {
+            return CanonicalUrl::of(
+                CanonicalUrl::base($this->schema->vars, 'Built-in value "page.url"'),
+                $this->config->basePath,
+                $pageUrl
+            );
         }
 
         $pagination = $scope->pagination;
@@ -245,7 +254,7 @@ final class FieldResolver
             'prev_url' => $this->urls->link($pagination->prevUrl(), $pageUrl),
             'next_url' => $this->urls->link($pagination->nextUrl(), $pageUrl),
             default => throw new ForkGenException(sprintf(
-                'Undefined built-in value "page.%s" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index).',
+                'Undefined built-in value "page.%s" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url).',
                 $key
             )),
         };

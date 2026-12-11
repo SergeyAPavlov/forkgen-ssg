@@ -8,6 +8,10 @@ namespace ForkGen\Content;
  * What a template can see: the directory whose fields are resolved, the directory of
  * the page (page.dir.*), the position inside a repeater (item.*) and, on a paginated
  * route, the pagination page itself (page.number, page.total, ...; section 19.1).
+ *
+ * "pageUrl" is the URL of the page as the model knows it (section 24.1): the pagination
+ * page, the directory URL, or the file name of a route with "page_file". The renderer
+ * passes it in, so "page.base" and "page.url" follow the file the page is written to.
  */
 final class FieldScope
 {
@@ -17,6 +21,7 @@ final class FieldScope
         public readonly ?int $itemIndex = null,
         public readonly ?int $itemCount = null,
         public readonly ?Pagination $pagination = null,
+        public readonly ?string $pageUrl = null,
     ) {
     }
 
@@ -26,13 +31,13 @@ final class FieldScope
     }
 
     /**
-     * URL of the page being rendered: the pagination page on a paginated route, the page
-     * directory URL otherwise (docs/spec.md, section 22.4). Every block of the page —
-     * including repeater items, wrappers and includes — sees the same origin, so
-     * "page.base" and the converted links agree.
+     * URL of the page being rendered: the pagination page on a paginated route, the file
+     * of a "page_file" route, the page directory URL otherwise (docs/spec.md, sections
+     * 22.4 and 24.1). Every block of the page — including repeater items, wrappers and
+     * includes — sees the same origin, so "page.base" and the converted links agree.
      */
     public function pageUrl(): string
     {
-        return $this->pagination?->url() ?? $this->pageDirectory->url();
+        return $this->pageUrl ?? $this->pagination?->url() ?? $this->pageDirectory->url();
     }
 }

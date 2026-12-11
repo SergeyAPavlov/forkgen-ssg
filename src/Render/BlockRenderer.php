@@ -204,7 +204,7 @@ final class BlockRenderer
         ?int $index = null,
         ?int $count = null,
     ): FieldScope {
-        return new FieldScope($directory, $pageDirectory, $index, $count, $page->pagination);
+        return new FieldScope($directory, $pageDirectory, $index, $count, $page->pagination, $page->url());
     }
 
     /**

@@ -101,6 +101,19 @@ final class UrlConverterTest extends TestCase
     }
 
     /**
+     * A file page ("/404.html") lives in the output root, so its base is the root of the
+     * site and not one level up (docs/spec.md, sections 22.4 and 24.1).
+     */
+    public function testFilePageUrlCountsItsDirectoryOnly(): void
+    {
+        $relative = new UrlConverter(UrlStyle::Relative);
+
+        self::assertSame('./', $relative->base('/404.html'));
+        self::assertSame('../', $relative->base('/docs/page.html'));
+        self::assertSame('./about/', $relative->directory('/about/', '/404.html'));
+    }
+
+    /**
      * The empty link of the pager on the first and the last page stays empty: the "file"
      * style must not turn it into a link to the current page (section 19.1).
      */
