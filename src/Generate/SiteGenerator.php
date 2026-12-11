@@ -20,6 +20,7 @@ use RecursiveIteratorIterator;
 use SergeyAPavlov\PhpForkJoin\ForkJoin;
 use SergeyAPavlov\PhpForkJoin\Repository\InMemoryResultRepository;
 use SergeyAPavlov\PhpForkJoin\Repository\ResultRepository;
+use SergeyAPavlov\PhpForkJoin\Result\ForkKey;
 use SplFileInfo;
 use Throwable;
 
@@ -28,8 +29,9 @@ use Throwable;
  *
  * Validation runs first and completely: a broken config, routes file, content name or
  * template stops the build before anything is cleaned or written (section 12.1). Then
- * every page is rendered in its own fork, so a broken block fails only its own page;
- * the rest are written, the error lands in BuildReport::failures() and the CLI returns 1.
+ * every page is rendered in its own fork and includes render in child forks of that page
+ * (section 19.2), so a broken block fails only its own page; the rest are written, the
+ * error lands in BuildReport::failures() and the CLI returns 1.
  * Assets are copied after the pages: content files keep their relative path, the assets
  * directory lands in "<output>/<basename>/" (sections 10.2 and 10.3).
  */
@@ -102,7 +104,7 @@ final class SiteGenerator
             $this->config,
             $tree,
             $resolver,
-            new TemplateRenderer($this->config, $resolver),
+            new TemplateRenderer($this->config, $resolver, $this->forkJoin),
         ));
 
         $this->prepareDirectory($this->config->outputDir);
@@ -119,7 +121,9 @@ final class SiteGenerator
                 ));
             }
 
-            $tasks[$page->forkKey()] = static fn (): string => $renderer->render($route, $page);
+            $key = ForkKey::of($page->forkKey());
+
+            $tasks[$page->forkKey()] = static fn (): string => $renderer->render($route, $page, $key);
         }
 
         $results = $this->forkJoin->all($tasks);

@@ -15,6 +15,7 @@ use ForkGen\Content\Subdirectories;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Schema\BlockDefinition;
 use ForkGen\Schema\Route;
+use SergeyAPavlov\PhpForkJoin\Result\ForkKey;
 
 /**
  * Renders one block of a route (docs/spec.md, sections 5, 7 and 9).
@@ -26,8 +27,8 @@ use ForkGen\Schema\Route;
  * "wrap", or replaced by "empty" for an empty list.
  *
  * Failures never escape as plain messages: every error becomes a BlockRenderException
- * carrying the block number, the block name, the item path and the source, so the build
- * report points at the broken block (section 12.2).
+ * carrying the block number, the block name, the item path, the include chain and the
+ * source, so the build report points at the broken block (section 12.2).
  */
 final class BlockRenderer
 {
@@ -40,14 +41,15 @@ final class BlockRenderer
     }
 
     /**
-     * @param int $number block number in the route, starting with 1
+     * @param int          $number block number in the route, starting with 1
+     * @param ForkKey|null $fork   fork of the page; includes become its children
      */
-    public function render(Route $route, BlockDefinition $block, Page $page, int $number): string
+    public function render(Route $route, BlockDefinition $block, Page $page, int $number, ?ForkKey $fork = null): string
     {
         try {
             return $block->repeats
-                ? $this->renderRepeater($route, $block, $page, $number)
-                : $this->renderBlock($route, $block, $page, $number);
+                ? $this->renderRepeater($route, $block, $page, $number, $fork)
+                : $this->renderBlock($route, $block, $page, $number, $fork);
         } catch (BlockRenderException $error) {
             throw $error;
         } catch (ForkGenException $error) {
@@ -55,13 +57,18 @@ final class BlockRenderer
         }
     }
 
-    private function renderBlock(Route $route, BlockDefinition $block, Page $page, int $number): string
-    {
+    private function renderBlock(
+        Route $route,
+        BlockDefinition $block,
+        Page $page,
+        int $number,
+        ?ForkKey $fork,
+    ): string {
         $directory = $this->directory($route, $block, $page);
         $scope = self::scope($directory, $this->pageDirectory($page), $page);
 
         if ($block->template !== null) {
-            return $this->template($block->template, $scope, $number, $block);
+            return $this->template($block->template, $scope, $number, $block, fork: $fork);
         }
 
         try {
@@ -100,11 +107,24 @@ final class BlockRenderer
         ?string $itemPath = null,
         ?string $role = null,
         array $extra = [],
+        ?ForkKey $fork = null,
     ): string {
         try {
-            return $this->templates->render($template, $scope, $extra);
+            return $this->templates->render($template, $scope, $extra, $fork);
         } catch (BlockRenderException $error) {
             throw $error;
+        } catch (IncludeRenderException $error) {
+            $chain = $error->chain;
+
+            throw new BlockRenderException(
+                blockNumber: $number,
+                blockName: $block->name,
+                itemPath: $itemPath,
+                role: $role,
+                source: $this->templates->display($chain[count($chain) - 1]),
+                includeChain: $chain,
+                reason: $error->getMessage(),
+            );
         } catch (ForkGenException $error) {
             throw new BlockRenderException(
                 blockNumber: $number,
@@ -117,8 +137,13 @@ final class BlockRenderer
         }
     }
 
-    private function renderRepeater(Route $route, BlockDefinition $block, Page $page, int $number): string
-    {
+    private function renderRepeater(
+        Route $route,
+        BlockDefinition $block,
+        Page $page,
+        int $number,
+        ?ForkKey $fork,
+    ): string {
         $pageDirectory = $this->pageDirectory($page);
         $base = $this->directory($route, $block, $page);
         $items = $this->sort(Subdirectories::of($this->tree, $base), $block, $pageDirectory, $number);
@@ -137,6 +162,7 @@ final class BlockRenderer
                     $block,
                     role: BlockRenderException::ROLE_EMPTY,
                     extra: ['count' => '0'],
+                    fork: $fork,
                 );
         }
 
@@ -147,7 +173,7 @@ final class BlockRenderer
 
             $fragments[] = $block->template === null
                 ? $this->itemField($block, $item, $scope, $number)
-                : $this->template($block->template, $scope, $number, $block, $item->path());
+                : $this->template($block->template, $scope, $number, $block, $item->path(), fork: $fork);
         }
 
         $joined = implode($block->separator, $fragments);
@@ -163,6 +189,7 @@ final class BlockRenderer
             $block,
             role: BlockRenderException::ROLE_WRAPPER,
             extra: ['items' => $joined, 'count' => (string) $count],
+            fork: $fork,
         );
     }
 

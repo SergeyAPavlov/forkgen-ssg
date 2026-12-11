@@ -12,9 +12,9 @@ use Throwable;
  * matched, warnings and how long it took (docs/spec.md, section 12.2).
  *
  * Failures are keyed by the page path (not by the fork key), so the report points at a
- * URL. A block failure carries its own place — block number, name, repeater item, role
- * and source — and BuildReport::sources maps the page to its content directory for the
- * errors that have no block context.
+ * URL. A block failure carries its own place — block number, name, repeater item, role,
+ * include chain and source — and BuildReport::sources maps the page to its content
+ * directory for the errors that have no block context.
  */
 final class BuildReport
 {
@@ -88,6 +88,10 @@ final class BuildReport
 
             if ($error->role !== null) {
                 $line .= ' ' . $error->role;
+            }
+
+            if ($error->includeChain !== []) {
+                $line .= sprintf(' include "%s"', implode(' → ', $error->includeChain));
             }
         }
 

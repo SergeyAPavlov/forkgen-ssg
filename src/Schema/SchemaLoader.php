@@ -6,6 +6,11 @@ namespace ForkGen\Schema;
 
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Render\TemplateScanner;
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use SplFileInfo;
 use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 
@@ -15,6 +20,8 @@ use Symfony\Component\Yaml\Yaml;
  * Every problem is collected and thrown as one ForkGenException with one message per
  * line, so a broken schema is fixed in a single pass. Templates are checked here too:
  * a typo in a template name must fail the build, not silently render an empty block.
+ * Every include of every template is resolved as well (section 19.2), so a missing
+ * partial fails the build before the first page is rendered.
  */
 final class SchemaLoader
 {
@@ -78,11 +85,62 @@ final class SchemaLoader
             $routes = $this->routes($data['routes'] ?? null, $file);
         }
 
+        $this->checkIncludes();
+
         if ($this->errors !== []) {
             throw new ForkGenException(implode(PHP_EOL, $this->errors));
         }
 
         return new Schema($vars, $routes, $this->warnings);
+    }
+
+    /**
+     * Resolves every include of every template (section 19.2). A missing partial must
+     * fail the build before the first page is rendered, not silently render an empty
+     * block; an invalid name is reported here as well, because the renderer would stop
+     * with a parse error only when it reaches that template.
+     */
+    private function checkIncludes(): void
+    {
+        $directory = $this->config->templatesDir;
+
+        if (!is_dir($directory)) {
+            return;
+        }
+
+        $templates = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS)
+        );
+
+        foreach ($templates as $template) {
+            if (!$template instanceof SplFileInfo || !$template->isFile() || $template->getExtension() !== 'html') {
+                continue;
+            }
+
+            $name = self::relativeTemplateName($template->getPathname(), $directory);
+            $source = (string) file_get_contents($template->getPathname());
+
+            foreach (TemplateScanner::includes($source) as $include) {
+                if (!TemplateScanner::isIncludeName($include)) {
+                    $this->errors[] = sprintf('Invalid include "%s" in template "%s".', $include, $name);
+
+                    continue;
+                }
+
+                if (!is_file($this->config->templateFile($include))) {
+                    $this->errors[] = sprintf('Unknown include template "%s" (from "%s").', $include, $name);
+                }
+            }
+        }
+    }
+
+    private static function relativeTemplateName(string $path, string $directory): string
+    {
+        $path = str_replace('\\', '/', $path);
+        $base = rtrim(str_replace('\\', '/', (string) (realpath($directory) ?: $directory)), '/');
+        $name = str_starts_with($path, $base . '/') ? substr($path, strlen($base) + 1) : basename($path);
+
+        return str_ends_with($name, '.html') ? substr($name, 0, -5) : $name;
     }
 
     /**

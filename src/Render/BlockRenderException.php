@@ -21,9 +21,10 @@ final class BlockRenderException extends ForkGenException
     public const ROLE_EMPTY = 'empty';
 
     /**
-     * @param string|null $itemPath URL path of the repeater item, for example "/blog/bye"
-     * @param string|null $role     self::ROLE_WRAPPER or self::ROLE_EMPTY for list templates
-     * @param string|null $source   field file, template file or directory for the report
+     * @param string|null $itemPath     URL path of the repeater item, for example "/blog/bye"
+     * @param string|null $role         self::ROLE_WRAPPER or self::ROLE_EMPTY for list templates
+     * @param string|null $source       field file, template file or directory for the report
+     * @param list<string> $includeChain block template and the includes down to the failure
      */
     public function __construct(
         public readonly int $blockNumber,
@@ -31,6 +32,7 @@ final class BlockRenderException extends ForkGenException
         public readonly ?string $itemPath = null,
         public readonly ?string $role = null,
         public readonly ?string $source = null,
+        public readonly array $includeChain = [],
         string $reason = '',
     ) {
         parent::__construct($reason);
