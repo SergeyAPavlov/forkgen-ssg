@@ -15,7 +15,9 @@ names the block and the source file, and the CLI exits with code `1`.
 > keeps the fenced div names of markdown fields, so validation does not re-parse an unchanged
 > file (section 25); collections group records by a field value (`tags.md` → `/tags/php/`,
 > `date` + `group: month` → `/archive/2026/01/`) without generating content directories
-> (section 26). The full specification is in
+> (section 26); a site can serve several languages from one tree: `languages` in the config,
+> `<field>.<lang>.<ext>` translations and `/en/…` mirrors of the same directories (section 27).
+> The full specification is in
 > [docs/spec.md](docs/spec.md) (Russian). [NOTES.md](NOTES.md) is the internal development
 > journal.
 
@@ -72,8 +74,8 @@ php bin/forkgen help
 composer demo                                    # build --config=site/config.php --clean
 ```
 
-Run the plain build twice: the second run prints `Built 0 of 12 page(s) (forks: 0,
-reused: 12)` and writes nothing.
+Run the plain build twice: the second run prints `Built 0 of 18 page(s) (forks: 0,
+reused: 18)` and writes nothing.
 
 The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes:
 `0` — everything is built, `1` — config, schema or build error, `2` — CLI error (unknown
@@ -99,6 +101,7 @@ return [
     'base_path'     => '/my-site/',              // optional: URL prefix below the domain root
     'url_style'     => 'absolute',               // optional: absolute | relative | file
     'sitemap'       => true,                     // optional: write sitemap.xml (section 24.3)
+    'languages'     => ['ru', 'en'],             // optional: language versions (section 27)
 ];
 ```
 
@@ -108,7 +111,7 @@ each other, and the cache must not sit inside the output directory. The name of 
 is a URL segment as well — lowercase letters, digits, `-`, `_`, `.`, `~` — because the
 directory is copied to `<output>/<name>/` and linked as `site.assets_url`. `base_path` and
 `url_style` are explained under [Link addressing](#link-addressing), `sitemap` under
-[SEO files](#seo-files).
+[SEO files](#seo-files), `languages` under [Languages](#languages).
 
 
 ### `routes.yaml`
@@ -157,6 +160,42 @@ the navigation and `</html>` into partials, so the blocks above only name the co
 - Any other file in the tree is an asset and is copied as is.
 - Names are lowercase letters, digits, `-` and `_`; invalid names fail validation with a
   suggested replacement.
+
+### Languages
+
+`'languages' => ['ru', 'en']` turns one content tree into a multilingual site (section 27).
+The first code is the default language: its files carry no language suffix and its URLs carry
+no prefix, so a site with a single language stays exactly as it was.
+
+- A translation is a file with the language suffix: `content/blog/hello/title.en.md` next to
+  `title.md`, `body.en.md`, `intro.de.txt`. A missing translation falls back to the base file
+  silently — a partial translation is normal, and an empty translation file is a value.
+- Every directory with at least one translated file gets a mirror under the prefix:
+  `/blog/hello/` → `/en/blog/hello/`. The mirror has its own assets copy
+  (`/en/blog/hello/cover.jpg`), its own output file (`build/en/blog/hello/index.html`) and
+  its own fork key, but the same records: `repeat`, `sort`, `dir.url` and `page.base` work
+  per language, and a route serves both — `routes.yaml` does not mention the language.
+- A directory without translations gets no mirror (`/en/blog/bye/` does not exist), but its
+  parent is mirrored anyway when a child needs it.
+- Values of a collection are read from the base field: `/en/tags/php/` exists when at least
+  one record that carries `php` in `tags.md` is translated. A value that only exists in a
+  translation (`tags.en.md`) gets no page and no slug.
+- `site.lang` and `page.lang` are the language codes, so `<html lang="{{ page.lang }}">` needs
+  no literal. `page.alternate.ru` and `page.alternate.en` are the links to the same page in
+  another language (`""` when that version does not exist) — a switcher and `hreflang`:
+
+```html
+<html lang="{{ page.lang }}">
+<link rel="alternate" hreflang="ru" href="{{ page.alternate.ru }}">
+<link rel="alternate" hreflang="en" href="{{ page.alternate.en }}">
+<a href="{{ page.alternate.en }}">English</a>
+```
+
+Both need `languages` in the config: without the key, a template that uses them fails the
+page instead of writing `lang=""`. A route with `page_file` (`/feed`, `/not-found`) is
+written once and has no language versions. Navigation written from the site root
+(`{{ page.base }}about/`) leads to the default language, so links inside a language need a
+navigation field in the content or a new built-in value — the open item of section 27.13.
 
 ### Collections by field value
 
@@ -225,7 +264,8 @@ Built-in values: `vars` as `site.*`, plus `site.base_path` and `site.assets_url`
 only), `page.value` (on a collection route only), `dir.value`/`dir.count` (on a virtual
 value directory only), `page.base`/`page.index` (the link prefix and the `file`-style file
 name), `page.url`
-(the absolute canonical URL), `env.NAME` (from the `env` allowlist) and `now` (one value per
+(the absolute canonical URL), `page.lang` and `site.lang` plus `page.alternate.<code>` (with
+`languages` in the config), `env.NAME` (from the `env` allowlist) and `now` (one value per
 build, ISO-8601 UTC, overridden by `--now`). With the default `url_style: absolute` the URLs
 are site-root paths, so `{{ dir.url }}` is ready for `href`; `page.index` is empty and
 changes nothing. See [Link addressing](#link-addressing) for the other modes.
@@ -444,6 +484,13 @@ composer test
 
 ## Roadmap
 
+0.9 is complete (`docs/spec.md`, section 27): language versions. `'languages' => ['ru', 'en']`
+names the codes, the first one being the default language; `title.en.md` translates a field,
+and every directory with a translation gets a mirror under its prefix (`/en/blog/hello/`) with
+its own output file, assets copy and fork key. `page.lang`/`site.lang` write `<html lang>`,
+`page.alternate.<code>` links the versions of one page for a switcher and `hreflang`, and a
+missing translation falls back to the base file.
+
 0.8 is complete (`docs/spec.md`, section 26): collections by field value. A `collections` key
 names a source route and a field (`tags`, `date`); a route with `collection` gets one page per
 value (`/tags/php/`, `/archive/2026/01/` with `group: month`), its blocks repeat the records
@@ -472,9 +519,10 @@ Earlier: 0.3 — collections and pagination (`paginate`, `repeat: page`,
 `page.number`/`page.total`), nested forks (`{{ include "partials/site-head" }}` renders a
 child fork) and incremental builds (`incremental`, `cache_dir`, `reused`).
 
-Not planned yet: `<lastmod>` and sitemap splitting, i18n, plugins and
-events, asset minification and hashed filenames, composite addressing (`file.item`), nested
-repeaters, percent-encoded URLs, live reload.
+Not planned yet: `<lastmod>` and sitemap splitting, plugins and events, asset minification
+and hashed filenames, composite addressing (`file.item`), nested repeaters, percent-encoded
+URLs, live reload. Within translation, the open item is navigation inside a language
+(section 27.13), and a route with `page_file` never gets language versions.
 
 ## License
 
