@@ -212,6 +212,29 @@ final class ApplicationTest extends TestCase
         self::assertSame($composer['version'], Application::VERSION);
     }
 
+    /**
+     * Composer resolves the lock file for the running PHP, so without "config.platform" the
+     * committed lock can pick a package that needs a newer PHP than "require" promises
+     * (docs/spec.md, section 14).
+     */
+    public function testComposerPlatformPinsTheLowestSupportedPhp(): void
+    {
+        $file = dirname(__DIR__, 2) . '/composer.json';
+        $composer = json_decode((string) file_get_contents($file), true);
+
+        self::assertIsArray($composer, 'composer.json must be valid JSON');
+
+        $required = $composer['require']['php'] ?? null;
+        self::assertIsString($required);
+        self::assertMatchesRegularExpression('/^>=\d+\.\d+$/', $required);
+
+        self::assertSame(
+            substr($required, 2) . '.0',
+            $composer['config']['platform']['php'] ?? null,
+            'config.platform.php must pin the lowest supported PHP so that composer.lock stays installable',
+        );
+    }
+
     public function testOutputDirOptionReplacesTheConfigDirectory(): void
     {
         $config = $this->writeSite();
