@@ -26,6 +26,11 @@ use ForkGen\Support\Path;
  * directory can be moved without changes. Unknown keys are rejected: a typo must not
  * be ignored silently. Directory locations are checked, because the output directory
  * must never overlap the sources (--clean would delete them).
+ *
+ * The 1.1 config chain splits the file: "extends" names the parent file of the same
+ * directory and a child wins over its parent key by key (section 2). Every file of a
+ * chain lives in one directory, so "relative to the config directory" means the same
+ * thing in all of them.
  */
 final class SiteConfig
 {
@@ -35,6 +40,7 @@ final class SiteConfig
 
     /** @var list<string> keys allowed in the config file */
     public const KEYS = [
+        'extends',
         'content_dir',
         'templates_dir',
         'output_dir',
@@ -113,17 +119,16 @@ final class SiteConfig
         return self::directoryName($this->assetsDir);
     }
 
-    public static function fromFile(string $file): self
+    /**
+     * @param array<string, string> $overrides settings of the CLI that win over the whole
+     *                                         chain of "extends" (section 13); they are
+     *                                         applied before the validation, so every rule
+     *                                         is checked once, on the merged data
+     */
+    public static function fromFile(string $file, array $overrides = []): self
     {
         if (!is_file($file)) {
             throw new ForkGenException(sprintf('Site config file "%s" was not found.', $file));
-        }
-
-        /** @var mixed $data */
-        $data = require $file;
-
-        if (!is_array($data)) {
-            throw new ForkGenException(sprintf('Site config "%s" must return an array.', $file));
         }
 
         $baseDir = dirname((string) (realpath($file) ?: $file));
@@ -131,10 +136,10 @@ final class SiteConfig
         /** @var list<string> $errors */
         $errors = [];
 
-        foreach (array_keys($data) as $key) {
-            if (!in_array($key, self::KEYS, true)) {
-                $errors[] = sprintf('Unknown config key "%s" in "%s".', $key, $file);
-            }
+        $data = self::loadFile($file, $baseDir, [self::fileName($file)], $errors);
+
+        if ($overrides !== []) {
+            $data = array_replace($data, $overrides);
         }
 
         $contentDir = self::requiredPath($data, 'content_dir', $file, $baseDir, $errors);
@@ -188,6 +193,131 @@ final class SiteConfig
             sitemap: $sitemap,
             languages: $languages,
         );
+    }
+
+    /**
+     * Reads the config file and its chain of "extends" (docs/spec.md, section 2) and
+     * returns the merged settings: a parent is loaded first, then the keys of the child
+     * replace the keys of the parent ("array_replace"), so a list is replaced as a whole
+     * rather than appended. Unknown keys are rejected per file, so the message names the
+     * file that holds the typo; the chain itself may only use file names of the config
+     * directory, which keeps one base directory for every file of it.
+     *
+     * @param list<string> $visited file names of the chain above this file, for the cycle message
+     * @param list<string> $errors
+     *
+     * @return array<mixed>
+     */
+    private static function loadFile(string $file, string $baseDir, array $visited, array &$errors): array
+    {
+        $data = self::readFile($file);
+
+        foreach (array_keys($data) as $key) {
+            if (!in_array($key, self::KEYS, true)) {
+                $errors[] = sprintf('Unknown config key "%s" in "%s".', $key, $file);
+            }
+        }
+
+        if (!array_key_exists('extends', $data)) {
+            return $data;
+        }
+
+        $name = self::extendsName($data['extends'], $file, $errors);
+        unset($data['extends']);
+
+        if ($name === null) {
+            return $data;
+        }
+
+        $parentFile = $baseDir . DIRECTORY_SEPARATOR . $name;
+
+        if (!is_file($parentFile)) {
+            throw new ForkGenException(sprintf('Site config file "%s" was not found.', $parentFile));
+        }
+
+        // The chain is checked by the name on disk: on a case-insensitive file system
+        // "Config.php" and "config.php" are one file, and a cycle must not hang the build.
+        $parentName = self::fileName($parentFile);
+
+        if (in_array($parentName, $visited, true)) {
+            $errors[] = sprintf('Circular "extends" chain: %s -> %s.', implode(' -> ', $visited), $parentName);
+
+            return $data;
+        }
+
+        $parent = self::loadFile($parentFile, $baseDir, [...$visited, $parentName], $errors);
+
+        return array_replace($parent, $data);
+    }
+
+    /**
+     * One file of the chain: the settings it returns. A file that returns no array, or a
+     * list instead of a map, is a broken config rather than a typo inside it, so it stops
+     * the loading at once.
+     *
+     * @return array<mixed>
+     */
+    private static function readFile(string $file): array
+    {
+        /** @var mixed $data */
+        $data = require $file;
+
+        if (!is_array($data) || ($data !== [] && array_is_list($data))) {
+            throw new ForkGenException(sprintf('Site config "%s" must be a map of settings.', $file));
+        }
+
+        return $data;
+    }
+
+    /**
+     * "extends": the parent file of the chain (docs/spec.md, section 2). Only a file name
+     * of the config directory is allowed: a chain spread over several directories would
+     * make "relative to the config file" ambiguous, and a parent outside the directory
+     * could not be found from it.
+     *
+     * @param list<string> $errors
+     */
+    private static function extendsName(mixed $value, string $file, array &$errors): ?string
+    {
+        if (!is_string($value) || trim($value) === '') {
+            $errors[] = sprintf('Site config "%s" requires a non-empty string "extends".', $file);
+
+            return null;
+        }
+
+        $name = trim($value);
+
+        if (str_contains($name, '/') || str_contains($name, '\\')) {
+            $errors[] = sprintf('Invalid "extends" "%s": use a file name in the config directory, not a path.', $name);
+
+            return null;
+        }
+
+        if (self::extension($name) !== 'php') {
+            $errors[] = sprintf('Invalid "extends" "%s": only ".php" files are allowed.', $name);
+
+            return null;
+        }
+
+        return $name;
+    }
+
+    /**
+     * Name of a config file without the directory: the names of a chain of "extends" are
+     * file names of one directory, and the cycle message shows them as they are on disk.
+     */
+    private static function fileName(string $file): string
+    {
+        return basename(str_replace('\\', '/', (string) (realpath($file) ?: $file)));
+    }
+
+    /**
+     * Extension of a file name in lower case: "" without one, so "base" and "base." are
+     * rejected like "base.txt".
+     */
+    private static function extension(string $name): string
+    {
+        return strtolower(pathinfo($name, PATHINFO_EXTENSION));
     }
 
     /**

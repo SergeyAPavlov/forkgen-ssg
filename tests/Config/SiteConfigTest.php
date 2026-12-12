@@ -99,12 +99,22 @@ final class SiteConfigTest extends TestCase
         SiteConfig::fromFile($this->path('missing.php'));
     }
 
-    public function testNonArrayConfigThrows(): void
+    public function testConfigMustBeAMap(): void
     {
         $file = $this->write('config.php', "<?php\n\nreturn 'not-an-array';\n");
 
         $this->expectException(ForkGenException::class);
-        $this->expectExceptionMessage('must return an array');
+        $this->expectExceptionMessage('must be a map of settings');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testListConfigIsNotAMap(): void
+    {
+        $file = $this->write('config.php', "<?php\n\nreturn ['content', 'templates'];\n");
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('must be a map of settings');
 
         SiteConfig::fromFile($file);
     }
@@ -690,6 +700,167 @@ final class SiteConfigTest extends TestCase
         $this->expectExceptionMessage('Duplicate language "ru"');
 
         SiteConfig::fromFile($file);
+    }
+
+    public function testExtendsReplacesTheKeysOfTheParent(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $this->write('config.common.php', "<?php\n\nreturn " . var_export([
+            'env' => ['APP_ENV'],
+            'languages' => ['ru', 'en'],
+            'incremental' => true,
+        ], true) . ";\n");
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'extends' => 'config.common.php',",
+            "'env' => ['BUILD_ID'],",
+            "'languages' => ['ru'],",
+        ]);
+
+        $config = SiteConfig::fromFile($file);
+        $base = dirname((string) realpath($file));
+
+        self::assertSame(['BUILD_ID'], $config->env);
+        self::assertSame(['ru'], $config->languages);
+        self::assertTrue($config->incremental);
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'content', $config->contentDir);
+    }
+
+    public function testExtendsChainIsResolvedThroughEveryFile(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $this->write('config.base.php', "<?php\n\nreturn " . var_export([
+            'content_dir' => 'content',
+            'templates_dir' => 'templates',
+            'output_dir' => 'build',
+            'sitemap' => true,
+        ], true) . ";\n");
+
+        $this->write('config.middle.php', "<?php\n\nreturn " . var_export([
+            'extends' => 'config.base.php',
+            'incremental' => true,
+        ], true) . ";\n");
+
+        $file = $this->write('config.php', "<?php\n\nreturn " . var_export([
+            'extends' => 'config.middle.php',
+            'env' => ['CI'],
+        ], true) . ";\n");
+
+        $config = SiteConfig::fromFile($file);
+        $base = dirname((string) realpath($file));
+
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'content', $config->contentDir);
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'templates', $config->templatesDir);
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'build', $config->outputDir);
+        self::assertTrue($config->sitemap);
+        self::assertTrue($config->incremental);
+        self::assertSame(['CI'], $config->env);
+    }
+
+    public function testCircularExtendsIsRejected(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $this->write('config.common.php', "<?php\n\nreturn ['extends' => 'config.php'];\n");
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'extends' => 'config.common.php',"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Circular "extends" chain: config.php -> config.common.php -> config.php.');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testExtendsMustBeAFileName(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'extends' => 'sub/config.common.php',"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Invalid "extends" "sub/config.common.php": use a file name in the config directory, not a path.'
+        );
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testExtendsMustBeAPhpFile(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'extends' => 'config.common.txt',"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid "extends" "config.common.txt": only ".php" files are allowed.');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testExtendsMustBeANonEmptyString(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'extends' => 42,"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('requires a non-empty string "extends"');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testMissingParentOfTheChainThrows(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'extends' => 'config.common.php',"]);
+        $missing = dirname((string) realpath($file)) . DIRECTORY_SEPARATOR . 'config.common.php';
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf('Site config file "%s" was not found.', $missing));
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testUnknownKeyOfTheParentNamesTheParent(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $this->write('config.common.php', "<?php\n\nreturn ['pages_dir' => 'pages'];\n");
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'extends' => 'config.common.php',"]);
+        $parent = dirname((string) realpath($file)) . DIRECTORY_SEPARATOR . 'config.common.php';
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf('Unknown config key "pages_dir" in "%s".', $parent));
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testDefaultsOfTheChainComeFromTheEntryFile(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $this->write('config.common.php', "<?php\n\nreturn ['env' => ['CI']];\n");
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'extends' => 'config.common.php',"]);
+
+        $config = SiteConfig::fromFile($file);
+        $base = dirname((string) realpath($file));
+
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'routes.yaml', $config->routesFile);
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'var', $config->cacheDirectory());
     }
 
     /**

@@ -101,6 +101,7 @@ config file.
 
 ```php
 return [
+    'extends'       => 'config.common.php',      // optional: parent file of the same directory
     'content_dir'   => __DIR__ . '/content',
     'templates_dir' => __DIR__ . '/templates',
     'output_dir'    => dirname(__DIR__) . '/build',
@@ -123,6 +124,34 @@ is a URL segment as well — lowercase letters, digits, `-`, `_`, `.`, `~` — b
 directory is copied to `<output>/<name>/` and linked as `site.assets_url`. `base_path` and
 `url_style` are explained under [Link addressing](#link-addressing), `sitemap` under
 [SEO files](#seo-files), `languages` under [Languages](#languages).
+
+The file can be split with `extends`: the key names a parent file **in the same directory** —
+a file name, not a path — the parent is loaded first, and the keys of the child win key by
+key. Lists such as `env` and `languages` are replaced as a whole, not appended, so a child
+can drop a language. Chains are allowed, a cycle is an error, and every file of a chain lives
+in one directory, which keeps a relative path meaning the same thing everywhere:
+
+```php
+// site/config.common.php — the settings every build shares
+return [
+    'content_dir'   => __DIR__ . '/content',
+    'templates_dir' => __DIR__ . '/templates',
+    'output_dir'    => dirname(__DIR__) . '/build',
+    'incremental'   => true,
+];
+```
+
+```php
+// site/config.php — a draft build that reuses the shared file
+return [
+    'extends'    => 'config.common.php',
+    'output_dir' => dirname(__DIR__) . '/build-preview',
+];
+```
+
+`bin/forkgen build --config=site/config.php` reads both files; the page URLs and the cache
+still follow the config that is in effect, so a preview build can keep its own `cache_dir`
+and `base_path` next to the shared settings.
 
 
 ### `routes.yaml`
@@ -413,10 +442,12 @@ php bin/forkgen serve --port=8080     # another port, 1-65535
 ```
 
 `serve` builds the site, starts `php -S 127.0.0.1:8000 -t build` and rebuilds whenever a file
-of `content_dir`, `templates_dir`, `assets_dir`, `routes_file` or the config file changes.
+of `content_dir`, `templates_dir`, `assets_dir` or `routes_file` changes.
 Editing `site/content/blog/hello/title.md` prints the changed path and
 `Built 5 of 12 page(s) … (reused: 7)` next to the running server; refresh the browser to see
-the result. `Ctrl+C` stops both processes.
+the result. `Ctrl+C` stops both processes. Config files are not watched: `serve` keeps the
+settings of its start, so restart it after editing `site/config.php` or any file of its
+`extends` chain.
 
 - The incremental build is forced on even when the config says `"incremental": false`, so the
   cache (`var/cache.json` by default) appears; one edit rebuilds only the pages that read the

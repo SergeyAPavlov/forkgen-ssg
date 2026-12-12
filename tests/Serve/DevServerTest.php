@@ -122,7 +122,6 @@ final class DevServerTest extends TestCase
             $this->path('site/templates'),
             $this->path('site/routes.yaml'),
             $this->path('site/static'),
-            $this->path('site/config.php'),
         ];
     }
 

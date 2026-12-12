@@ -125,7 +125,7 @@ final class Application
 
         return (new DevServer(
             $config,
-            new TreeWatcher(self::watchedPaths($config, $configFile)),
+            new TreeWatcher(self::watchedPaths($config)),
             $port,
             is_string($now) ? $now : null,
             $stdout,
@@ -262,13 +262,15 @@ final class Application
     /**
      * Files and directories the build reads, so the dev server rebuilds on any change of
      * docs/spec.md, section 23.2. The output and the cache directories are never watched:
-     * the build writes them, and section 2 keeps them out of the sources.
+     * the build writes them, and section 2 keeps them out of the sources. The config file
+     * is not watched either: DevServer holds a ready SiteConfig, so a rebuilt page would
+     * still use the old settings; a changed config needs a restarted serve.
      *
      * @return list<string>
      */
-    private static function watchedPaths(SiteConfig $config, string $configFile): array
+    private static function watchedPaths(SiteConfig $config): array
     {
-        $paths = [$config->contentDir, $config->templatesDir, $config->routesFile, $configFile];
+        $paths = [$config->contentDir, $config->templatesDir, $config->routesFile];
 
         if ($config->assetsDir !== null) {
             $paths[] = $config->assetsDir;
