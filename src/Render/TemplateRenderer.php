@@ -297,45 +297,21 @@ final class TemplateRenderer
      * (section 19.2); "include" is therefore reserved and a misspelled directive is an
      * error rather than a field named "include".
      *
+     * The rules live in TemplateScanner::parsePlaceholder(), so the mockup check of section
+     * 29.7 reports a broken placeholder exactly like the renderer.
+     *
      * @return array{0: string|null, 1: string|null, 2: bool} name, include name and
      *         whether plain text is requested
      */
     private function placeholder(string $raw, string $source): array
     {
-        $body = trim($raw);
+        $placeholder = TemplateScanner::parsePlaceholder($raw);
 
-        if (TemplateScanner::isDirective($body)) {
-            $include = TemplateScanner::includeName($body);
-
-            if ($include === null || !TemplateScanner::isIncludeName($include)) {
-                throw self::invalid($raw, $source);
-            }
-
-            return [null, $include, false];
-        }
-
-        $parts = explode('|', $body);
-
-        if (count($parts) > 2) {
+        if ($placeholder === null) {
             throw self::invalid($raw, $source);
         }
 
-        $name = trim($parts[0]);
-        $plain = false;
-
-        if (count($parts) === 2) {
-            if (trim($parts[1]) !== 'text') {
-                throw self::invalid($raw, $source);
-            }
-
-            $plain = true;
-        }
-
-        if (preg_match('/^\p{Ll}[\p{Ll}\p{Nd}._-]*$/u', $name) !== 1) {
-            throw self::invalid($raw, $source);
-        }
-
-        return [$name, null, $plain];
+        return $placeholder;
     }
 
     private static function invalid(string $raw, string $source): ForkGenException

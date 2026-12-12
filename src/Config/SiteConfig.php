@@ -33,6 +33,12 @@ use Symfony\Component\Yaml\Yaml;
  * directory and a child wins over its parent key by key (section 2). Every file of a
  * chain lives in one directory, so "relative to the config directory" means the same
  * thing in all of them.
+ *
+ * The 1.2 mockups add "mockups_dir" (section 29.2): the directory "forkgen mockups"
+ * compiles into templates of templates_dir. The key is optional and its existence is not
+ * checked here: "build" never reads the mockups, so a missing or forgotten mockups
+ * directory must not break it. Only the type and the location invariants are checked, so
+ * the failure belongs to the "mockups" command.
  */
 final class SiteConfig
 {
@@ -51,6 +57,7 @@ final class SiteConfig
         'output_dir',
         'routes_file',
         'assets_dir',
+        'mockups_dir',
         'env',
         'incremental',
         'cache_dir',
@@ -71,6 +78,9 @@ final class SiteConfig
      * @param bool         $sitemap    write "<output_dir>/sitemap.xml" (section 24.3)
      * @param list<string> $languages  codes of the language versions, the first one is the
      *                                 default language without a URL prefix (section 27.2)
+     * @param string|null  $mockupsDir directory of the mockups of "forkgen mockups"
+     *                                 (section 29.2); null when the key is absent, so a site
+     *                                 that does not use mockups keeps its config unchanged
      */
     public function __construct(
         public readonly string $contentDir,
@@ -85,6 +95,7 @@ final class SiteConfig
         public readonly UrlStyle $urlStyle = UrlStyle::Absolute,
         public readonly bool $sitemap = false,
         public readonly array $languages = [],
+        public readonly ?string $mockupsDir = null,
     ) {
     }
 
@@ -154,6 +165,7 @@ final class SiteConfig
         $routesFile = self::optionalPath($data, 'routes_file', $file, $baseDir, $errors)
             ?? self::resolve($baseDir, self::DEFAULT_ROUTES_FILE);
         $assetsDir = self::optionalPath($data, 'assets_dir', $file, $baseDir, $errors);
+        $mockupsDir = self::optionalPath($data, 'mockups_dir', $file, $baseDir, $errors);
 
         if ($assetsDir !== null) {
             self::checkAssetsName($assetsDir, $errors);
@@ -177,7 +189,7 @@ final class SiteConfig
         self::requireDirectory($assetsDir, $errors);
 
         if ($contentDir !== null && $templatesDir !== null && $outputDir !== null) {
-            self::checkLocations($contentDir, $templatesDir, $assetsDir, $outputDir, $cacheDir, $errors);
+            self::checkLocations($contentDir, $templatesDir, $assetsDir, $mockupsDir, $outputDir, $cacheDir, $errors);
         }
 
         if ($errors !== []) {
@@ -197,6 +209,7 @@ final class SiteConfig
             urlStyle: $urlStyle,
             sitemap: $sitemap,
             languages: $languages,
+            mockupsDir: $mockupsDir,
         );
     }
 
@@ -682,7 +695,12 @@ final class SiteConfig
     /**
      * Location invariants of docs/spec.md, sections 2 and 19.3: the output directory and
      * the cache directory must not overlap the sources, the sources must not be nested in
-     * each other, and --clean must never touch the cache or the sources at once.
+     * each other, and --clean must never touch the cache or the sources at once. The
+     * mockups directory of section 29.2 is a source as well: the compiler writes into
+     * templates_dir, so a mockups directory inside it (or equal to it) would compile a
+     * mockup into itself.
+     *
+     * The checks are textual, so they hold for a directory that does not exist yet.
      *
      * @param list<string> $errors
      */
@@ -690,6 +708,7 @@ final class SiteConfig
         string $contentDir,
         string $templatesDir,
         ?string $assetsDir,
+        ?string $mockupsDir,
         string $outputDir,
         ?string $cacheDir,
         array &$errors,
@@ -699,6 +718,10 @@ final class SiteConfig
 
         if ($assetsDir !== null) {
             $sources['assets_dir'] = $assetsDir;
+        }
+
+        if ($mockupsDir !== null) {
+            $sources['mockups_dir'] = $mockupsDir;
         }
 
         foreach ($sources as $key => $directory) {
@@ -711,17 +734,19 @@ final class SiteConfig
             }
         }
 
-        $pairs = [['content_dir', 'templates_dir'], ['content_dir', 'assets_dir'], ['templates_dir', 'assets_dir']];
+        $keys = array_keys($sources);
+        $count = count($keys);
 
-        foreach ($pairs as [$first, $second]) {
-            if (!isset($sources[$first], $sources[$second])) {
-                continue;
-            }
+        for ($i = 0; $i < $count; $i++) {
+            for ($j = $i + 1; $j < $count; $j++) {
+                $first = $keys[$i];
+                $second = $keys[$j];
 
-            if (Path::isInside($sources[$first], $sources[$second])
-                || Path::isInside($sources[$second], $sources[$first])
-            ) {
-                $errors[] = sprintf('%s and %s must not be nested.', $first, $second);
+                if (Path::isInside($sources[$first], $sources[$second])
+                    || Path::isInside($sources[$second], $sources[$first])
+                ) {
+                    $errors[] = sprintf('%s and %s must not be nested.', $first, $second);
+                }
             }
         }
 

@@ -22,6 +22,7 @@ composer install
 ```bash
 php bin/forkgen build [--config=site/config.php] [--clean] [--now=2026-01-01T00:00:00Z]
 php bin/forkgen serve [--config=site/config.php] [--port=8000] [--now=...]
+php bin/forkgen mockups [--config=site/config.php] [--check] [--dry-run] [--force]
 php bin/forkgen help
 php bin/forkgen --version
 ```
@@ -30,14 +31,20 @@ php bin/forkgen --version
 |---|---|
 | `build` | build the site into `output_dir` |
 | `serve` | dev mode: build, start `php -S`, rebuild when sources change |
+| `mockups` | compile block templates from the regions of the mockups (specification, section 29) |
 | `--config=PATH` | config file (default `site/config.php`) |
 | `--clean` | wipe `output_dir` and the cache before the build (build only) |
 | `--now=VALUE` | freeze "now", ISO-8601, for a reproducible build |
 | `--port=N` | dev-server port, 1–65535, default 8000 (serve only) |
+| `--check` | compare `templates_dir` with the mockups, write nothing (mockups only) |
+| `--dry-run` | print the plan, write nothing (mockups only) |
+| `--force` | write next to files no region produces (mockups only) |
+| `--mockups-dir=DIR` | mockups directory instead of `mockups_dir`, relative to cwd (mockups only) |
 
 The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes: `0` —
-everything built, `1` — config/schema/build error, `2` — CLI error (unknown command or
-option, an invalid `--now`/`--port`).
+everything built, `1` — config/schema/build error (and mockup drift for `mockups --check`),
+`2` — CLI error (unknown command or option, an invalid `--now`/`--port`, an unconfigured
+mockups directory).
 
 ## 3. A minimal site
 
@@ -115,6 +122,7 @@ The file returns an array. Relative paths are resolved against the directory of 
 | `url_style` | no | link form: `absolute` (default), `relative`, `file` |
 | `sitemap` | no | write `<output>/sitemap.xml`; strict `bool`, default `false` |
 | `languages` | no | language codes; non-empty list, first is the default language |
+| `mockups_dir` | no | mockups directory of the `mockups` command; the build never reads it |
 
 Example (from the demo):
 
@@ -124,6 +132,7 @@ return [
     'templates_dir' => __DIR__ . '/templates',
     'output_dir'    => dirname(__DIR__) . '/build',
     'assets_dir'    => __DIR__ . '/static',
+    'mockups_dir'   => __DIR__ . '/mockups',
     'incremental'   => true,
     'sitemap'       => true,
     'languages'     => ['ru'],
@@ -144,6 +153,9 @@ Rules and invariants:
 - `languages` are codes like `^[a-z]{2,8}(-[a-z0-9]{1,8})*$` (`en`, `pt-br`); `EN`, `en_US`,
   an empty list and duplicates are errors.
 - `incremental` and `sitemap` must be real booleans (`"yes"` is an error).
+- `mockups_dir` is a path like the other directories; its existence is not checked when the
+  config is loaded (`build` never reads the mockups), but it must not sit inside
+  `output_dir`, `content_dir`, `templates_dir` or `assets_dir`, nor contain them.
 
 ## 5. Content model
 
@@ -342,6 +354,40 @@ and `env.*` values are inserted as HTML — use `|text` in attributes.
 | empty list (`empty`) | page directory | `count` = 0 |
 
 `page.dir.*` is available in every context and always points at the page.
+
+### 7.4 Mockups
+
+A mockup is a whole HTML page `<mockups_dir>/<name>.html` whose areas are marked with
+comments; `php bin/forkgen mockups` cuts it into ordinary templates and drops everything
+outside the regions (specification, section 29):
+
+```html
+<!-- #region hero -->
+<section class="hero">
+  <h1>{{ title|text }}</h1>
+</section>
+<!-- #endregion hero -->
+```
+
+- The region `hero` of `mockups/home.html` becomes `templates/home/hero.html` with the
+  template name `home/hero`; a region called `index` means nothing special.
+- The body is copied as written: markers go away with their line, indentation, empty lines
+  and `{{ placeholders }}` stay, so the template is never edited by hand. `\r\n` is written
+  as `\n`.
+- A marker takes a whole line; spaces inside the comment are optional. A region name is
+  lowercase letters, digits, `-`, `_`, starting with a letter; a marker without a name, a
+  mismatched `#endregion`, an unclosed or a nested region fails the mockup, and the message
+  names the line. Composition replaces nesting: `{{ include }}`.
+- Files starting with `_` and files that are not `.html` are ignored; subdirectories are not
+  read.
+- The directory `templates/<name>/` belongs to the compiler: a foreign file there stops the
+  run, `--force` writes next to it and never deletes anything.
+- `--check` is the correspondence mode for CI and pre-commit: it checks the markup, the
+  template bytes, unexpected files and the placeholder syntax; any difference is exit code
+  `1`. `--dry-run` prints the plan and exits `0` whenever the mockups parse.
+- `build` never reads the mockups: a compiled template is visible to the next build at once,
+  and `--clean` leaves the mockups alone.
+
 
 ## 8. Repeaters
 

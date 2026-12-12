@@ -735,6 +735,44 @@ final class SiteBuildTest extends TestCase
         self::assertStringContainsString('href="./about/"', $this->read('site/build/index.html'));
     }
 
+    /**
+     * Mockups of docs/spec.md, section 29: the regions of "mockups/home.html" become block
+     * templates of the demo site, and the build picks them up without a restart — the
+     * template cache is keyed by path and mtime (section 29.5).
+     */
+    public function testMockupsCompileIntoTheDemoTemplates(): void
+    {
+        $this->demoConfig();
+
+        [$exitCode, $stdout, $stderr] = $this->runCli('mockups');
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertSame('', $stderr);
+        self::assertStringContainsString('Compiled 2 region(s) from 1 mockup(s)', $stdout);
+
+        // the markers and the rest of the mockup are dropped, the body is copied as written
+        self::assertSame(
+            "<section class=\"hero\">\n  <h1>{{ title|text }}</h1>\n  {{ body }}\n</section>\n",
+            $this->read('site/templates/home/hero.html')
+        );
+        self::assertSame(
+            "<ul class=\"posts\">{{ include \"partials/pager\" }}</ul>\n",
+            $this->read('site/templates/home/posts.html')
+        );
+
+        // the compiled tree corresponds to the mockup, so "--check" is a clean gate
+        [$exitCode, $stdout, $stderr] = $this->runCli('mockups', ['--check']);
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertStringContainsString('no differences.', $stdout);
+
+        // the compiler writes into the sources only: the build is the same as before
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertFalse($report->hasFailures());
+        self::assertSame(18, $report->pageCount);
+    }
+
     public function testCliBuildsTheDemoSite(): void
     {
         $this->demoConfig();
@@ -805,6 +843,33 @@ final class SiteBuildTest extends TestCase
         }
 
         $this->write('site/config.php', "<?php\n\nreturn [\n    " . implode("\n    ", $lines) . "\n];\n");
+    }
+
+    /**
+     * Runs a CLI command on the copied demo site.
+     *
+     * @param list<string> $extra additional options
+     *
+     * @return array{int, string, string} exit code, stdout, stderr
+     */
+    private function runCli(string $command, array $extra = []): array
+    {
+        $stdout = fopen('php://memory', 'w+');
+        $stderr = fopen('php://memory', 'w+');
+
+        self::assertIsResource($stdout);
+        self::assertIsResource($stderr);
+
+        $exitCode = (new Application())->run(
+            ['forkgen', $command, '--config=' . $this->path('site/config.php'), ...$extra],
+            $stdout,
+            $stderr
+        );
+
+        rewind($stdout);
+        rewind($stderr);
+
+        return [$exitCode, (string) stream_get_contents($stdout), (string) stream_get_contents($stderr)];
     }
 
     private function config(): SiteConfig

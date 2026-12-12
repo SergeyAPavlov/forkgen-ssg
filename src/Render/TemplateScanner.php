@@ -50,6 +50,52 @@ final class TemplateScanner
     }
 
     /**
+     * Parses the body between "{{" and "}}": an include, a name, or a name with the only
+     * allowed filter, "|text" (docs/spec.md, section 7.2). The include directive takes no
+     * filters and no arguments, so "include" is reserved and a misspelled directive is an
+     * error rather than a field named "include".
+     *
+     * The renderer parses every placeholder with this method and the mockup check of
+     * section 29.7 uses it without a value scope, so the two cannot disagree.
+     *
+     * @return array{0: string|null, 1: string|null, 2: bool}|null name, include name and
+     *         whether plain text is requested; null when the placeholder is invalid
+     */
+    public static function parsePlaceholder(string $raw): ?array
+    {
+        $body = trim($raw);
+
+        if (self::isDirective($body)) {
+            $include = self::includeName($body);
+
+            return $include !== null && self::isIncludeName($include) ? [null, $include, false] : null;
+        }
+
+        $parts = explode('|', $body);
+
+        if (count($parts) > 2) {
+            return null;
+        }
+
+        $name = trim($parts[0]);
+        $plain = false;
+
+        if (count($parts) === 2) {
+            if (trim($parts[1]) !== 'text') {
+                return null;
+            }
+
+            $plain = true;
+        }
+
+        if (preg_match('/^\p{Ll}[\p{Ll}\p{Nd}._-]*$/u', $name) !== 1) {
+            return null;
+        }
+
+        return [$name, null, $plain];
+    }
+
+    /**
      * Include names follow section 5.4: a relative name without an extension, without
      * ".." and without a leading "/". Unlike block templates, dots are rejected because
      * the extension is forbidden.
@@ -106,6 +152,50 @@ final class TemplateScanner
         }
 
         return $bodies;
+    }
+
+    /**
+     * Syntax problem of the placeholders of a template source, or null when every
+     * placeholder parses (docs/spec.md, sections 7.2 and 29.7). Names are not checked: they
+     * depend on the content and the routes, so only the renderer can report a missing field.
+     *
+     * The message names the file and repeats the renderer wording, so "--check" and a build
+     * of the same template speak about the defect the same way.
+     */
+    public static function syntaxProblem(string $source, string $file): ?string
+    {
+        $offset = 0;
+        $length = strlen($source);
+
+        while ($offset < $length) {
+            $position = strpos($source, '{{', $offset);
+
+            if ($position === false) {
+                return null;
+            }
+
+            if ($position > $offset && $source[$position - 1] === '\\') {
+                $offset = $position + 2;
+
+                continue;
+            }
+
+            $end = strpos($source, '}}', $position + 2);
+
+            if ($end === false) {
+                return sprintf('Unclosed placeholder in "%s".', $file);
+            }
+
+            $raw = substr($source, $position + 2, $end - $position - 2);
+
+            if (self::parsePlaceholder($raw) === null) {
+                return sprintf('Invalid placeholder "{{%s}}" in "%s".', $raw, $file);
+            }
+
+            $offset = $end + 2;
+        }
+
+        return null;
     }
 
     /**

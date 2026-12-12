@@ -6,7 +6,7 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `1.1.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `1.2.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
@@ -20,6 +20,10 @@ names the block and the source file, and the CLI exits with code `1`.
 > 1.1 splits the config: `extends` chains files of one directory, a YAML config
 > (`config.yaml`) is accepted next to the PHP one, and `--output-dir`, `--base-path`,
 > `--url-style` and `--no-incremental` override the file for one run (sections 2, 13 and 28).
+> 1.2 compiles mockups into block templates: `forkgen mockups` cuts the marked regions of
+> `mockups/<name>.html` into `templates/<name>/<region>.html`, `--check` compares the tree
+> with the mockups and `--dry-run` prints the plan (section 29). The build model does not
+> change — a mockup is a design reference, not a page layout.
 > The full specification is in
 > [docs/spec.md](docs/spec.md) (Russian). [NOTES.md](NOTES.md) is the internal development
 > journal.
@@ -87,6 +91,9 @@ php bin/forkgen build --base-path=/docs/         # deploy the same site below /d
 php bin/forkgen build --url-style=relative       # links relative to the current page
 php bin/forkgen build --no-incremental           # rebuild every page, keep the cache file
 php bin/forkgen serve                            # dev server: rebuilds on change, serves build/
+php bin/forkgen mockups                          # compile mockups into templates/ (section 29)
+php bin/forkgen mockups --check                  # verify templates/ against the mockups
+php bin/forkgen mockups --dry-run                # print the plan, write nothing
 php bin/forkgen --version
 php bin/forkgen help
 composer demo                                    # build --config=site/config.php --clean
@@ -96,8 +103,9 @@ Run the plain build twice: the second run prints `Built 0 of 18 page(s) (forks: 
 reused: 18)` and writes nothing.
 
 The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes:
-`0` — everything is built, `1` — config, schema or build error, `2` — CLI error (unknown
-command or option, unexpected argument, an invalid `--now` or `--port` value).
+`0` — everything is built, `1` — config, schema or build error (and mockup drift for
+`mockups --check`), `2` — CLI error (unknown command or option, unexpected argument, an
+invalid `--now` or `--port` value, an unconfigured mockups directory).
 
 `--output-dir`, `--base-path` and `--url-style` replace the config keys of the same name
 before the config is validated, so the usual rules apply to them: a combination the config
@@ -122,6 +130,7 @@ return [
     'output_dir'    => dirname(__DIR__) . '/build',
     'routes_file'   => __DIR__ . '/routes.yaml', // optional, defaults to routes.yaml
     'assets_dir'    => __DIR__ . '/static',      // optional
+    'mockups_dir'   => __DIR__ . '/mockups',     // optional: mockups of "forkgen mockups" (29)
     'env'           => ['APP_ENV'],              // optional: env.NAME allowlist
     'incremental'   => true,                     // optional: reuse unchanged pages
     'cache_dir'     => __DIR__ . '/var',         // optional, defaults to var/ next to the config
@@ -138,7 +147,8 @@ each other, and the cache must not sit inside the output directory. The name of 
 is a URL segment as well — lowercase letters, digits, `-`, `_`, `.`, `~` — because the
 directory is copied to `<output>/<name>/` and linked as `site.assets_url`. `base_path` and
 `url_style` are explained under [Link addressing](#link-addressing), `sitemap` under
-[SEO files](#seo-files), `languages` under [Languages](#languages).
+[SEO files](#seo-files), `languages` under [Languages](#languages), `mockups_dir` under
+[Mockups](#mockups).
 
 The file can be split with `extends`: the key names a parent file **in the same directory** —
 a file name, not a path — the parent is loaded first, and the keys of the child win key by
@@ -177,6 +187,7 @@ the keys and the messages are identical, and paths are relative to the file eith
 content_dir: content
 templates_dir: templates
 output_dir: ../build
+mockups_dir: mockups
 env: [APP_ENV]
 incremental: true
 ```
@@ -344,6 +355,32 @@ name), `page.url`
 build, ISO-8601 UTC, overridden by `--now`). With the default `url_style: absolute` the URLs
 are site-root paths, so `{{ dir.url }}` is ready for `href`; `page.index` is empty and
 changes nothing. See [Link addressing](#link-addressing) for the other modes.
+
+### Mockups
+
+A mockup is a whole HTML page in `mockups_dir` whose areas are marked with HTML comments;
+`forkgen mockups` copies the bytes between a marker pair into an ordinary block template and
+drops the rest of the page (section 29):
+
+```html
+<!-- #region hero -->
+<section class="hero">
+  <h1>{{ title|text }}</h1>
+  {{ body }}
+</section>
+<!-- #endregion hero -->
+```
+
+The region `hero` of `mockups/home.html` becomes `templates/home/hero.html`, the template
+name `home/hero`. The directory `templates/home/` belongs to the compiler: a file no region
+produces stops the run with `Stray file ...` until `--force`, which writes next to it but
+never deletes anything. Placeholders are written straight into the mockup — the body is
+copied as written, with the indentation it has there — and `{{ include }}` composes regions
+instead of nesting them. Mockup names follow the content rules (`home`, `blog-post`); files
+starting with `_` or not ending in `.html` are ignored. `--check` compares the templates with
+the mockups and exits `1` on a missing, stale or unexpected file, `--dry-run` prints what
+would be written, and `build` never reads the mockups: a mockup is a design reference, not a
+page layout.
 
 ### Link addressing
 
@@ -560,6 +597,12 @@ composer test
 ```
 
 ## Roadmap
+
+1.2 is complete (`docs/spec.md`, section 29): mockups to block templates. A mockup marks
+regions with `<!-- #region name -->` comments; `forkgen mockups` writes their bodies to
+`templates/<mockup>/<region>.html`, `--check` fails on drift and `--dry-run` prints the plan.
+The build model is untouched — a page stays a flat concatenation of blocks, and the mockup is
+dropped outside its regions.
 
 0.9 is complete (`docs/spec.md`, section 27): language versions. `'languages' => ['ru', 'en']`
 names the codes, the first one being the default language; `title.en.md` translates a field,

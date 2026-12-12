@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>{{ title|text }} — ForkGen demo</title>
+</head>
+<body>
+<!-- #region hero -->
+<section class="hero">
+  <h1>{{ title|text }}</h1>
+  {{ body }}
+</section>
+<!-- #endregion hero -->
+
+<!-- #region posts -->
+<ul class="posts">{{ include "partials/pager" }}</ul>
+<!-- #endregion posts -->
+</body>
+</html>

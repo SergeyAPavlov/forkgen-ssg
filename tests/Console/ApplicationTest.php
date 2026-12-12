@@ -190,6 +190,11 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('--base-path=PATH', $stdout);
         self::assertStringContainsString('--url-style=STYLE', $stdout);
         self::assertStringContainsString('--no-incremental', $stdout);
+        self::assertStringContainsString('forkgen mockups', $stdout);
+        self::assertStringContainsString('--mockups-dir=DIR', $stdout);
+        self::assertStringContainsString('--check', $stdout);
+        self::assertStringContainsString('--dry-run', $stdout);
+        self::assertStringContainsString('--force', $stdout);
     }
 
     public function testVersionReturnsZero(): void
@@ -368,6 +373,150 @@ final class ApplicationTest extends TestCase
     }
 
     /**
+     * The mockups command of docs/spec.md, section 29.6: compiles the regions into the
+     * templates directory, reports the counts on stdout and returns 0.
+     */
+    public function testMockupsCommandCompilesAndReports(): void
+    {
+        $config = $this->writeMockupSite();
+
+        [$exitCode, $stdout, $stderr] = $this->runApplication(['forkgen', 'mockups', '--config=' . $config]);
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertSame('', $stderr);
+        self::assertStringContainsString(
+            'Compiled 2 region(s) from 1 mockup(s) into "' . $this->path('templates') . '" '
+                . '(created: 2, updated: 0, unchanged: 0).',
+            $stdout
+        );
+        self::assertSame("<h1>{{ title|text }}</h1>\n", (string) file_get_contents($this->path('templates/home/hero.html')));
+        self::assertSame("<p>{{ body }}</p>\n", (string) file_get_contents($this->path('templates/home/posts.html')));
+    }
+
+    public function testMockupsCheckReportsDriftAndReturnsOne(): void
+    {
+        $config = $this->writeMockupSite();
+        $this->runApplication(['forkgen', 'mockups', '--config=' . $config]);
+        $this->write('templates/home/hero.html', "hand-edited\n");
+
+        [$exitCode, $stdout, $stderr] = $this->runApplication([
+            'forkgen', 'mockups', '--config=' . $config, '--check',
+        ]);
+
+        self::assertSame(1, $exitCode, $stderr);
+        self::assertSame('', $stderr);
+        self::assertStringContainsString('1 difference(s).', $stdout);
+        self::assertStringContainsString(
+            sprintf('  differs "%s" (region "hero" of "%s")', $this->path('templates/home/hero.html'), $this->path('mockups/home.html')),
+            $stdout
+        );
+    }
+
+    public function testMockupsCheckWithoutDriftReturnsZero(): void
+    {
+        $config = $this->writeMockupSite();
+        $this->runApplication(['forkgen', 'mockups', '--config=' . $config]);
+
+        [$exitCode, $stdout, $stderr] = $this->runApplication([
+            'forkgen', 'mockups', '--config=' . $config, '--check',
+        ]);
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertStringContainsString('no differences.', $stdout);
+    }
+
+    public function testMockupsDryRunPrintsThePlanAndWritesNothing(): void
+    {
+        $config = $this->writeMockupSite();
+
+        [$exitCode, $stdout] = $this->runApplication([
+            'forkgen', 'mockups', '--config=' . $config, '--dry-run',
+        ]);
+
+        self::assertSame(0, $exitCode);
+        self::assertStringContainsString('Would compile 2 region(s) from 1 mockup(s)', $stdout);
+        self::assertFileDoesNotExist($this->path('templates/home/hero.html'));
+    }
+
+    public function testMockupsRejectsCheckAndDryRunTogether(): void
+    {
+        $config = $this->writeMockupSite();
+
+        [$exitCode, , $stderr] = $this->runApplication([
+            'forkgen', 'mockups', '--config=' . $config, '--check', '--dry-run',
+        ]);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('"--check" and "--dry-run" cannot be used together', $stderr);
+    }
+
+    public function testMockupsWithoutConfiguredDirectoryReturnsTwo(): void
+    {
+        $config = $this->writeSite();
+        $this->write('mockups/home.html', "<!-- #region hero -->\n<h1>A</h1>\n<!-- #endregion hero -->\n");
+
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'mockups', '--config=' . $config]);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString(
+            'Mockups directory is not configured: set "mockups_dir" in the config or pass --mockups-dir.',
+            $stderr
+        );
+    }
+
+    public function testMockupsWithMissingDirectoryReturnsOne(): void
+    {
+        $config = $this->writeMockupSite(createDirectory: false);
+
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'mockups', '--config=' . $config]);
+
+        self::assertSame(1, $exitCode);
+        self::assertStringContainsString(
+            'Mockups directory "' . $this->path('mockups') . '" does not exist.',
+            $stderr
+        );
+    }
+
+    public function testMockupsDirOptionOverridesTheConfig(): void
+    {
+        $config = $this->writeSite();
+        $this->write('drafts/home.html', "<!-- #region hero -->\n<h1>A</h1>\n<!-- #endregion hero -->\n");
+
+        [$exitCode, $stdout, $stderr] = $this->runApplication([
+            'forkgen', 'mockups', '--config=' . $config, '--mockups-dir=' . $this->path('drafts'),
+        ]);
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertStringContainsString('Compiled 1 region(s) from 1 mockup(s)', $stdout);
+        self::assertSame("<h1>A</h1>\n", (string) file_get_contents($this->path('templates/home/hero.html')));
+    }
+
+    public function testMockupsRejectsOptionsOfOtherCommands(): void
+    {
+        $config = $this->writeMockupSite();
+
+        [$exitCode, , $stderr] = $this->runApplication([
+            'forkgen', 'mockups', '--config=' . $config, '--clean',
+        ]);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('Unknown option "--clean"', $stderr);
+    }
+
+    public function testMockupsMarkupErrorReturnsOneAndWritesNothing(): void
+    {
+        $config = $this->writeMockupSite();
+        $this->write('mockups/home.html', "<!-- #region hero -->\n<h1>A</h1>\n");
+
+        [$exitCode, $stdout, $stderr] = $this->runApplication(['forkgen', 'mockups', '--config=' . $config]);
+
+        self::assertSame(1, $exitCode);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('forkgen: Unclosed region "hero"', $stderr);
+        self::assertFileDoesNotExist($this->path('templates/home/hero.html'));
+    }
+
+    /**
      * @return array{int, string, string} exit code, stdout, stderr
      */
     private function runApplication(array $arguments): array
@@ -433,6 +582,35 @@ final class ApplicationTest extends TestCase
         }
 
         return $this->write('config.php', "<?php\n\nreturn [\n" . implode("\n", $lines) . "\n];\n");
+    }
+
+    /**
+     * Site with a mockup of two regions: the config of section 29.2 and
+     * "mockups/home.html". The templates of the site are the ones of writeSite(), so a
+     * compile does not disturb the build.
+     */
+    private function writeMockupSite(bool $createDirectory = true): string
+    {
+        $this->writeSite();
+
+        if ($createDirectory) {
+            $this->write('mockups/home.html', implode("\n", [
+                '<!doctype html>',
+                '<!-- #region hero -->',
+                '<h1>{{ title|text }}</h1>',
+                '<!-- #endregion hero -->',
+                '<!-- #region posts -->',
+                '<p>{{ body }}</p>',
+                '<!-- #endregion posts -->',
+            ]));
+        }
+
+        return $this->write('config.php', "<?php\n\nreturn [\n"
+            . "    'content_dir' => 'content',\n"
+            . "    'templates_dir' => 'templates',\n"
+            . "    'output_dir' => 'build',\n"
+            . "    'mockups_dir' => 'mockups',\n"
+            . "];\n");
     }
 
     private function path(string $relative): string

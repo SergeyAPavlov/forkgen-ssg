@@ -1015,6 +1015,131 @@ final class SiteConfigTest extends TestCase
     }
 
     /**
+     * "mockups_dir" of docs/spec.md, section 29.2: an optional path like the other
+     * directories, resolved against the config file. Its absence keeps the key null, so a
+     * site without mockups reads as before.
+     */
+    public function testReadsMockupsDirAndResolvesIt(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+        $this->directory('mockups');
+
+        $file = $this->writeConfig(
+            $this->path('content'),
+            $this->path('templates'),
+            $this->path('build'),
+            ["'mockups_dir' => 'mockups',"]
+        );
+
+        $config = SiteConfig::fromFile($file);
+
+        self::assertSame($this->path('mockups'), $config->mockupsDir);
+    }
+
+    public function testMockupsDirIsOptionalAndItsDirectoryNeedNotExist(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig(
+            $this->path('content'),
+            $this->path('templates'),
+            $this->path('build')
+        );
+
+        self::assertNull(SiteConfig::fromFile($file)->mockupsDir);
+
+        // "build" never reads the mockups, so a forgotten directory must not break it
+        $file = $this->writeConfig(
+            $this->path('content'),
+            $this->path('templates'),
+            $this->path('build'),
+            ["'mockups_dir' => 'missing/mockups',"]
+        );
+
+        self::assertSame($this->path('missing/mockups'), SiteConfig::fromFile($file)->mockupsDir);
+    }
+
+    public function testMockupsDirMustBeAString(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig(
+            $this->path('content'),
+            $this->path('templates'),
+            $this->path('build'),
+            ["'mockups_dir' => 42,"]
+        );
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            sprintf('Site config "%s" requires a non-empty string "mockups_dir".', $file)
+        );
+
+        SiteConfig::fromFile($file);
+    }
+
+    /**
+     * The compiler writes into templates_dir, so a mockups directory equal to it would
+     * compile a mockup into itself (section 29.2). The check is textual, so the directory
+     * does not have to exist.
+     */
+    public function testMockupsDirMustNotBeTemplatesDir(): void
+    {
+        $templates = $this->directory('templates');
+
+        $file = $this->writeConfig(
+            $this->path('content'),
+            $templates,
+            $this->path('build'),
+            ["'mockups_dir' => " . var_export($templates, true) . ',']
+        );
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('templates_dir and mockups_dir must not be nested.');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testMockupsDirMustNotBeInsideOutputDir(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig(
+            $this->path('content'),
+            $this->path('templates'),
+            $this->path('build'),
+            ["'mockups_dir' => 'build/mockups',"]
+        );
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('mockups_dir must not be inside output_dir.');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testMockupsDirMustNotBeNestedInContentDir(): void
+    {
+        $content = $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig(
+            $content,
+            $this->path('templates'),
+            $this->path('build'),
+            ["'mockups_dir' => 'content/mockups',"]
+        );
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('content_dir and mockups_dir must not be nested.');
+
+        SiteConfig::fromFile($file);
+    }
+
+    /**
      * @param list<string> $extra additional entries, already written as PHP lines
      */
     private function writeConfig(string $content, string $templates, string $output, array $extra = []): string

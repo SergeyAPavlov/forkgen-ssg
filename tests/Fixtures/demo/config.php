@@ -8,6 +8,9 @@ return [
     'templates_dir' => __DIR__ . '/templates',
     'output_dir' => __DIR__ . '/build',
     'assets_dir' => __DIR__ . '/static',
+    // Mockups of docs/spec.md, section 29: "forkgen mockups" compiles the regions of
+    // "mockups/home.html" into "templates/home/"; the build itself never reads them.
+    'mockups_dir' => __DIR__ . '/mockups',
     // Language of the site (docs/spec.md, sections 27.2 and 27.7); the fixture keeps one
     // language, so the page count of section 15 stays as it is.
     'languages' => ['ru'],

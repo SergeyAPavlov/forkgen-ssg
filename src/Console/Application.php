@@ -7,6 +7,7 @@ namespace ForkGen\Console;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Config\UrlStyle;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Generate\MockupCompiler;
 use ForkGen\Generate\SiteGenerator;
 use ForkGen\Serve\DevServer;
 use ForkGen\Serve\TreeWatcher;
@@ -15,18 +16,19 @@ use Throwable;
 
 /**
  * Minimal CLI: "build" renders the site, "serve" runs the development server (section 23),
- * "help" prints usage.
+ * "mockups" compiles the mockups into block templates (section 29), "help" prints usage.
  *
  * Exit codes of docs/spec.md, section 13: 0 — everything is built, 1 — config, schema or
- * build error, 2 — CLI error (unknown command or option, unexpected argument, a broken
- * "--now" or "--port" value). The report goes to stdout, errors go to stderr with the
+ * build error (and mockup drift for "mockups --check", section 29.6), 2 — CLI error
+ * (unknown command or option, unexpected argument, a broken "--now" or "--port" value, an
+ * unconfigured mockups directory). The report goes to stdout, errors go to stderr with the
  * "forkgen: " prefix.
  */
 final class Application
 {
     public const NAME = 'forkgen';
 
-    public const VERSION = '1.1.0';
+    public const VERSION = '1.2.0';
 
     private const FLAGS = ['clean', 'no-incremental'];
 
@@ -45,6 +47,7 @@ final class Application
         return match ($argv[1] ?? 'help') {
             'build' => $this->build(array_slice($argv, 2), $stdout, $stderr),
             'serve' => $this->serve(array_slice($argv, 2), $stdout, $stderr),
+            'mockups' => $this->mockups(array_slice($argv, 2), $stdout, $stderr),
             'help', '--help', '-h' => $this->help($stdout),
             '--version', '-V' => $this->version($stdout),
             default => $this->unknown($argv[1], $stdout, $stderr),
@@ -144,6 +147,84 @@ final class Application
     }
 
     /**
+     * Mockups of docs/spec.md, section 29: compiles the regions of "mockups_dir" into
+     * templates of "templates_dir". It is a separate command because it writes into the
+     * source tree — the decision of the author, not a side effect of a build that runs on a
+     * host (section 29.6).
+     *
+     * "--check" compares instead of writing, "--dry-run" prints the plan without writing,
+     * and both are questions of their own, so they do not combine. A site without
+     * "mockups_dir" and without "--mockups-dir" is a CLI error: there is nothing configured
+     * to compile, while an absent directory of a configured path is a data error.
+     *
+     * @param list<string> $arguments
+     * @param resource     $stdout
+     * @param resource     $stderr
+     */
+    private function mockups(array $arguments, $stdout, $stderr): int
+    {
+        try {
+            $options = $this->options(
+                $arguments,
+                flags: ['check', 'dry-run', 'force'],
+                values: ['config', 'mockups-dir'],
+            );
+
+            $check = ($options['check'] ?? false) === true;
+            $dryRun = ($options['dry-run'] ?? false) === true;
+
+            if ($check && $dryRun) {
+                throw new ForkGenException('Options "--check" and "--dry-run" cannot be used together.');
+            }
+
+            // "--mockups-dir" describes the run, not the config file: like "--output-dir" it
+            // is resolved against the current directory (section 29.2).
+            $overrides = isset($options['mockups-dir']) && is_string($options['mockups-dir'])
+                ? ['mockups_dir' => self::fromWorkingDirectory($options['mockups-dir'])]
+                : [];
+        } catch (ForkGenException $error) {
+            fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
+
+            return 2;
+        }
+
+        try {
+            $config = SiteConfig::fromFile((string) ($options['config'] ?? 'site/config.php'), $overrides);
+        } catch (Throwable $error) {
+            fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
+
+            return 1;
+        }
+
+        $directory = $config->mockupsDir;
+
+        if ($directory === null) {
+            fwrite($stderr, self::NAME
+                . ': Mockups directory is not configured: set "mockups_dir" in the config or pass --mockups-dir.'
+                . PHP_EOL);
+
+            return 2;
+        }
+
+        $compiler = new MockupCompiler($config);
+        $force = ($options['force'] ?? false) === true;
+
+        try {
+            $report = $check
+                ? $compiler->check($directory, $force)
+                : $compiler->compile($directory, $dryRun, $force);
+        } catch (Throwable $error) {
+            fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
+
+            return 1;
+        }
+
+        fwrite($stdout, $report->summary() . PHP_EOL);
+
+        return $report->hasDifferences() ? 1 : 0;
+    }
+
+    /**
      * @param resource $stdout
      */
     private function help($stdout): int
@@ -156,12 +237,15 @@ final class Application
             '          [--output-dir=DIR] [--base-path=PATH] [--url-style=STYLE] [--now=ISO-8601]',
             '  ' . self::NAME . ' serve [--config=site/config.php] [--port=8000] [--output-dir=DIR]',
             '          [--url-style=STYLE] [--now=ISO-8601]',
+            '  ' . self::NAME . ' mockups [--config=site/config.php] [--check] [--dry-run] [--force]',
+            '          [--mockups-dir=DIR]',
             '  ' . self::NAME . ' help',
             '  ' . self::NAME . ' --version',
             '',
             'Commands:',
             '  build   renders every page of the site into the output directory',
             '  serve   builds the site, serves the output directory and rebuilds on change',
+            '  mockups compiles the regions of the mockups into block templates',
             '  help    shows this help',
             '',
             'Options:',
@@ -176,6 +260,11 @@ final class Application
             '  --url-style=STYLE  absolute | relative | file, overrides "url_style" (build and serve)',
             '  --now=VALUE        build moment for reproducible output, e.g. 2026-01-01T00:00:00Z',
             '  --port=N           port of the development server, 1-65535 (default: 8000, serve only)',
+            '  --mockups-dir=DIR  mockups directory, overrides "mockups_dir"; relative to the',
+            '                     current directory (mockups only)',
+            '  --check            compare the templates with the mockups, write nothing (mockups only)',
+            '  --dry-run          print what the compiler would write, write nothing (mockups only)',
+            '  --force            write next to files no region of a mockup produces (mockups only)',
             '  --version, -V      shows the version',
             '',
         ]));
