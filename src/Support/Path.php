@@ -61,6 +61,53 @@ final class Path
     }
 
     /**
+     * Collapses "." and ".." of an absolute path textually, keeping the root ("/" or "C:\")
+     * and the separator style of the platform. Symlinks are not resolved and a relative path
+     * is returned as written: a config path may not exist yet (section 2), and resolving it
+     * would hide a typo in the directory structure. A UNC path "\\server\share" is kept as
+     * written, because ".." above the share has no meaning to collapse.
+     */
+    public static function normalize(string $path): string
+    {
+        if (!self::isAbsolute($path)) {
+            return $path;
+        }
+
+        $unified = str_replace('\\', '/', $path);
+
+        if (str_starts_with($unified, '//')) {
+            return $path;
+        }
+
+        $prefix = '';
+
+        if (preg_match('#^[A-Za-z]:#', $unified) === 1) {
+            $prefix = substr($unified, 0, 2);
+            $unified = substr($unified, 2);
+        }
+
+        $segments = [];
+
+        foreach (explode('/', $unified) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+
+            if ($segment === '..') {
+                array_pop($segments);
+
+                continue;
+            }
+
+            $segments[] = $segment;
+        }
+
+        $normalized = $prefix . '/' . implode('/', $segments);
+
+        return DIRECTORY_SEPARATOR === '\\' ? str_replace('/', '\\', $normalized) : $normalized;
+    }
+
+    /**
      * Collapses "." and ".." of an absolute path; relative paths are kept as written.
      */
     private static function collapse(string $path): string

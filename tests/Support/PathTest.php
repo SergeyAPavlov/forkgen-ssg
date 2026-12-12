@@ -94,6 +94,30 @@ final class PathTest extends TestCase
         self::assertTrue(Path::isInside(strtoupper($root), $root));
     }
 
+    /**
+     * Normalization of a config path (section 2): "." and ".." are collapsed textually, the
+     * root and the separator of the platform are kept, a relative path is left as written.
+     */
+    public function testNormalizeCollapsesDotSegments(): void
+    {
+        $base = $this->directory('site/content');
+        $separator = DIRECTORY_SEPARATOR;
+
+        self::assertSame(
+            $base . $separator . 'blog',
+            Path::normalize($base . $separator . '.' . $separator . 'blog')
+        );
+        self::assertSame($base, Path::normalize($base . $separator . 'blog' . $separator . '..'));
+        self::assertSame($base, Path::normalize($base . $separator . 'blog' . $separator . '..' . $separator . '.'));
+        self::assertSame($base, Path::normalize($base . $separator));
+    }
+
+    public function testNormalizeKeepsRelativePathsAndRoots(): void
+    {
+        self::assertSame('a/../b', Path::normalize('a/../b'));
+        self::assertSame(DIRECTORY_SEPARATOR, Path::normalize(DIRECTORY_SEPARATOR));
+    }
+
     private function directory(string $relative): string
     {
         $directory = $this->path($relative);

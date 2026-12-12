@@ -6,7 +6,7 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `1.0.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `1.1.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
@@ -17,6 +17,9 @@ names the block and the source file, and the CLI exits with code `1`.
 > `date` + `group: month` → `/archive/2026/01/`) without generating content directories
 > (section 26); a site can serve several languages from one tree: `languages` in the config,
 > `<field>.<lang>.<ext>` translations and `/en/…` mirrors of the same directories (section 27).
+> 1.1 splits the config: `extends` chains files of one directory, a YAML config
+> (`config.yaml`) is accepted next to the PHP one, and `--output-dir`, `--base-path`,
+> `--url-style` and `--no-incremental` override the file for one run (sections 2, 13 and 28).
 > The full specification is in
 > [docs/spec.md](docs/spec.md) (Russian). [NOTES.md](NOTES.md) is the internal development
 > journal.
@@ -106,7 +109,7 @@ file. `--base-path` and `--no-incremental` belong to `build` alone; `--output-di
 
 ## Site format
 
-### `site/config.php`
+### `site/config.php` or `site/config.yaml`
 
 The file returns an array; relative paths are resolved against the directory of the
 config file.
@@ -164,6 +167,24 @@ return [
 `bin/forkgen build --config=site/config.php` reads both files; the page URLs and the cache
 still follow the config that is in effect, so a preview build can keep its own `cache_dir`
 and `base_path` next to the shared settings.
+
+The same settings can live in `config.yaml` or `config.yml`: the extension picks the format,
+the keys and the messages are identical, and paths are relative to the file either way, so
+`__DIR__` is not needed.
+
+```yaml
+# site/config.yaml
+content_dir: content
+templates_dir: templates
+output_dir: ../build
+env: [APP_ENV]
+incremental: true
+```
+
+A chain mixes the formats — `config.yaml` may extend `config.common.php` and the other way
+round — because the extension decides how a file is read, not how the site is configured.
+YAML is read strictly (YAML 1.2 booleans): `incremental: true` is a boolean, while `yes` and
+`on` stay strings and fail the same check a PHP value would fail.
 
 
 ### `routes.yaml`

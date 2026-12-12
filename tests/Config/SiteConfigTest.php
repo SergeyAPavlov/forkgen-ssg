@@ -791,7 +791,7 @@ final class SiteConfigTest extends TestCase
         SiteConfig::fromFile($file);
     }
 
-    public function testExtendsMustBeAPhpFile(): void
+    public function testExtendsMustBeAConfigFile(): void
     {
         $this->directory('content');
         $this->directory('templates');
@@ -799,7 +799,9 @@ final class SiteConfigTest extends TestCase
         $file = $this->writeConfig('content', 'templates', 'build', ["'extends' => 'config.common.txt',"]);
 
         $this->expectException(ForkGenException::class);
-        $this->expectExceptionMessage('Invalid "extends" "config.common.txt": only ".php" files are allowed.');
+        $this->expectExceptionMessage(
+            'Invalid "extends" "config.common.txt": only ".php", ".yaml" and ".yml" files are allowed.'
+        );
 
         SiteConfig::fromFile($file);
     }
@@ -861,6 +863,155 @@ final class SiteConfigTest extends TestCase
 
         self::assertSame($base . DIRECTORY_SEPARATOR . 'routes.yaml', $config->routesFile);
         self::assertSame($base . DIRECTORY_SEPARATOR . 'var', $config->cacheDirectory());
+    }
+
+    public function testYamlConfigIsLoaded(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->write('config.yaml', implode("\n", [
+            'content_dir: content',
+            'templates_dir: templates',
+            'output_dir: build',
+            'env: ["APP_ENV"]',
+            'languages: ["ru", "en"]',
+            'incremental: true',
+        ]) . "\n");
+
+        $config = SiteConfig::fromFile($file);
+        $base = dirname((string) realpath($file));
+
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'content', $config->contentDir);
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'templates', $config->templatesDir);
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'build', $config->outputDir);
+        self::assertSame(['APP_ENV'], $config->env);
+        self::assertSame(['ru', 'en'], $config->languages);
+        self::assertTrue($config->incremental);
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'routes.yaml', $config->routesFile);
+    }
+
+    public function testYamlConfigMustBeAMap(): void
+    {
+        $file = $this->write('config.yaml', "- content_dir\n- templates_dir\n");
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('must be a map of settings');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testBrokenYamlConfigNamesTheFile(): void
+    {
+        $file = $this->write('config.yaml', "content_dir: [\n");
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf('Cannot parse "%s"', $file));
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testUnknownConfigExtensionIsRejected(): void
+    {
+        $file = $this->write('config.txt', "content_dir = content\n");
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf('Site config "%s" must be a .php, .yaml or .yml file.', $file));
+
+        SiteConfig::fromFile($file);
+    }
+
+    /**
+     * YAML 1.2 booleans only: "yes" is a string, so it cannot switch the cache on silently.
+     */
+    public function testYamlFlagMustBeABoolean(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->write('config.yaml', implode("\n", [
+            'content_dir: content',
+            'templates_dir: templates',
+            'output_dir: build',
+            'incremental: yes',
+        ]) . "\n");
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('requires a boolean "incremental"');
+
+        SiteConfig::fromFile($file);
+    }
+
+    /**
+     * A chain mixes the formats: the extension decides how each file is read (section 2).
+     */
+    public function testYamlEntryExtendsAPhpParent(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $this->write('config.common.php', "<?php\n\nreturn ['env' => ['APP_ENV'], 'incremental' => true];\n");
+
+        $file = $this->write('config.yaml', implode("\n", [
+            'extends: config.common.php',
+            'content_dir: content',
+            'templates_dir: templates',
+            'output_dir: build',
+            'env: ["CI"]',
+        ]) . "\n");
+
+        $config = SiteConfig::fromFile($file);
+
+        self::assertSame(['CI'], $config->env);
+        self::assertTrue($config->incremental);
+    }
+
+    public function testPhpEntryExtendsAYamlParent(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $this->write('config.common.yaml', implode("\n", [
+            'content_dir: content',
+            'templates_dir: templates',
+            'output_dir: build',
+            'sitemap: false',
+            'incremental: true',
+        ]) . "\n");
+
+        $file = $this->write('config.php', "<?php\n\nreturn ['extends' => 'config.common.yaml', 'sitemap' => true];\n");
+
+        $config = SiteConfig::fromFile($file);
+
+        self::assertTrue($config->sitemap);
+        self::assertTrue($config->incremental);
+    }
+
+    /**
+     * "." and ".." of a resolved path are collapsed (section 2), so the config strings name
+     * the directory itself rather than a walk to it.
+     */
+    public function testResolvedPathsAreNormalized(): void
+    {
+        $this->directory('site/content');
+        $this->directory('site/templates');
+
+        $file = $this->write('site/config.php', <<<'PHP'
+            <?php
+
+            return [
+                'content_dir' => './content/',
+                'templates_dir' => '../site/templates',
+                'output_dir' => 'build/../build',
+            ];
+            PHP);
+
+        $config = SiteConfig::fromFile($file);
+        $base = dirname((string) realpath($file));
+
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'content', $config->contentDir);
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'templates', $config->templatesDir);
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'build', $config->outputDir);
     }
 
     /**

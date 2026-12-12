@@ -6,6 +6,8 @@ namespace ForkGen\Config;
 
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Support\Path;
+use Symfony\Component\Yaml\Exception\ParseException;
+use Symfony\Component\Yaml\Yaml;
 
 /**
  * Site configuration loaded from a PHP file that returns an array.
@@ -37,6 +39,9 @@ final class SiteConfig
     public const DEFAULT_ROUTES_FILE = 'routes.yaml';
 
     public const DEFAULT_CACHE_DIR = 'var';
+
+    /** @var list<string> extensions of a config file: a chain can mix both (section 2) */
+    public const EXTENSIONS = ['php', 'yaml', 'yml'];
 
     /** @var list<string> keys allowed in the config file */
     public const KEYS = [
@@ -251,16 +256,26 @@ final class SiteConfig
     }
 
     /**
-     * One file of the chain: the settings it returns. A file that returns no array, or a
-     * list instead of a map, is a broken config rather than a typo inside it, so it stops
-     * the loading at once.
+     * One file of the chain: the settings it returns. The format follows the extension, so a
+     * chain can mix a PHP file and a YAML file (section 2). A file that returns no map, or a
+     * list instead of one, is a broken config rather than a typo inside it, so it stops the
+     * loading at once.
      *
      * @return array<mixed>
      */
     private static function readFile(string $file): array
     {
+        $extension = self::extension($file);
+
+        if (!in_array($extension, self::EXTENSIONS, true)) {
+            throw new ForkGenException(sprintf(
+                'Site config "%s" must be a .php, .yaml or .yml file.',
+                $file
+            ));
+        }
+
         /** @var mixed $data */
-        $data = require $file;
+        $data = $extension === 'php' ? require $file : self::parseYaml($file);
 
         if (!is_array($data) || ($data !== [] && array_is_list($data))) {
             throw new ForkGenException(sprintf('Site config "%s" must be a map of settings.', $file));
@@ -270,10 +285,27 @@ final class SiteConfig
     }
 
     /**
+     * Settings of a YAML config. Strict booleans of YAML 1.2 are exactly what the flags of
+     * section 2 want: "yes" and "on" stay strings, so they cannot switch the cache on
+     * silently. A broken file names its path, like a broken routes file.
+     *
+     * @return mixed
+     */
+    private static function parseYaml(string $file): mixed
+    {
+        try {
+            return Yaml::parseFile($file);
+        } catch (ParseException $error) {
+            throw new ForkGenException(sprintf('Cannot parse "%s": %s', $file, $error->getMessage()));
+        }
+    }
+
+    /**
      * "extends": the parent file of the chain (docs/spec.md, section 2). Only a file name
      * of the config directory is allowed: a chain spread over several directories would
      * make "relative to the config file" ambiguous, and a parent outside the directory
-     * could not be found from it.
+     * could not be found from it. The format is free: a PHP file and a YAML file can be
+     * chained in either order.
      *
      * @param list<string> $errors
      */
@@ -293,8 +325,11 @@ final class SiteConfig
             return null;
         }
 
-        if (self::extension($name) !== 'php') {
-            $errors[] = sprintf('Invalid "extends" "%s": only ".php" files are allowed.', $name);
+        if (!in_array(self::extension($name), self::EXTENSIONS, true)) {
+            $errors[] = sprintf(
+                'Invalid "extends" "%s": only ".php", ".yaml" and ".yml" files are allowed.',
+                $name
+            );
 
             return null;
         }
@@ -708,10 +743,18 @@ final class SiteConfig
         }
     }
 
+    /**
+     * Absolute path of a config value: a relative one is resolved against the directory of
+     * the entry config file and normalized, so "content_dir: ../content" names the same
+     * directory in every message and in the cache. Symlinks stay unresolved: the checks of
+     * section 2 compare realpath() themselves.
+     */
     private static function resolve(string $baseDir, string $path): string
     {
-        return Path::isAbsolute($path)
-            ? $path
-            : $baseDir . DIRECTORY_SEPARATOR . $path;
+        return Path::normalize(
+            Path::isAbsolute($path)
+                ? $path
+                : $baseDir . DIRECTORY_SEPARATOR . $path
+        );
     }
 }

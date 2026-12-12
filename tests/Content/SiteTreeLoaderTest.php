@@ -1190,7 +1190,7 @@ final class SiteTreeLoaderTest extends TestCase
 
     private function contentDir(): string
     {
-        return $this->path('site') . '/content';
+        return $this->path('site/content');
     }
 
     private function contentPath(string $relative): string
