@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace ForkGen\Console;
 
 use ForkGen\Config\SiteConfig;
+use ForkGen\Config\UrlStyle;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Generate\SiteGenerator;
 use ForkGen\Serve\DevServer;
 use ForkGen\Serve\TreeWatcher;
+use ForkGen\Support\Path;
 use Throwable;
 
 /**
@@ -26,9 +28,9 @@ final class Application
 
     public const VERSION = '1.0.0';
 
-    private const FLAGS = ['clean'];
+    private const FLAGS = ['clean', 'no-incremental'];
 
-    private const VALUES = ['config', 'now'];
+    private const VALUES = ['config', 'now', 'output-dir', 'base-path', 'url-style'];
 
     /**
      * @param list<string>  $argv
@@ -63,6 +65,8 @@ final class Application
             if (is_string($now)) {
                 $now = SiteGenerator::normalizeNow($now);
             }
+
+            $overrides = self::overrides($options);
         } catch (ForkGenException $error) {
             fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
 
@@ -70,10 +74,11 @@ final class Application
         }
 
         try {
-            $config = SiteConfig::fromFile((string) ($options['config'] ?? 'site/config.php'));
+            $config = SiteConfig::fromFile((string) ($options['config'] ?? 'site/config.php'), $overrides);
             $report = (new SiteGenerator($config))->build(
                 clean: ($options['clean'] ?? false) === true,
                 now: is_string($now) ? $now : null,
+                incremental: ($options['no-incremental'] ?? false) === true ? false : null,
             );
         } catch (Throwable $error) {
             fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
@@ -99,8 +104,13 @@ final class Application
     {
         try {
             // "--clean" wipes the cache the dev server exists for, so it is not an option
-            // of "serve" at all.
-            $options = $this->options($arguments, flags: [], values: ['config', 'now', 'port']);
+            // of "serve" at all; "output-dir" and "url-style" change what is served, so they
+            // are allowed, while "--base-path" and "--no-incremental" are build only.
+            $options = $this->options(
+                $arguments,
+                flags: [],
+                values: ['config', 'now', 'port', 'output-dir', 'url-style'],
+            );
             $now = $options['now'] ?? null;
 
             if (is_string($now)) {
@@ -108,6 +118,7 @@ final class Application
             }
 
             $port = self::port($options['port'] ?? null);
+            $overrides = self::overrides($options);
         } catch (ForkGenException $error) {
             fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
 
@@ -115,8 +126,7 @@ final class Application
         }
 
         try {
-            $configFile = (string) ($options['config'] ?? 'site/config.php');
-            $config = SiteConfig::fromFile($configFile);
+            $config = SiteConfig::fromFile((string) ($options['config'] ?? 'site/config.php'), $overrides);
         } catch (Throwable $error) {
             fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
 
@@ -142,8 +152,10 @@ final class Application
             self::NAME . ' ' . self::VERSION . ' — static site generator on top of fork-join',
             '',
             'Usage:',
-            '  ' . self::NAME . ' build [--config=site/config.php] [--clean] [--now=ISO-8601]',
-            '  ' . self::NAME . ' serve [--config=site/config.php] [--port=8000] [--now=ISO-8601]',
+            '  ' . self::NAME . ' build [--config=site/config.php] [--clean] [--no-incremental]',
+            '          [--output-dir=DIR] [--base-path=PATH] [--url-style=STYLE] [--now=ISO-8601]',
+            '  ' . self::NAME . ' serve [--config=site/config.php] [--port=8000] [--output-dir=DIR]',
+            '          [--url-style=STYLE] [--now=ISO-8601]',
             '  ' . self::NAME . ' help',
             '  ' . self::NAME . ' --version',
             '',
@@ -153,12 +165,18 @@ final class Application
             '  help    shows this help',
             '',
             'Options:',
-            '  --config=PATH  site config file (default: site/config.php)',
-            '  --clean        remove the output directory and the build cache before the build',
-            '                 (build only)',
-            '  --now=VALUE    build moment for reproducible output, e.g. 2026-01-01T00:00:00Z',
-            '  --port=N       port of the development server, 1-65535 (default: 8000, serve only)',
-            '  --version, -V  shows the version',
+            '  --config=PATH      site config file (default: site/config.php)',
+            '  --clean            remove the output directory and the build cache before the build',
+            '                     (build only)',
+            '  --no-incremental   rebuild every page, keeping the cache file for a later build',
+            '                     (build only)',
+            '  --output-dir=DIR   output directory, overrides "output_dir"; relative to the current',
+            '                     directory, not to the config file (build and serve)',
+            '  --base-path=PATH   URL prefix of the site, overrides "base_path" (build only)',
+            '  --url-style=STYLE  absolute | relative | file, overrides "url_style" (build and serve)',
+            '  --now=VALUE        build moment for reproducible output, e.g. 2026-01-01T00:00:00Z',
+            '  --port=N           port of the development server, 1-65535 (default: 8000, serve only)',
+            '  --version, -V      shows the version',
             '',
         ]));
 
@@ -257,6 +275,65 @@ final class Application
         }
 
         return $port;
+    }
+
+    /**
+     * Settings of the CLI that win over the config file and its chain of "extends"
+     * (docs/spec.md, section 13). The set is closed and each command passes its own option
+     * sets: a generic "--set" would let a typo reach the config silently, and a value the
+     * CLI accepts must be exactly a value the config accepts.
+     *
+     * @param array<string, string|bool> $options
+     *
+     * @return array<string, string>
+     *
+     * @throws ForkGenException when a value cannot be a setting at all
+     */
+    private static function overrides(array $options): array
+    {
+        $overrides = [];
+
+        if (isset($options['output-dir']) && is_string($options['output-dir'])) {
+            $overrides['output_dir'] = self::fromWorkingDirectory($options['output-dir']);
+        }
+
+        if (isset($options['base-path']) && is_string($options['base-path'])) {
+            $path = $options['base-path'];
+            $problem = SiteConfig::basePathProblem($path);
+
+            if ($problem !== null) {
+                throw new ForkGenException(sprintf('Invalid --base-path value "%s": %s.', $path, $problem));
+            }
+
+            $overrides['base_path'] = $path;
+        }
+
+        if (isset($options['url-style']) && is_string($options['url-style'])) {
+            $style = $options['url-style'];
+
+            if (UrlStyle::tryFrom($style) === null) {
+                throw new ForkGenException(sprintf(
+                    'Invalid --url-style value "%s", expected absolute, relative or file.',
+                    $style
+                ));
+            }
+
+            $overrides['url_style'] = $style;
+        }
+
+        return $overrides;
+    }
+
+    /**
+     * "--output-dir" is relative to the current directory, while a path inside the config
+     * file is relative to that file (section 2). The value becomes absolute here, before it
+     * reaches the config, so the same command names the same tree from any directory.
+     */
+    private static function fromWorkingDirectory(string $path): string
+    {
+        return Path::isAbsolute($path)
+            ? $path
+            : (string) getcwd() . DIRECTORY_SEPARATOR . $path;
     }
 
     /**

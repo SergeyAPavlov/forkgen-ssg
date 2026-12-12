@@ -186,6 +186,10 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('--now=ISO-8601', $stdout);
         self::assertStringContainsString('--port=8000', $stdout);
         self::assertStringContainsString('--version', $stdout);
+        self::assertStringContainsString('--output-dir=DIR', $stdout);
+        self::assertStringContainsString('--base-path=PATH', $stdout);
+        self::assertStringContainsString('--url-style=STYLE', $stdout);
+        self::assertStringContainsString('--no-incremental', $stdout);
     }
 
     public function testVersionReturnsZero(): void
@@ -208,6 +212,138 @@ final class ApplicationTest extends TestCase
         self::assertSame($composer['version'], Application::VERSION);
     }
 
+    public function testOutputDirOptionReplacesTheConfigDirectory(): void
+    {
+        $config = $this->writeSite();
+
+        [$exitCode, $stdout, $stderr] = $this->runApplication([
+            'forkgen', 'build', '--config=' . $config, '--output-dir=' . $this->path('alt-build'),
+        ]);
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertStringContainsString('Built 2 of 2 page(s)', $stdout);
+        self::assertFileExists($this->path('alt-build/index.html'));
+        self::assertFileDoesNotExist($this->path('build/index.html'));
+    }
+
+    /**
+     * "--output-dir" is relative to the current directory, while a path in the config file is
+     * relative to that file (docs/spec.md, sections 2 and 13).
+     */
+    public function testOutputDirOptionIsRelativeToTheCurrentDirectory(): void
+    {
+        $config = $this->writeSite();
+        $workingDirectory = (string) getcwd();
+
+        chdir($this->temporaryDirectory());
+
+        try {
+            [$exitCode, , $stderr] = $this->runApplication([
+                'forkgen', 'build', '--config=' . $config, '--output-dir=alt',
+            ]);
+        } finally {
+            chdir($workingDirectory);
+        }
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertFileExists($this->path('alt/index.html'));
+        self::assertFileDoesNotExist($this->path('build/index.html'));
+    }
+
+    public function testBasePathOptionIsRejectedWhenTheConfigCannotUseIt(): void
+    {
+        $config = $this->writeSite(urlStyle: 'relative');
+
+        [$exitCode, , $stderr] = $this->runApplication([
+            'forkgen', 'build', '--config=' . $config, '--base-path=/docs/',
+        ]);
+
+        self::assertSame(1, $exitCode);
+        self::assertStringContainsString('"base_path" requires "url_style: absolute"', $stderr);
+    }
+
+    public function testUrlStyleOptionIsRejectedWhenTheConfigCannotUseIt(): void
+    {
+        $config = $this->writeSite();
+
+        [$exitCode, , $stderr] = $this->runApplication([
+            'forkgen', 'build', '--config=' . $config, '--url-style=file', '--base-path=/docs/',
+        ]);
+
+        self::assertSame(1, $exitCode);
+        self::assertStringContainsString('"base_path" requires "url_style: absolute"', $stderr);
+    }
+
+    /**
+     * A broken CLI value is a CLI error (exit code 2): it never reaches the config, whose
+     * messages speak of keys rather than options.
+     */
+    public function testInvalidOverrideValuesReturnTwo(): void
+    {
+        $config = $this->writeSite();
+
+        [$exitCode, , $stderr] = $this->runApplication([
+            'forkgen', 'build', '--config=' . $config, '--base-path=/a//b/',
+        ]);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('Invalid --base-path value "/a//b/": "//" is not allowed.', $stderr);
+
+        [$exitCode, , $stderr] = $this->runApplication([
+            'forkgen', 'build', '--config=' . $config, '--base-path=/My-Site/',
+        ]);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('Invalid --base-path value "/My-Site/"', $stderr);
+
+        [$exitCode, , $stderr] = $this->runApplication([
+            'forkgen', 'build', '--config=' . $config, '--url-style=deep',
+        ]);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString(
+            'Invalid --url-style value "deep", expected absolute, relative or file.',
+            $stderr
+        );
+    }
+
+    public function testServeRejectsBuildOnlyOverrides(): void
+    {
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'serve', '--base-path=/docs/']);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('Unknown option "--base-path"', $stderr);
+
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'serve', '--no-incremental']);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('Unknown option "--no-incremental"', $stderr);
+    }
+
+    /**
+     * "--no-incremental" rebuilds every page but keeps the cache file: the next build without
+     * the flag still finds its entries (docs/spec.md, sections 13 and 19.3).
+     */
+    public function testNoIncrementalFlagKeepsTheCacheButRebuildsEveryPage(): void
+    {
+        $config = $this->writeSite(incremental: true);
+
+        [$exitCode, $firstBuild, $stderr] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertFileExists($this->path('var/cache.json'));
+
+        [$exitCode, $stdout, $stderr] = $this->runApplication([
+            'forkgen', 'build', '--config=' . $config, '--no-incremental',
+        ]);
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertStringContainsString('Built 2 of 2 page(s)', $stdout);
+        self::assertStringNotContainsString('reused', $stdout);
+        self::assertFileExists($this->path('var/cache.json'));
+        self::assertStringContainsString('reused', $firstBuild);
+    }
+
     /**
      * @return array{int, string, string} exit code, stdout, stderr
      */
@@ -227,7 +363,11 @@ final class ApplicationTest extends TestCase
         return [$exitCode, (string) stream_get_contents($stdout), (string) stream_get_contents($stderr)];
     }
 
-    private function writeSite(bool $broken = false): string
+    private function writeSite(
+        bool $broken = false,
+        bool $incremental = false,
+        ?string $urlStyle = null,
+    ): string
     {
         $this->write('templates/page.html', <<<'HTML'
             <h1>{{ title|text }}</h1>
@@ -255,15 +395,21 @@ final class ApplicationTest extends TestCase
             $this->write('content/broken/title.md', "# Broken\n");
         }
 
-        return $this->write('config.php', <<<'PHP'
-            <?php
+        $lines = [
+            "    'content_dir' => 'content',",
+            "    'templates_dir' => 'templates',",
+            "    'output_dir' => 'build',",
+        ];
 
-            return [
-                'content_dir' => 'content',
-                'templates_dir' => 'templates',
-                'output_dir' => 'build',
-            ];
-            PHP);
+        if ($incremental) {
+            $lines[] = "    'incremental' => true,";
+        }
+
+        if ($urlStyle !== null) {
+            $lines[] = sprintf("    'url_style' => '%s',", $urlStyle);
+        }
+
+        return $this->write('config.php', "<?php\n\nreturn [\n" . implode("\n", $lines) . "\n];\n");
     }
 
     private function path(string $relative): string

@@ -69,6 +69,10 @@ Composer генерирует SSH-URL для приватных GitHub-репо�
 php bin/forkgen build --config=site/config.php   # собрать демо-сайт в build/
 php bin/forkgen build --clean                    # стереть каталог вывода и кэш
 php bin/forkgen build --now=2026-01-01T00:00:00Z # воспроизводимое значение "now"
+php bin/forkgen build --output-dir=preview       # другой каталог вывода (от текущего каталога)
+php bin/forkgen build --base-path=/docs/         # выложить тот же сайт ниже /docs/
+php bin/forkgen build --url-style=relative       # ссылки относительно текущей страницы
+php bin/forkgen build --no-incremental           # пересобрать всё, кэш сохранить
 php bin/forkgen serve                            # dev-сервер: пересборка по изменениям, раздаёт build/
 php bin/forkgen --version
 php bin/forkgen help
@@ -81,6 +85,13 @@ reused: 18)` и ничего не запишет.
 Отчёт идёт в stdout, ошибки — в stderr с префиксом `forkgen: `. Коды выхода: `0` — всё
 собрано, `1` — ошибка конфига, схемы или сборки, `2` — ошибка CLI (неизвестная команда или
 опция, неожиданный аргумент, неверное значение `--now` или `--port`).
+
+`--output-dir`, `--base-path` и `--url-style` заменяют одноимённые ключи конфига до его
+валидации, поэтому к ним применяются обычные правила: сочетание, которое конфиг отверг бы
+(`--base-path` вместе с `url_style: relative`), — ошибка конфига с кодом `1`, а битое
+значение — ошибка CLI с кодом `2`. Набор закрытый (общего `--set` нет), а `--output-dir`
+считается от текущего каталога, а не от файла конфига. `--base-path` и `--no-incremental`
+есть только у `build`; `--output-dir` и `--url-style` принимает и `serve`.
 
 ## Формат сайта
 
@@ -485,7 +496,7 @@ warnings:
 
 ```
 bin/forkgen                 точка входа CLI
-src/Console/Application.php build/help/version, --config/--clean/--now, коды выхода
+src/Console/Application.php build/help/version, опции (--clean, --now, переопределения), коды выхода
 src/Config/                 SiteConfig (загрузка, проверка путей и ссылок), UrlStyle
 src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefinition,
                             Collection

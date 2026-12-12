@@ -79,6 +79,10 @@ Packagist later:
 php bin/forkgen build --config=site/config.php   # render the demo site into build/
 php bin/forkgen build --clean                    # wipe the output directory and the cache
 php bin/forkgen build --now=2026-01-01T00:00:00Z # reproducible "now" value
+php bin/forkgen build --output-dir=preview       # another output directory (relative to cwd)
+php bin/forkgen build --base-path=/docs/         # deploy the same site below /docs/
+php bin/forkgen build --url-style=relative       # links relative to the current page
+php bin/forkgen build --no-incremental           # rebuild every page, keep the cache file
 php bin/forkgen serve                            # dev server: rebuilds on change, serves build/
 php bin/forkgen --version
 php bin/forkgen help
@@ -91,6 +95,14 @@ reused: 18)` and writes nothing.
 The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes:
 `0` — everything is built, `1` — config, schema or build error, `2` — CLI error (unknown
 command or option, unexpected argument, an invalid `--now` or `--port` value).
+
+`--output-dir`, `--base-path` and `--url-style` replace the config keys of the same name
+before the config is validated, so the usual rules apply to them: a combination the config
+would reject (`--base-path` together with `url_style: relative`) is a config error, exit code
+`1`, while a malformed value is a CLI error, exit code `2`. The set is closed — there is no
+generic `--set` — and `--output-dir` is relative to the current directory, not to the config
+file. `--base-path` and `--no-incremental` belong to `build` alone; `--output-dir` and
+`--url-style` are accepted by `serve` too.
 
 ## Site format
 
@@ -503,7 +515,7 @@ schema warnings go under `warnings`. The `reused: N` part appears only when
 
 ```
 bin/forkgen                 CLI entry point
-src/Console/Application.php build/help/version, --config/--clean/--now, exit codes
+src/Console/Application.php build/help/version, options (--clean, --now, overrides), exit codes
 src/Config/                 SiteConfig (loading, path and link validation), UrlStyle
 src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefinition,
                             Collection

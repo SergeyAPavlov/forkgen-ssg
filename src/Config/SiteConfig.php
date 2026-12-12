@@ -506,20 +506,33 @@ final class SiteConfig
         }
 
         $path = trim($value);
+        $problem = self::basePathProblem($path);
 
-        if (str_contains($path, '\\')) {
-            $errors[] = sprintf('Invalid "base_path" "%s": use "/" as the separator.', $path);
+        if ($problem !== null) {
+            $errors[] = sprintf('Invalid "base_path" "%s": %s.', $path, $problem);
 
             return '/';
+        }
+
+        return self::normalizeBasePath($path);
+    }
+
+    /**
+     * Why "base_path" is not a valid URL prefix, null when it is (docs/spec.md, sections 2
+     * and 22.3). The config message wraps the reason, and "--base-path" of section 13 checks
+     * its value by the same rule, so the CLI and the config cannot disagree.
+     */
+    public static function basePathProblem(string $path): ?string
+    {
+        $path = trim($path);
+
+        if (str_contains($path, '\\')) {
+            return 'use "/" as the separator';
         }
 
         if (preg_match('#//#', $path) === 1) {
-            $errors[] = sprintf('Invalid "base_path" "%s": "//" is not allowed.', $path);
-
-            return '/';
+            return '"//" is not allowed';
         }
-
-        $segments = [];
 
         foreach (explode('/', trim($path, '/')) as $segment) {
             if ($segment === '' || $segment === '.') {
@@ -527,22 +540,31 @@ final class SiteConfig
             }
 
             if ($segment === '..') {
-                $errors[] = sprintf('Invalid "base_path" "%s": ".." is not allowed.', $path);
-
-                return '/';
+                return '".." is not allowed';
             }
 
             if (preg_match('/^[\p{Ll}\p{Nd}_.~-]+$/u', $segment) !== 1) {
-                $errors[] = sprintf(
-                    'Invalid "base_path" "%s": only lowercase letters, digits, "-", "_", "." and "~" are allowed in "%s".',
-                    $path,
+                return sprintf(
+                    'only lowercase letters, digits, "-", "_", "." and "~" are allowed in "%s"',
                     $segment
                 );
-
-                return '/';
             }
+        }
 
-            $segments[] = $segment;
+        return null;
+    }
+
+    /**
+     * Normalized form of a valid prefix of section 2: slashes are added, "/" stays the root.
+     */
+    private static function normalizeBasePath(string $path): string
+    {
+        $segments = [];
+
+        foreach (explode('/', trim($path, '/')) as $segment) {
+            if ($segment !== '' && $segment !== '.') {
+                $segments[] = $segment;
+            }
         }
 
         return $segments === [] ? '/' : '/' . implode('/', $segments) . '/';
@@ -688,11 +710,7 @@ final class SiteConfig
 
     private static function resolve(string $baseDir, string $path): string
     {
-        $isAbsolute = str_starts_with($path, '/')
-            || str_starts_with($path, '\\')
-            || preg_match('#^[A-Za-z]:[\\\\/]#', $path) === 1;
-
-        return $isAbsolute
+        return Path::isAbsolute($path)
             ? $path
             : $baseDir . DIRECTORY_SEPARATOR . $path;
     }

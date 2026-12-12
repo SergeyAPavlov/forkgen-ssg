@@ -49,6 +49,18 @@ final class Path
     }
 
     /**
+     * Whether the path is absolute: "/x", "C:\x", "C:/x" or a UNC path "\\server\share".
+     * Relative paths are resolved by the caller — the config file directory (section 2) or
+     * the current directory ("--output-dir", section 13).
+     */
+    public static function isAbsolute(string $path): bool
+    {
+        return str_starts_with($path, '/')
+            || str_starts_with($path, '\\')
+            || preg_match('#^[A-Za-z]:[\\\\/]#', $path) === 1;
+    }
+
+    /**
      * Collapses "." and ".." of an absolute path; relative paths are kept as written.
      */
     private static function collapse(string $path): string
