@@ -11,6 +11,10 @@ namespace ForkGen\Schema;
  * field that holds the values. "group" turns the values into date periods: "month" keys
  * them "2026-01", "year" keys them "2026"; without it a collection is a set of values and
  * the value itself is the key (tags).
+ *
+ * "values" declares values that must have pages even when no record carries them yet. The
+ * site uses it for menu tags that are filled later; a declared value gets an empty page and
+ * joins the value index with count 0 until records arrive (section 26.5).
  */
 final class Collection
 {
@@ -18,11 +22,15 @@ final class Collection
 
     public const GROUP_YEAR = 'year';
 
+    /**
+     * @param list<string> $values declared values without records
+     */
     public function __construct(
         public readonly string $name,
         public readonly string $source,
         public readonly string $field,
         public readonly ?string $group = null,
+        public readonly array $values = [],
     ) {
     }
 

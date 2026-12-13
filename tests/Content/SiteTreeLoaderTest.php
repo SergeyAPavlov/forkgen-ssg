@@ -188,6 +188,16 @@ final class SiteTreeLoaderTest extends TestCase
         );
     }
 
+    public function testRejectsCyrillicDirectoryName(): void
+    {
+        $this->write('site/content/Контакты/title.md', 'Контакты');
+
+        self::assertSame(
+            ['Invalid name "content/Контакты": only Latin letters are allowed, use "content/kontakty".'],
+            $this->errors($this->rootRoute())
+        );
+    }
+
     public function testRejectsSpaceInFileName(): void
     {
         $this->write('site/content/title.md', 'Home');

@@ -29,7 +29,7 @@ final class Mockup
      * Name of a mockup and of a region: the rule of section 3.1 without the service "_" as
      * the first character and without the "." of file names (section 29.3).
      */
-    private const NAME = '/^\p{Ll}[\p{Ll}\p{Nd}_-]*$/u';
+    private const NAME = '/^[a-z][a-z0-9_-]*$/';
 
     /**
      * @param string                $file     absolute path of the mockup

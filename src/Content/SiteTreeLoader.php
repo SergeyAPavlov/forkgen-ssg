@@ -6,6 +6,7 @@ namespace ForkGen\Content;
 
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Support\Transliteration;
 use ForkGen\Schema\Route;
 use ForkGen\Schema\Schema;
 use ForkGen\Support\Path;
@@ -703,7 +704,7 @@ final class SiteTreeLoader
 
     private function validateFileName(string $name, string $relative): bool
     {
-        if (preg_match('/^[\p{Ll}_][\p{Ll}\p{Nd}_.-]*$/u', $name) === 1 && !str_ends_with($name, '.')) {
+        if (preg_match('/^[a-z_][a-z0-9_.-]*$/', $name) === 1 && !str_ends_with($name, '.')) {
             return $this->validateNfc($name, $relative);
         }
 
@@ -740,6 +741,10 @@ final class SiteTreeLoader
 
     private function reason(string $name, bool $directory): string
     {
+        if (preg_match('/[^\x00-\x7F]/', $name) === 1) {
+            return 'only Latin letters are allowed';
+        }
+
         if (preg_match('/\p{Lu}/u', $name) === 1) {
             return 'uppercase is not allowed';
         }
@@ -773,11 +778,11 @@ final class SiteTreeLoader
 
     private function suggestedPath(string $relative, string $name, bool $directory): string
     {
-        $fixed = strtolower($name);
+        $fixed = Transliteration::toLatin(mb_strtolower($name, 'UTF-8'));
         $fixed = preg_replace('/\s+/u', '-', $fixed) ?? $fixed;
         $fixed = $directory
-            ? (preg_replace('/[^\p{L}\p{Nd}_-]+/u', '-', $fixed) ?? $fixed)
-            : (preg_replace('/[^\p{L}\p{Nd}_.-]+/u', '-', $fixed) ?? $fixed);
+            ? (preg_replace('/[^a-z0-9_-]+/', '-', $fixed) ?? $fixed)
+            : (preg_replace('/[^a-z0-9_.-]+/', '-', $fixed) ?? $fixed);
         $fixed = preg_replace('/-{2,}/u', '-', $fixed) ?? $fixed;
         $fixed = trim($fixed, '-');
 
@@ -789,7 +794,7 @@ final class SiteTreeLoader
             $fixed = $directory ? 'page' : 'file';
         }
 
-        if (preg_match('/^[\p{Ll}_]/u', $fixed) !== 1) {
+        if (preg_match('/^[a-z_]/', $fixed) !== 1) {
             $fixed = 'x-' . $fixed;
         }
 

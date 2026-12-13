@@ -1187,6 +1187,82 @@ final class SchemaLoaderTest extends TestCase
             YAML);
     }
 
+    public function testCollectionDeclaresValuesWithoutRecords(): void
+    {
+        $schema = $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+                values: [Депутаты, 2017]
+            routes:
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+
+        self::assertSame(['Депутаты', '2017'], $schema->collections['tags']->values);
+    }
+
+    public function testValuesWithAGroupAreRejected(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Collection "archive" with "group" cannot declare "values".');
+
+        $this->load(<<<'YAML'
+            collections:
+              archive:
+                source: /blog/*
+                field: date
+                group: month
+                values: [2026]
+            routes:
+              - path: /archive/*/*
+                collection: archive
+                blocks:
+                  - { name: posts, collection: archive, repeat: all }
+            YAML);
+    }
+
+    public function testValuesMustBeAList(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Collection "tags": "values" must be a list.');
+
+        $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+                values: php
+            routes:
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+    }
+
+    public function testValuesEntriesMustBeNonEmptyStrings(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Collection "tags": "values" entries must be non-empty strings.');
+
+        $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+                values: [php, " "]
+            routes:
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+    }
+
     public function testInvalidCollectionGroupIsRejected(): void
     {
         $this->expectException(ForkGenException::class);

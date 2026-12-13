@@ -8,6 +8,7 @@ use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Schema\Collection;
 use ForkGen\Schema\Route;
 use ForkGen\Schema\Schema;
+use ForkGen\Support\Transliteration;
 
 /**
  * Values of the collections of docs/spec.md, section 26: which directories hold records,
@@ -25,6 +26,12 @@ final class CollectionIndex
     private const SAME_FILE_COLLISION = 'Tags "%s" and "%s" in "%s" collide in slug "%s".';
 
     private const RECORD_COLLISION = 'Tag "%s" in "%s" collides with "%s" in "%s" (slug "%s").';
+
+    private const DECLARED_EMPTY_SLUG = 'Declared value "%s" of collection "%s" normalizes to an empty slug.';
+
+    private const DECLARED_COLLISION = 'Declared value "%s" of collection "%s" collides with "%s" in "%s" (slug "%s").';
+
+    private const DECLARED_SELF_COLLISION = 'Declared value "%s" of collection "%s" collides with "%s" (slug "%s").';
 
     /**
      * @param array<string, ContentDirectory>                                          $directories virtual directories, keyed by model path
@@ -59,6 +66,7 @@ final class CollectionIndex
 
         foreach ($schema->collections as $name => $collection) {
             $records = self::read($collection, $content, $contentRoot, $errors);
+            self::declareValues($collection, $records, $errors);
             ksort($records, SORT_STRING);
             $values[$name] = $records;
 
@@ -202,14 +210,15 @@ final class CollectionIndex
     }
 
     /**
-     * Slug of a value (section 26.3): lowercase, every run of the characters outside
-     * letters and digits becomes "-", no leading or trailing "-". The result is always a
-     * URL segment: "PHP 8" gives "php-8", "C++" gives "c", "Теги" gives "теги".
+     * Slug of a value (section 26.3): lowercase, Russian letters transliterated to Latin,
+     * every run of the remaining characters outside "a-z" and "0-9" becomes "-", no leading
+     * or trailing "-". The result is always an ASCII URL segment: "PHP 8" gives "php-8",
+     * "C++" gives "c", "Теги" gives "tegi".
      */
     public static function slug(string $value): string
     {
-        $lower = mb_strtolower($value, 'UTF-8');
-        $slug = preg_replace('/[^\p{L}\p{Nd}]+/u', '-', $lower);
+        $lower = Transliteration::toLatin(mb_strtolower($value, 'UTF-8'));
+        $slug = preg_replace('/[^a-z0-9]+/', '-', $lower);
 
         return trim($slug ?? '', '-');
     }
@@ -232,6 +241,63 @@ final class CollectionIndex
         $segments = Route::segments($route->path);
 
         return array_slice($segments, 0, max(0, count($segments) - $collection->segments()));
+    }
+
+    /**
+     * Adds values declared without records (for example a menu tag that is filled later).
+     * A declared value that a record already carries keeps the spelling of the record; a
+     * different spelling with the same slug is a collision of sections 26.3 and 26.4.
+     *
+     * @param array<string, array{key: string, value: string, file: string, records: list<ContentDirectory>}> $values
+     * @param list<string>                                                                                     $errors
+     */
+    private static function declareValues(Collection $collection, array &$values, array &$errors): void
+    {
+        foreach ($collection->values as $value) {
+            $slug = self::slug($value);
+
+            if (preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1) {
+                $errors[] = sprintf(self::DECLARED_EMPTY_SLUG, $value, $collection->name);
+
+                continue;
+            }
+
+            $key = self::key($collection, $value);
+
+            if (!isset($values[$slug])) {
+                $values[$slug] = [
+                    'key' => $key,
+                    'value' => $value,
+                    // An empty file marks a declared value: a collision message then names the
+                    // "values" list instead of a record that does not exist.
+                    'file' => '',
+                    'records' => [],
+                ];
+
+                continue;
+            }
+
+            if ($values[$slug]['key'] === $key) {
+                continue;
+            }
+
+            $errors[] = $values[$slug]['file'] === ''
+                ? sprintf(
+                    self::DECLARED_SELF_COLLISION,
+                    $value,
+                    $collection->name,
+                    $values[$slug]['value'],
+                    $slug
+                )
+                : sprintf(
+                    self::DECLARED_COLLISION,
+                    $value,
+                    $collection->name,
+                    $values[$slug]['value'],
+                    $values[$slug]['file'],
+                    $slug
+                );
+        }
     }
 
     /**
@@ -280,7 +346,7 @@ final class CollectionIndex
                 $key = self::key($collection, $value);
                 $slug = self::slug($value);
 
-                if (preg_match('/^[\p{Ll}\p{Nd}]+(?:-[\p{Ll}\p{Nd}]+)*$/u', $slug) !== 1) {
+                if (preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1) {
                     $errors[] = sprintf('Tag "%s" in "%s" normalizes to an empty slug.', $value, $file);
 
                     continue;

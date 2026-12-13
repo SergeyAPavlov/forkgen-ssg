@@ -113,12 +113,12 @@ final class Route
     }
 
     /**
-     * Directory names follow docs/spec.md, section 3.1: lowercase letters, digits, "-"
-     * and "_"; a leading "_" marks a service directory, which routes never match anyway.
+     * Directory names follow docs/spec.md, section 3.1: lowercase Latin letters, digits,
+     * "-" and "_"; a leading "_" marks a service directory, which routes never match anyway.
      */
     public static function isDirectoryName(string $name): bool
     {
-        return preg_match('/^[\p{Ll}_][\p{Ll}\p{Nd}_-]*$/u', $name) === 1;
+        return preg_match('/^[a-z_][a-z0-9_-]*$/', $name) === 1;
     }
 
     /**

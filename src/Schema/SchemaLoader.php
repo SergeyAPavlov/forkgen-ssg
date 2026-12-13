@@ -487,11 +487,11 @@ final class SchemaLoader
     }
 
     /**
-     * Field and block names follow docs/spec.md, section 6.1: a lowercase letter, then
-     * lowercase letters, digits, "-" and "_".
+     * Field and block names follow docs/spec.md, section 6.1: a lowercase Latin letter,
+     * then lowercase Latin letters, digits, "-" and "_".
      */
     public static function isFieldName(string $name): bool
     {
-        return preg_match('/^\p{Ll}[\p{Ll}\p{Nd}_-]*$/u', $name) === 1;
+        return preg_match('/^[a-z][a-z0-9_-]*$/', $name) === 1;
     }
 }

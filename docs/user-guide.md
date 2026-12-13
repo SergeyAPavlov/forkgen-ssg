@@ -146,8 +146,8 @@ Rules and invariants:
 - `output_dir` must not sit inside the sources, sources must not sit inside `output_dir`,
   sources must not contain each other, and `cache_dir` must not overlap `output_dir` or the
   sources.
-- `base_path` is normalized to `/my-site/`; segments are lowercase letters, digits, `-`, `_`,
-  `.`, `~`; `..`, `//`, `\` are errors. `base_path` requires `url_style: absolute`.
+- `base_path` is normalized to `/my-site/`; segments are lowercase Latin letters, digits, `-`,
+  `_`, `.`, `~`; `..`, `//`, `\` are errors. `base_path` requires `url_style: absolute`.
 - The `assets_dir` name is a URL segment (same rules), otherwise the `site.assets_url` link
   would disagree with the directory name.
 - `languages` are codes like `^[a-z]{2,8}(-[a-z0-9]{1,8})*$` (`en`, `pt-br`); `EN`, `en_US`,
@@ -193,11 +193,13 @@ name, a duplicate name — all fail validation before the build.
 
 ### 5.3 Names
 
-One rule for every directory and file: lowercase letters (Cyrillic included), digits, `-`,
-`_`; file names additionally allow `.` as the extension separator. Uppercase letters, spaces
-and `# ? % & " ' < > | \ * :` are errors with a suggested fix
-(`Invalid name "content/Blog": uppercase is not allowed, use "blog".`). Case is checked, not
-normalized — otherwise the URL would disagree with the directory name.
+One rule for every directory and file: lowercase Latin letters, digits, `-`, `_`; file names
+additionally allow `.` as the extension separator. Uppercase letters, Cyrillic (and any other
+non-Latin letters), spaces and `# ? % & " ' < > | \ * :` are errors with a suggested fix
+(`Invalid name "content/Blog": uppercase is not allowed, use "blog".`). Case and alphabet are
+checked, not normalized — otherwise the URL would disagree with the directory name. A Cyrillic
+directory gets a transliterated suggestion such as `"content/kontakty"` and is rejected until
+renamed.
 
 ### 5.4 Service directories (`_`)
 
@@ -441,8 +443,13 @@ are created for them — the pages are virtual. A value route names the collecti
 
 The value index (`/tags/`) is an ordinary route over the real `content/tags/` directory whose
 items are the virtual value directories (`dir.value`, `dir.count`). On a value page
-`page.value` gives the value itself. Values are slugged for URLs (`PHP 8` → `/tags/php-8/`);
-a slug collision is an error. `page_file` is not allowed on a collection route.
+`page.value` gives the value itself. Values are slugged for URLs (`PHP 8` → `/tags/php-8/`,
+`Депутаты` → `/tags/deputaty/`); Cyrillic is transliterated, a slug collision is an error.
+`page_file` is not allowed on a collection route.
+
+`values` on the collection declares values that get a page before a record carries them (a menu
+tag filled later): the value joins the index with `dir.count` = 0 and has one empty page.
+`values` is not allowed with `group`.
 
 ## 10. Language versions
 

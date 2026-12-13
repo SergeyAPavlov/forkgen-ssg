@@ -242,8 +242,8 @@ the navigation and `</html>` into partials, so the blocks above only name the co
 - Directories starting with `_` are service directories: they are never routed or copied,
   but a block can point at them with `path`.
 - Any other file in the tree is an asset and is copied as is.
-- Names are lowercase letters, digits, `-` and `_`; invalid names fail validation with a
-  suggested replacement.
+- Names are lowercase Latin letters, digits, `-` and `_`; invalid names fail validation with a
+  suggested replacement (Cyrillic gets a transliterated suggestion and is rejected).
 
 ### Languages
 
@@ -325,6 +325,10 @@ counts, while `page.value` gives the value on its own page (`PHP`, `2026-01`). V
 slugged for URLs (`PHP 8` → `/tags/php-8/`), two values with one slug are an error, and a
 record without the field simply has no collection pages. `paginate` pages the records of the
 value (`/tags/php/page/2/`); `page_file` is not allowed on a collection route.
+
+`values` declares values that need a page before any record carries them (a menu tag filled
+later): such a value joins the index with `dir.count` = 0 and gets one empty page until records
+arrive. `values` is not allowed with `group` — a date group exists only through a record.
 
 ### Templates
 

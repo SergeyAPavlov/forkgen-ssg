@@ -591,7 +591,7 @@ final class SiteConfig
                 return '".." is not allowed';
             }
 
-            if (preg_match('/^[\p{Ll}\p{Nd}_.~-]+$/u', $segment) !== 1) {
+            if (preg_match('/^[a-z0-9_.~-]+$/', $segment) !== 1) {
                 return sprintf(
                     'only lowercase letters, digits, "-", "_", "." and "~" are allowed in "%s"',
                     $segment
@@ -663,7 +663,7 @@ final class SiteConfig
     {
         $name = self::directoryName($assetsDir);
 
-        if ($name === '.' || $name === '..' || preg_match('/^[\p{Ll}\p{Nd}_.~-]+$/u', $name) !== 1) {
+        if ($name === '.' || $name === '..' || preg_match('/^[a-z0-9_.~-]+$/', $name) !== 1) {
             $errors[] = sprintf(
                 'Invalid "assets_dir" name "%s": only lowercase letters, digits, "-", "_", "." and "~" are allowed in a URL segment.',
                 $name

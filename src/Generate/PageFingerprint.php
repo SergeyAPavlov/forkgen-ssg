@@ -40,12 +40,13 @@ use ForkGen\Schema\Route;
 final class PageFingerprint
 {
     /**
-     * Version of the material; raising it invalidates every cached key. 5 — the language
-     * versions of section 27 (languages, translations, alternates); 4 — the records of a
-     * collection value (section 26.8); 3 — the "env" allowlist values of section 23.3;
-     * 2 — the link addressing of section 22.
+     * Version of the material; raising it invalidates every cached key. 6 — the spelling
+     * of a collection value (section 26.4: a declared value has no records, so "page.value"
+     * needs its own material line); 5 — the language versions of section 27 (languages,
+     * translations, alternates); 4 — the records of a collection value (section 26.8);
+     * 3 — the "env" allowlist values of section 23.3; 2 — the link addressing of section 22.
      */
-    public const VERSION = 5;
+    public const VERSION = 6;
 
     /**
      * Include nesting limit of section 19.2; a cycle stops at the same depth.
@@ -117,6 +118,13 @@ final class PageFingerprint
             // directory has no fields of its own, so an edit of a record would go unnoticed
             // and the page would be reused with stale HTML.
             $lines[] = sprintf('collection %s %s', $page->collection, $page->slug ?? '-');
+
+            // "page.value" is the spelling of the value, not its slug: a declared value
+            // (section 26.4) has no records, so renaming it with the same slug would leave
+            // the page cached with stale HTML.
+            if ($pageDirectory?->value !== null) {
+                $lines[] = sprintf('value %s', $pageDirectory->value);
+            }
 
             foreach ($this->records($page) as $record) {
                 $this->addFields($lines, $record, $page->lang);

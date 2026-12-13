@@ -88,7 +88,7 @@ final class TemplateScanner
             $plain = true;
         }
 
-        if (preg_match('/^\p{Ll}[\p{Ll}\p{Nd}._-]*$/u', $name) !== 1) {
+        if (preg_match('/^[a-z][a-z0-9._-]*$/', $name) !== 1) {
             return null;
         }
 

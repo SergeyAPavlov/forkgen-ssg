@@ -12,12 +12,12 @@ final class PageTest extends TestCase
 {
     public function testForkKeyReplacesPathSeparators(): void
     {
-        self::assertSame('blog-hello', $this->page('blog/hello')->forkKey());
+        self::assertSame('blog-hello-world', $this->page('blog/hello-world')->forkKey());
     }
 
-    public function testForkKeyKeepsNonAsciiLetters(): void
+    public function testForkKeyOfALatinPath(): void
     {
-        self::assertSame('контакты', $this->page('контакты')->forkKey());
+        self::assertSame('kontakty', $this->page('kontakty')->forkKey());
     }
 
     public function testForkKeyOfTheRootIsPage(): void

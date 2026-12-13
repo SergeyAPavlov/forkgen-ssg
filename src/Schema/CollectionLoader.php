@@ -16,7 +16,7 @@ namespace ForkGen\Schema;
  */
 final class CollectionLoader
 {
-    private const COLLECTION_KEYS = ['source', 'field', 'group'];
+    private const COLLECTION_KEYS = ['source', 'field', 'group', 'values'];
 
     /** @var array<string, true> collections already used by a route (section 26.4) */
     private array $collectionRoutes = [];
@@ -73,12 +73,13 @@ final class CollectionLoader
         $source = $this->collectionSource($data['source'] ?? null, $name, $errors);
         $field = $this->collectionField($data['field'] ?? null, $name, $errors);
         $group = $this->collectionGroup($data, $name, $errors);
+        $values = $this->collectionValues($data['values'] ?? null, $name, $group, $errors);
 
         if ($source === null || $field === null) {
             return null;
         }
 
-        return new Collection($name, $source, $field, $group);
+        return new Collection($name, $source, $field, $group, $values);
     }
 
     /**
@@ -127,6 +128,51 @@ final class CollectionLoader
         }
 
         return trim($value);
+    }
+
+    /**
+     * "values": values that get empty pages until a record carries them. Only value
+     * collections (tags) may declare them: a date group has no value without a record.
+     *
+     * @param list<string> $errors
+     *
+     * @return list<string>
+     */
+    private function collectionValues(mixed $value, string $name, ?string $group, array &$errors): array
+    {
+        if ($value === null) {
+            return [];
+        }
+
+        if ($group !== null) {
+            $errors[] = sprintf('Collection "%s" with "group" cannot declare "values".', $name);
+
+            return [];
+        }
+
+        if (!is_array($value) || !array_is_list($value)) {
+            $errors[] = sprintf('Collection "%s": "values" must be a list.', $name);
+
+            return [];
+        }
+
+        $values = [];
+
+        foreach ($value as $entry) {
+            if (is_int($entry) || is_float($entry)) {
+                $entry = (string) $entry;
+            }
+
+            if (!is_string($entry) || trim($entry) === '') {
+                $errors[] = sprintf('Collection "%s": "values" entries must be non-empty strings.', $name);
+
+                continue;
+            }
+
+            $values[] = trim($entry);
+        }
+
+        return $values;
     }
 
     /**

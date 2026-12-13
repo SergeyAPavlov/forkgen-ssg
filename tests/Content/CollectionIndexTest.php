@@ -28,7 +28,8 @@ final class CollectionIndexTest extends TestCase
     }
 
     /**
-     * Slugs of section 26.3: lowercase, every run of other characters becomes "-".
+     * Slugs of section 26.3: lowercase Latin, Cyrillic transliterated, every run of other
+     * characters becomes "-".
      *
      * @dataProvider slugs
      */
@@ -45,7 +46,11 @@ final class CollectionIndexTest extends TestCase
         yield 'uppercase' => ['PHP', 'php'];
         yield 'space' => ['fork join', 'fork-join'];
         yield 'punctuation' => ['C++', 'c'];
-        yield 'cyrillic' => ['Теги', 'теги'];
+        yield 'cyrillic' => ['Теги', 'tegi'];
+        yield 'cyrillic tag' => ['Депутаты', 'deputaty'];
+        yield 'cyrillic phrase' => ['Фото 4 апреля 2005 года', 'foto-4-aprelja-2005-goda'];
+        yield 'cyrillic letter й' => ['Юбилей', 'jubilej'];
+        yield 'ukrainian letters' => ['Їжа', 'izha'];
         yield 'digits' => ['2026', '2026'];
         yield 'runs of separators' => ['  Fork   Join ', 'fork-join'];
         yield 'already a slug' => ['fork-join', 'fork-join'];
@@ -142,6 +147,83 @@ final class CollectionIndexTest extends TestCase
         self::assertNull($tree->collections?->directory('tags', 'php'));
         self::assertSame([], $tree->collections?->directories() ?? []);
         self::assertSame(['collection "tags" matched no directories'], $tree->warnings);
+    }
+
+    public function testDeclaredValueGetsAnEmptyPage(): void
+    {
+        $this->write('site/content/blog/hello/tags.md', " , \n");
+
+        $tree = $this->load(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+                values:
+                  - Депутаты
+                  - "2017"
+            routes:
+              - path: /**
+                blocks:
+                  - { name: body }
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+
+        self::assertSame(['2017', 'deputaty'], $tree->collections?->slugs('tags'));
+        self::assertSame('Депутаты', $tree->collections?->value('tags', 'deputaty'));
+        self::assertSame(0, $tree->collections?->directory('tags', 'deputaty')?->count);
+        self::assertSame([], $tree->collections?->records('tags', 'deputaty'));
+        self::assertNotNull($tree->page('/tags/deputaty'));
+        self::assertSame([], $tree->warnings);
+    }
+
+    /**
+     * Section 26.4: a declared value is checked like a tag of a record, and the message names
+     * the "values" list instead of a record that does not exist.
+     *
+     * @dataProvider declaredValueErrors
+     *
+     * @param list<string> $values
+     */
+    public function testDeclaredValueErrors(string $record, array $values, string $expected): void
+    {
+        $file = $this->write('content/blog/a/tags.md', $record);
+        $schema = new Schema(
+            [],
+            [new Route('/tags/*', [], null, null, 'tags')],
+            [],
+            ['tags' => new Collection('tags', '/blog/*', 'tags', null, $values)]
+        );
+        $content = ['blog/a' => $this->record('blog/a', $file, '2026-01-02T03:04:05Z')];
+        $errors = [];
+
+        CollectionIndex::build($schema, $content, $this->path('content'), $errors);
+
+        self::assertSame([$expected], $errors);
+    }
+
+    /**
+     * @return iterable<string, array{string, list<string>, string}>
+     */
+    public static function declaredValueErrors(): iterable
+    {
+        yield 'empty slug' => [
+            'PHP 8',
+            ['++'],
+            'Declared value "++" of collection "tags" normalizes to an empty slug.',
+        ];
+        yield 'collides with a record' => [
+            'PHP 8',
+            ['php-8'],
+            'Declared value "php-8" of collection "tags" collides with "PHP 8" in "blog/a/tags.md" (slug "php-8").',
+        ];
+        yield 'collides with another declared value' => [
+            'other',
+            ['PHP 8', 'php-8'],
+            'Declared value "php-8" of collection "tags" collides with "PHP 8" (slug "php-8").',
+        ];
     }
 
     public function testServiceDirectoriesAreNotRecords(): void

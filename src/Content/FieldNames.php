@@ -17,7 +17,7 @@ final class FieldNames
 
     public static function isValid(string $name): bool
     {
-        return preg_match('/^\p{Ll}[\p{Ll}\p{Nd}_-]*$/u', $name) === 1;
+        return preg_match('/^[a-z][a-z0-9_-]*$/', $name) === 1;
     }
 
     public static function isReserved(string $name): bool

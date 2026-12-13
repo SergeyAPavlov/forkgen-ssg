@@ -228,7 +228,7 @@ final class PageFingerprintTest extends TestCase
         self::assertTrue($php['cacheable']);
         self::assertSame($php, $this->fingerprintOf('tags/php'));
         self::assertNotSame($php['key'], $tools['key']);
-        self::assertSame(5, PageFingerprint::VERSION);
+        self::assertSame(6, PageFingerprint::VERSION);
     }
 
     /**
@@ -272,6 +272,21 @@ final class PageFingerprintTest extends TestCase
 
         self::assertSame($afterJoin, $this->fingerprintOf('tags')['key']);
         self::assertNotSame($value, $this->fingerprintOf('tags/php')['key']);
+    }
+
+    /**
+     * A declared value has no records (section 26.4), so "page.value" is the only material of
+     * its page: renaming the value without changing the slug rebuilds it (section 26.8).
+     */
+    public function testKeyOfADeclaredValueCoversItsSpelling(): void
+    {
+        $this->writeSite('"PHP 8"');
+
+        $before = $this->fingerprintOf('tags/php-8')['key'];
+
+        $this->writeSite('php-8');
+
+        self::assertNotSame($before, $this->fingerprintOf('tags/php-8')['key']);
     }
 
     /**
@@ -330,9 +345,10 @@ final class PageFingerprintTest extends TestCase
 
     /**
      * Site of the fingerprint tests: a page template with a partial, a repeater over two
-     * posts and a tags collection with two values (docs/spec.md, section 26.8).
+     * posts and a tags collection with two values (docs/spec.md, section 26.8). $values is the
+     * "values" list of the collection (section 26.4), for example '"PHP 8"'.
      */
-    private function writeSite(): void
+    private function writeSite(string $values = ''): void
     {
         $this->write('templates/page.html', <<<'HTML'
             {{ include "partials/site-nav" }}<h1>{{ title|text }}</h1>{{ body }}
@@ -341,7 +357,7 @@ final class PageFingerprintTest extends TestCase
         $this->write('templates/item.html', '<a href="{{ dir.url }}">{{ title|text }}</a>');
         $this->write('templates/list.html', '{{ items }}');
 
-        $this->write('routes.yaml', <<<'YAML'
+        $routes = <<<'YAML'
             vars:
               title: Test
             collections:
@@ -369,7 +385,18 @@ final class PageFingerprintTest extends TestCase
                 collection: tags
                 blocks:
                   - { name: posts, collection: tags, repeat: all, template: item }
-            YAML);
+            YAML;
+
+        if ($values !== '') {
+            $routes = preg_replace(
+                '/^(    field: tags)(\R)/m',
+                '${1}${2}    values: [' . $values . ']${2}',
+                $routes,
+                1
+            ) ?? $routes;
+        }
+
+        $this->write('routes.yaml', $routes);
 
         $this->write('content/title.md', "# Home\n");
         $this->write('content/body.md', "Welcome\n");
