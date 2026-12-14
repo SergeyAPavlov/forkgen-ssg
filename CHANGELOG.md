@@ -1,0 +1,117 @@
+# Changelog
+
+All notable changes to ForkGen are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.2.0] - 2026-12-12
+
+First public release.
+
+### Added
+
+- Mockup compiler (`docs/spec.md`, section 29): `forkgen mockups` cuts the marked regions of
+  `mockups/<name>.html` into `templates/<name>/<region>.html`; `--check` fails on drift,
+  `--dry-run` prints the plan and `--force` overwrites foreign files in a mockup directory.
+- PHPStan level 8 (`composer stan`), php-cs-fixer with PER-CS 2.0 (`composer cs`), GitHub
+  Actions CI, `CONTRIBUTING.md`, `SECURITY.md`, issue and pull request templates,
+  `CHANGELOG.md`, `.editorconfig`, `.gitattributes`.
+
+## [1.1.0] - 2026-12-12
+
+### Added
+
+- Config chain (`docs/spec.md`, sections 2, 13 and 28): `extends` links files of one directory
+  (`array_replace`, a cycle is an error) and a YAML config (`config.yaml`/`config.yml`) with
+  the same keys and checks.
+- One-run CLI overrides: `--output-dir`, `--base-path`, `--url-style` and `--no-incremental`.
+
+### Changed
+
+- `composer.lock` resolves against the lowest supported PHP (`config.platform.php = "8.1.0"`).
+
+## [1.0.0] - 2026-12-12
+
+Stable release: the content model, routing schema, templates, link addressing, dev server,
+SEO files and build cache are complete (sections 1–27).
+
+## [0.9.1] - 2026-12-12
+
+### Added
+
+- `page.lang_prefix` for navigation inside a language version.
+
+## [0.9.0] - 2026-12-12
+
+### Added
+
+- Language versions (`docs/spec.md`, section 27): `languages` in the config,
+  `<field>.<lang>.<ext>` translation files, `<lang>/` mirrors of the same directories,
+  `site.lang`, `page.lang` and `page.alternate.<code>`, per-language assets and sorting,
+  `PageFingerprint::VERSION = 5`.
+
+## [0.8.0] - 2026-12-11
+
+### Added
+
+- Collections by field value (`docs/spec.md`, section 26): the `collections` key describes
+  records and fields, a route with `collection` gets one page per value (`/tags/php/`,
+  `/archive/2026/01/` with `group: month`), `dir.value` and `dir.count` describe value
+  directories, and `page.value` gives the value to the template.
+
+## [0.7.0] - 2026-12-11
+
+### Added
+
+- Fenced div index cache for markdown fields (`docs/spec.md`, section 25.2): validation does
+  not re-parse an unchanged file. `site.assets_version` (25.1) is postponed.
+
+## [0.6.0] - 2026-12-11
+
+### Added
+
+- SEO (`docs/spec.md`, section 24): `page_file` writes a page to a root output file
+  (`404.html`, `feed.xml`), `page.url` gives the absolute canonical URL and `sitemap: true`
+  writes `sitemap.xml` without `<lastmod>`; the demo gains a 404 page, an RSS feed and
+  canonical links.
+
+## [0.5.0] - 2026-12-11
+
+### Added
+
+- `forkgen serve` (`docs/spec.md`, section 23): watches content, templates and assets,
+  rebuilds changed pages and serves the output over HTTP (`--host`/`--port`); `env` allowlist
+  values join the page content key (`PageFingerprint` 3).
+
+## [0.4.0] - 2026-12-11
+
+### Added
+
+- Link addressing (`docs/spec.md`, section 22): `url_style` (`absolute`, `relative`, `file`)
+  converts links at the render boundary, `base_path` shifts a build below the domain root,
+  `page.base`, `page.index` and `site.assets_url` build portable links; `assets_dir` is
+  validated as a URL segment, and a `file`-style build opens from disk.
+
+## [0.3.0] - 2026-12-11
+
+### Added
+
+- Collections and pagination (`paginate`, `repeat: page`, `page.*`), nested forks
+  (`{{ include "..." }}` renders in a child fork) and incremental builds (`incremental`,
+  `cache_dir`, `reused`) — `docs/spec.md`, sections 19–21.
+
+[Unreleased]: https://github.com/SergeyAPavlov/static-fork-join/compare/1.2.0...HEAD
+[1.2.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/1.1.0...1.2.0
+[1.1.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/1.0.0...1.1.0
+[1.0.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.9.1...1.0.0
+[0.9.1]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.9.0...0.9.1
+[0.9.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.8.0...0.9.0
+[0.8.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.7.0...0.8.0
+[0.7.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.6.0...0.7.0
+[0.6.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.5.0...0.6.0
+[0.5.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.4.0...0.5.0
+[0.4.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.3.0...0.4.0
+[0.3.0]: https://github.com/SergeyAPavlov/static-fork-join/releases/tag/0.3.0

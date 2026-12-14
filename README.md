@@ -1,5 +1,11 @@
 # ForkGen
 
+**English** | [Русский](README.ru.md)
+
+[![CI](https://github.com/SergeyAPavlov/static-fork-join/actions/workflows/ci.yml/badge.svg)](https://github.com/SergeyAPavlov/static-fork-join/actions/workflows/ci.yml)
+[![PHP Version](https://img.shields.io/badge/php-8.1%2B-blue.svg)](https://www.php.net/)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 A small static site generator that renders every page in its own fork on top of
 [`sergeyapavlov/php-fork-join`](https://github.com/SergeyAPavlov/php-fork-join).
 
@@ -24,9 +30,7 @@ names the block and the source file, and the CLI exits with code `1`.
 > `mockups/<name>.html` into `templates/<name>/<region>.html`, `--check` compares the tree
 > with the mockups and `--dry-run` prints the plan (section 29). The build model does not
 > change — a mockup is a design reference, not a page layout.
-> The full specification is in
-> [docs/spec.md](docs/spec.md) (Russian). [NOTES.md](NOTES.md) is the internal development
-> journal.
+> The full specification is in [docs/spec.md](docs/spec.md) (Russian).
 
 ## Documentation
 
@@ -35,9 +39,9 @@ names the block and the source file, and the CLI exits with code `1`.
   [docs/user-guide.ru.md](docs/user-guide.ru.md) — the same in Russian.
 - [docs/developer-guide.md](docs/developer-guide.md) — code organization, decisions and
   limitations; [docs/developer-guide.ru.md](docs/developer-guide.ru.md) — the same in Russian.
-- [README.RU.md](README.RU.md) — this README in Russian.
+- [README.ru.md](README.ru.md) — this README in Russian.
 - [COMPARISON.md](COMPARISON.md) — a comparison with Hugo and Jekyll (Russian).
-- [NOTES.md](NOTES.md) — the internal development journal (Russian).
+- [CHANGELOG.md](CHANGELOG.md) — release notes.
 
 ## How it works
 
@@ -64,7 +68,11 @@ names the block and the source file, and the CLI exits with code `1`.
 
 ## Installation
 
+ForkGen is an application, not a library: clone the repository and install its dependencies.
+
 ```bash
+git clone https://github.com/SergeyAPavlov/static-fork-join.git
+cd static-fork-join
 composer install
 ```
 
@@ -585,12 +593,17 @@ site/                       demo site: config, routes.yaml, content, templates, 
 tests/                      PHPUnit tests and fixture sites (tests/Fixtures)
 docs/spec.md                content model, routing schema, collections, links, dev server,
                             SEO and incremental builds
+phpstan.neon.dist           PHPStan level 8 configuration
+.php-cs-fixer.dist.php      php-cs-fixer configuration (PER-CS 2.0)
 ```
 
 ## Tests
 
 ```bash
-composer test
+composer test   # PHPUnit
+composer stan   # PHPStan level 8 over src/
+composer cs     # php-cs-fixer, PER-CS 2.0 (dry run)
+composer demo   # build the demo site from site/
 ```
 
 ## Roadmap
@@ -639,6 +652,11 @@ child fork) and incremental builds (`incremental`, `cache_dir`, `reused`).
 Not planned yet: `<lastmod>` and sitemap splitting, plugins and events, asset minification
 and hashed filenames, composite addressing (`file.item`), nested repeaters, percent-encoded
 URLs, live reload. A route with `page_file` never gets language versions.
+
+## Contributing
+
+Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the
+workflow and [SECURITY.md](SECURITY.md) for vulnerability reports.
 
 ## License
 

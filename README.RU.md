@@ -1,5 +1,11 @@
 # ForkGen
 
+[English](README.md) | **Русский**
+
+[![CI](https://github.com/SergeyAPavlov/static-fork-join/actions/workflows/ci.yml/badge.svg)](https://github.com/SergeyAPavlov/static-fork-join/actions/workflows/ci.yml)
+[![PHP Version](https://img.shields.io/badge/php-8.1%2B-blue.svg)](https://www.php.net/)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 > Русский перевод [`README.md`](README.md). Авторитетен английский оригинал.
 
 Небольшой статический генератор сайтов, рендерящий каждую страницу в отдельном форке поверх
@@ -28,7 +34,6 @@
 > мокапами, а `--dry-run` печатает план (раздел 29). Модель сборки не меняется: мокап —
 > дизайн-референс, а не макет страницы.
 > Полная спецификация — в [docs/spec.md](docs/spec.md) (на русском).
-> [NOTES.md](NOTES.md) — внутренний рабочий журнал.
 
 ## Как это работает
 
@@ -55,7 +60,11 @@
 
 ## Установка
 
+ForkGen — приложение, а не библиотека: клонируйте репозиторий и поставьте зависимости.
+
 ```bash
+git clone https://github.com/SergeyAPavlov/static-fork-join.git
+cd static-fork-join
 composer install
 ```
 
@@ -565,12 +574,17 @@ site/                       демо-сайт: конфиг, routes.yaml, кон
 tests/                      PHPUnit-тесты и fixture-сайты (tests/Fixtures)
 docs/spec.md                модель контента, схема маршрутов, коллекции, ссылки, dev-сервер,
                             SEO и инкрементальная сборка
+phpstan.neon.dist           конфигурация PHPStan уровня 8
+.php-cs-fixer.dist.php      конфигурация php-cs-fixer (PER-CS 2.0)
 ```
 
 ## Тесты
 
 ```bash
-composer test
+composer test   # PHPUnit
+composer stan   # PHPStan уровня 8 по src/
+composer cs     # php-cs-fixer, PER-CS 2.0 (dry run)
+composer demo   # сборка демо-сайта из site/
 ```
 
 ## Roadmap
@@ -621,11 +635,11 @@ sitemap нет `<lastmod>` намеренно: mtime не воспроизвод
 хэшированные имена файлов, составная адресация (`file.item`), вложенные повторители,
 percent-encoded URL, live reload. Роут с `page_file` никогда не получает языковые версии.
 
+## Участие
+
+Вопросы и пул-реквесты приветствуются — см. [CONTRIBUTING.md](CONTRIBUTING.md) (порядок
+работы) и [SECURITY.md](SECURITY.md) (сообщения об уязвимостях).
+
 ## Лицензия
 
 MIT — см. [LICENSE](LICENSE).
-
-
-
-
-

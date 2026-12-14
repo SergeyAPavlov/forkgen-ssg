@@ -1,7 +1,7 @@
 # ForkGen — user guide
 
 How to build a static site **without changing any code**: the content model, the routing
-schema, templates, configuration and commands. Version 1.0.0. This is a user-facing document;
+schema, templates, configuration and commands. Version 1.2.0. This is a user-facing document;
 the full normative specification is [`spec.md`](spec.md) (in Russian).
 
 ## 1. What it is and what you need
@@ -11,9 +11,11 @@ ForkGen is a static site generator for PHP 8.1+. A `content/` directory tree bec
 (a fork), so a broken template fails only its own page while the others are still written.
 PHP is never executed in templates or content.
 
-Requirements: PHP 8.1+ and Composer. Install the dependencies:
+Requirements: PHP 8.1+ and Composer. Clone the repository and install the dependencies:
 
 ```bash
+git clone https://github.com/SergeyAPavlov/static-fork-join.git
+cd static-fork-join
 composer install
 ```
 

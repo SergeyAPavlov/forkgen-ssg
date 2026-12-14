@@ -1,8 +1,8 @@
 # ForkGen — developer guide
 
 How the code is organized, why the specification makes the decisions it makes, what the
-limitations are, and how to add functionality. Version 1.0.0. The normative source is
-[`spec.md`](spec.md) (in Russian); the internal journal is [`../NOTES.md`](../NOTES.md).
+limitations are, and how to add functionality. Version 1.2.0. The normative source is
+[`spec.md`](spec.md) (in Russian); [`../CHANGELOG.md`](../CHANGELOG.md) lists the releases.
 
 ## 1. Architecture overview
 
@@ -76,14 +76,16 @@ real work.
 
 - `declare(strict_types=1)`, PSR-12, `final` classes, `readonly` properties.
 - Exceptions extend `ForkGenException`.
-- Full types plus `list<…>` PHPDoc; `phpstan analyse src --level=6` is clean (0 findings).
+- Full types plus `list<…>` PHPDoc; `composer stan` (PHPStan level 8 over `src`) is clean
+  (0 findings).
 - Error messages follow the catalog of spec section 12.3 verbatim; tests assert them
   word-for-word.
 - The version lives in three places (`Application::VERSION`, `composer.json`, README); the
   first two are checked by `ApplicationTest::testVersionMatchesComposerJson`.
 - The spec is the source of truth: when code and spec disagree, fix the spec first, then the
   code.
-- Dialogues, NOTES and commits are in Russian; code and program messages are in English.
+- Commits and `docs/spec.md` are in Russian; code, comments, tests, program messages and the
+  English documentation are in English.
 
 ## 5. Decisions made in the spec (and why)
 
@@ -140,20 +142,21 @@ real work.
    stages and tests) — and only then code. If the spec is wrong, fix the spec first.
 2. **Code** layer by layer, following §4; messages only from the catalog.
 3. **Tests** for every validation/behavior case; existing tests must stay green.
-4. **Documentation**: README (public, English), NOTES (journal, Russian), and when relevant
-   `user-guide.md`/`developer-guide.md`.
-5. **Check**: `composer test`, `composer demo`, `phpstan analyse src --level=6`.
+4. **Documentation**: `README.md`/`README.ru.md`, and when relevant
+   `user-guide.md`/`developer-guide.md` (in both languages); user-visible changes get a
+   `CHANGELOG.md` entry under `Unreleased`.
+5. **Check**: `composer test`, `composer demo`, `composer stan`, `composer cs`.
 6. **One commit** for code + tests + documentation; a release is a separate commit with a
    version and a tag.
 
 ## 9. Static analysis and quality
 
-- `phpstan analyse src --level=6` is clean (0 findings); levels 7–8 add nothing (the typing
-  is complete).
-- Size/complexity measurements (phploc, PhpMetrics) and their numbers live in the local
-  `STATISTICS.md` (not in git, `.gitignore`).
-- The core is ≈8 700 lines in 40 classes; average method complexity ≈4.3; after the
-  decomposition the peak class CCN is 104 (`SiteTreeLoader`), the rest in the "yellow zone"
-  or higher.
+- `composer stan` runs PHPStan at level 8 over `src` (`phpstan.neon.dist`) and is clean
+  (0 findings).
+- `composer cs` checks the code style with php-cs-fixer (PER-CS 2.0, `.php-cs-fixer.dist.php`);
+  `composer cs:fix` applies it.
+- The core is ≈8 300 lines in 46 types (44 classes, 1 enum, 1 interface); average method
+  complexity ≈4.3; after the decomposition the peak class CCN is 104 (`SiteTreeLoader`),
+  the rest in the "yellow zone" or higher.
 - The comparison with Hugo and Jekyll is in [`../COMPARISON.md`](../COMPARISON.md).
 
