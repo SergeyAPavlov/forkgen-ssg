@@ -14,8 +14,8 @@ HTML: **каталог — это страница, файл — это поле
 Требования: PHP 8.1+ и Composer. Клонируйте репозиторий и установите зависимости:
 
 ```bash
-git clone https://github.com/SergeyAPavlov/static-fork-join.git
-cd static-fork-join
+git clone https://github.com/SergeyAPavlov/forkgen-ssg.git
+cd forkgen-ssg
 composer install
 ```
 

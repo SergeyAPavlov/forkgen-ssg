@@ -103,15 +103,15 @@ SEO files and build cache are complete (sections 1–27).
   (`{{ include "..." }}` renders in a child fork) and incremental builds (`incremental`,
   `cache_dir`, `reused`) — `docs/spec.md`, sections 19–21.
 
-[Unreleased]: https://github.com/SergeyAPavlov/static-fork-join/compare/1.2.0...HEAD
-[1.2.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/1.1.0...1.2.0
-[1.1.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/1.0.0...1.1.0
-[1.0.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.9.1...1.0.0
-[0.9.1]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.9.0...0.9.1
-[0.9.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.8.0...0.9.0
-[0.8.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.7.0...0.8.0
-[0.7.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.6.0...0.7.0
-[0.6.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.5.0...0.6.0
-[0.5.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.4.0...0.5.0
-[0.4.0]: https://github.com/SergeyAPavlov/static-fork-join/compare/0.3.0...0.4.0
-[0.3.0]: https://github.com/SergeyAPavlov/static-fork-join/releases/tag/0.3.0
+[Unreleased]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.2.0...HEAD
+[1.2.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.1.0...1.2.0
+[1.1.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.0.0...1.1.0
+[1.0.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/0.9.1...1.0.0
+[0.9.1]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/0.9.0...0.9.1
+[0.9.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/0.8.0...0.9.0
+[0.8.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/0.7.0...0.8.0
+[0.7.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/0.6.0...0.7.0
+[0.6.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/0.5.0...0.6.0
+[0.5.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/0.4.0...0.5.0
+[0.4.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/0.3.0...0.4.0
+[0.3.0]: https://github.com/SergeyAPavlov/forkgen-ssg/releases/tag/0.3.0

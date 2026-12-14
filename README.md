@@ -2,7 +2,7 @@
 
 **English** | [Русский](README.ru.md)
 
-[![CI](https://github.com/SergeyAPavlov/static-fork-join/actions/workflows/ci.yml/badge.svg)](https://github.com/SergeyAPavlov/static-fork-join/actions/workflows/ci.yml)
+[![CI](https://github.com/SergeyAPavlov/forkgen-ssg/actions/workflows/ci.yml/badge.svg)](https://github.com/SergeyAPavlov/forkgen-ssg/actions/workflows/ci.yml)
 [![PHP Version](https://img.shields.io/badge/php-8.1%2B-blue.svg)](https://www.php.net/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -71,8 +71,8 @@ names the block and the source file, and the CLI exits with code `1`.
 ForkGen is an application, not a library: clone the repository and install its dependencies.
 
 ```bash
-git clone https://github.com/SergeyAPavlov/static-fork-join.git
-cd static-fork-join
+git clone https://github.com/SergeyAPavlov/forkgen-ssg.git
+cd forkgen-ssg
 composer install
 ```
 

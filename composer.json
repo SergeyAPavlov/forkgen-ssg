@@ -10,7 +10,7 @@
         "fork-join",
         "site-generator"
     ],
-    "homepage": "https://github.com/SergeyAPavlov/static-fork-join",
+    "homepage": "https://github.com/SergeyAPavlov/forkgen-ssg",
     "authors": [
         {
             "name": "SergeyAPavlov",
@@ -18,8 +18,8 @@
         }
     ],
     "support": {
-        "issues": "https://github.com/SergeyAPavlov/static-fork-join/issues",
-        "source": "https://github.com/SergeyAPavlov/static-fork-join"
+        "issues": "https://github.com/SergeyAPavlov/forkgen-ssg/issues",
+        "source": "https://github.com/SergeyAPavlov/forkgen-ssg"
     },
     "require": {
         "league/commonmark": "^2.4",

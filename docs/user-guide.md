@@ -14,8 +14,8 @@ PHP is never executed in templates or content.
 Requirements: PHP 8.1+ and Composer. Clone the repository and install the dependencies:
 
 ```bash
-git clone https://github.com/SergeyAPavlov/static-fork-join.git
-cd static-fork-join
+git clone https://github.com/SergeyAPavlov/forkgen-ssg.git
+cd forkgen-ssg
 composer install
 ```
 

@@ -2,7 +2,7 @@
 
 [English](README.md) | **Русский**
 
-[![CI](https://github.com/SergeyAPavlov/static-fork-join/actions/workflows/ci.yml/badge.svg)](https://github.com/SergeyAPavlov/static-fork-join/actions/workflows/ci.yml)
+[![CI](https://github.com/SergeyAPavlov/forkgen-ssg/actions/workflows/ci.yml/badge.svg)](https://github.com/SergeyAPavlov/forkgen-ssg/actions/workflows/ci.yml)
 [![PHP Version](https://img.shields.io/badge/php-8.1%2B-blue.svg)](https://www.php.net/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -63,8 +63,8 @@
 ForkGen — приложение, а не библиотека: клонируйте репозиторий и поставьте зависимости.
 
 ```bash
-git clone https://github.com/SergeyAPavlov/static-fork-join.git
-cd static-fork-join
+git clone https://github.com/SergeyAPavlov/forkgen-ssg.git
+cd forkgen-ssg
 composer install
 ```
 
