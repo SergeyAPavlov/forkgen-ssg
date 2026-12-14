@@ -59,16 +59,10 @@
 composer install
 ```
 
-Библиотека подключена через VCS-репозиторий (`sergeyapavlov/php-fork-join`, ветка
-`dev-master`), заданный в `composer.json`. В записи стоит `"no-api": true`, потому что
-Composer генерирует SSH-URL для приватных GitHub-репозиториев, резолвя их через GitHub API,
-а репозиторий нужно клонировать по HTTPS. Без API резолв идёт обычным `git` по HTTPS-URL,
-так что прокси и токен не нужны. Позднее перейти на Packagist:
-
-1. убрать блок `repositories` из `composer.json`;
-2. поменять констрейнт на релизную версию, например `"sergeyapavlov/php-fork-join": "^0.1"`;
-3. убрать `config.preferred-install` (он нужен только для установки приватного репо из source);
-4. выполнить `composer update sergeyapavlov/php-fork-join`.
+Библиотека форков ставится с Packagist:
+[`sergeyapavlov/php-fork-join`](https://packagist.org/packages/sergeyapavlov/php-fork-join)
+(`"sergeyapavlov/php-fork-join": "^0.1"` в `composer.json`). Никаких дополнительных
+репозиториев и авторизации не нужно — достаточно `composer install`.
 
 ## Использование
 

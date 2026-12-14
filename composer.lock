@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "7f33ec5d1adfa95d5aad2cb21d8c3ffb",
+    "content-hash": "050bd63bd4517437235e2eb9138e781f",
     "packages": [
         {
             "name": "dflydev/dot-access-data",
@@ -484,43 +484,38 @@
         },
         {
             "name": "sergeyapavlov/php-fork-join",
-            "version": "dev-master",
+            "version": "v0.1.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/SergeyAPavlov/php-fork-join.git",
-                "reference": "d77d4ff4deb149a0d3e93847d15bd66b2ab52a26"
+                "reference": "1d05abce9bc09e3f06e3eec9763c509d7782fa27"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/SergeyAPavlov/php-fork-join/zipball/d77d4ff4deb149a0d3e93847d15bd66b2ab52a26",
-                "reference": "d77d4ff4deb149a0d3e93847d15bd66b2ab52a26",
+                "url": "https://api.github.com/repos/SergeyAPavlov/php-fork-join/zipball/1d05abce9bc09e3f06e3eec9763c509d7782fa27",
+                "reference": "1d05abce9bc09e3f06e3eec9763c509d7782fa27",
                 "shasum": ""
             },
             "require": {
                 "php": ">=8.1"
             },
             "require-dev": {
+                "friendsofphp/php-cs-fixer": "^3.64",
+                "phpstan/phpstan": "^2.0",
                 "phpunit/phpunit": "^10.5"
             },
-            "default-branch": true,
             "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-master": "0.1.x-dev"
+                }
+            },
             "autoload": {
                 "psr-4": {
                     "SergeyAPavlov\\PhpForkJoin\\": "src/"
                 }
             },
-            "autoload-dev": {
-                "psr-4": {
-                    "SergeyAPavlov\\PhpForkJoin\\Tests\\": "tests/",
-                    "SergeyAPavlov\\PhpForkJoin\\Examples\\": "examples/src/",
-                    "SergeyAPavlov\\PhpForkJoin\\Examples\\Tests\\": "examples/tests/"
-                }
-            },
-            "scripts": {
-                "test": [
-                    "phpunit"
-                ]
-            },
+            "notification-url": "https://packagist.org/downloads/",
             "license": [
                 "MIT"
             ],
@@ -543,7 +538,8 @@
                 "issues": "https://github.com/SergeyAPavlov/php-fork-join/issues",
                 "source": "https://github.com/SergeyAPavlov/php-fork-join"
             },
-            "time": "2026-12-10T08:14:29+00:00"
+            "time": "2026-12-14T14:56:13+00:00",
+            "published-time": "2026-12-14T15:13:30+00:00"
         },
         {
             "name": "symfony/deprecation-contracts",
@@ -2546,9 +2542,7 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {
-        "sergeyapavlov/php-fork-join": 20
-    },
+    "stability-flags": {},
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {

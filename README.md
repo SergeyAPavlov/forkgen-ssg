@@ -68,17 +68,10 @@ names the block and the source file, and the CLI exits with code `1`.
 composer install
 ```
 
-The library is wired through a VCS repository (`sergeyapavlov/php-fork-join`, branch
-`dev-master`) configured in `composer.json`. The entry uses `"no-api": true` because
-Composer generates an SSH URL for private GitHub repositories resolved through the GitHub
-API, while the repository has to be cloned over HTTPS. Without the API, resolution goes
-through plain `git` using the HTTPS URL, so no proxy or token is needed. To switch to
-Packagist later:
-
-1. remove the `repositories` block from `composer.json`;
-2. change the constraint to a released version, e.g. `"sergeyapavlov/php-fork-join": "^0.1"`;
-3. drop `config.preferred-install` (it only exists to install the private repo from source);
-4. run `composer update sergeyapavlov/php-fork-join`.
+The fork-join library is installed from Packagist:
+[`sergeyapavlov/php-fork-join`](https://packagist.org/packages/sergeyapavlov/php-fork-join)
+(`"sergeyapavlov/php-fork-join": "^0.1"` in `composer.json`). No custom repositories or
+authentication are needed — a plain `composer install` is enough.
 
 ## Usage
 
