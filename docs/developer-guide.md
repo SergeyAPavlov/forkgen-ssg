@@ -84,7 +84,7 @@ real work.
   first two are checked by `ApplicationTest::testVersionMatchesComposerJson`.
 - The spec is the source of truth: when code and spec disagree, fix the spec first, then the
   code.
-- Commits and `docs/spec.md` are in Russian; code, comments, tests, program messages and the
+- `docs/spec.md` is in Russian; commits, code, comments, tests, program messages and the
   English documentation are in English.
 
 ## 5. Decisions made in the spec (and why)

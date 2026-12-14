@@ -26,7 +26,7 @@ Issues and pull requests are welcome.
 
 The code, comments, tests, program messages and the English documentation are written in
 English; `docs/spec.md`, `COMPARISON.md` and `README.ru.md` are written in Russian. Commit
-messages are in Russian.
+messages are in English.
 
 ## Code style
 
