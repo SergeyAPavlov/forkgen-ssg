@@ -350,7 +350,7 @@ final class Application
         if (!is_string($value) || preg_match('/^\d{1,5}$/', $value) !== 1) {
             throw new ForkGenException(sprintf(
                 'Invalid --port value "%s", expected an integer from 1 to 65535.',
-                is_string($value) ? $value : ''
+                is_string($value) ? $value : '',
             ));
         }
 
@@ -359,7 +359,7 @@ final class Application
         if ($port < 1 || $port > 65535) {
             throw new ForkGenException(sprintf(
                 'Invalid --port value "%s", expected an integer from 1 to 65535.',
-                $value
+                $value,
             ));
         }
 
@@ -403,7 +403,7 @@ final class Application
             if (UrlStyle::tryFrom($style) === null) {
                 throw new ForkGenException(sprintf(
                     'Invalid --url-style value "%s", expected absolute, relative or file.',
-                    $style
+                    $style,
                 ));
             }
 

@@ -22,8 +22,7 @@ final class Schema
         public readonly array $routes,
         public readonly array $warnings = [],
         public readonly array $collections = [],
-    ) {
-    }
+    ) {}
 
     /**
      * First route of a content directory. A collection route describes the URL of a value,

@@ -63,7 +63,7 @@ final class UrlConverterTest extends TestCase
             self::assertSame(
                 $expected,
                 $converter->directory($target, $pageUrl),
-                $style->value . ' ' . $pageUrl . ' -> ' . $target
+                $style->value . ' ' . $pageUrl . ' -> ' . $target,
             );
         }
 
@@ -91,7 +91,7 @@ final class UrlConverterTest extends TestCase
             self::assertSame(
                 $expected,
                 $converter->link($target, $pageUrl),
-                $style->value . ' ' . $pageUrl . ' -> ' . $target
+                $style->value . ' ' . $pageUrl . ' -> ' . $target,
             );
         }
 

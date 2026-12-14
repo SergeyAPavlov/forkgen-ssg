@@ -27,7 +27,7 @@ final class SitemapTest extends TestCase
             . "    <loc>https://example.test/about/</loc>\n"
             . "  </url>\n"
             . "</urlset>\n",
-            $xml
+            $xml,
         );
     }
 
@@ -45,7 +45,7 @@ final class SitemapTest extends TestCase
 
         self::assertStringContainsString(
             '<loc>https://example.test/search/?q=a&amp;b=&lt;c&gt;</loc>',
-            $xml
+            $xml,
         );
         self::assertNotFalse(simplexml_load_string($xml), 'The sitemap must stay well-formed XML.');
     }

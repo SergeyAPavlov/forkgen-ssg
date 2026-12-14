@@ -79,7 +79,7 @@ final class TreeWatcherTest extends TestCase
 
         self::assertSame(
             [$this->path('content/a.md'), $this->path('content/b.md')],
-            $watcher->poll()
+            $watcher->poll(),
         );
     }
 

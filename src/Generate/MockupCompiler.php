@@ -32,9 +32,7 @@ use ForkGen\Render\TemplateScanner;
  */
 final class MockupCompiler
 {
-    public function __construct(private readonly SiteConfig $config)
-    {
-    }
+    public function __construct(private readonly SiteConfig $config) {}
 
     /**
      * Writes the templates of the mockups; with "--dry-run" only reports what it would do.
@@ -262,8 +260,8 @@ final class MockupCompiler
     private function expectedTemplates(Mockup $mockup): array
     {
         return array_map(
-            static fn (string $region): string => $region . '.html',
-            array_keys($mockup->regions)
+            static fn(string $region): string => $region . '.html',
+            array_keys($mockup->regions),
         );
     }
 
@@ -314,7 +312,7 @@ final class MockupCompiler
     {
         return array_values(array_filter(
             $this->files($directory),
-            static fn (string $file): bool => pathinfo($file, PATHINFO_EXTENSION) === 'html'
+            static fn(string $file): bool => pathinfo($file, PATHINFO_EXTENSION) === 'html',
         ));
     }
 
@@ -349,7 +347,7 @@ final class MockupCompiler
                     'Stray file "%s" in "%s": no region of "%s" produces it (pass --force to write anyway).',
                     $file,
                     $directory,
-                    $mockup->name
+                    $mockup->name,
                 );
             }
         }

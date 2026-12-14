@@ -3,8 +3,14 @@
 /site/var/
 /.phpunit.cache/
 /.phpunit.result.cache
+/.phpstan.cache/
+/.php-cs-fixer.cache
 /phpunit.xml
+/phpstan.neon
 *.log
 .idea/
 .vscode/
+/NOTES.md
+/docs/spec.internal.md
 /STATISTICS.md
+todo.txt

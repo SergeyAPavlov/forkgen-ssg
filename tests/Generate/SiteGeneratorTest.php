@@ -64,7 +64,7 @@ final class SiteGeneratorTest extends TestCase
         self::assertSame('content/broken/body.md', $error->source);
         self::assertStringContainsString(
             'failed /broken/ block #2 "body" (content/broken/body.md): Undefined field "body"',
-            $report->summary()
+            $report->summary(),
         );
 
         self::assertFileExists($this->path('build/index.html'));
@@ -90,7 +90,7 @@ final class SiteGeneratorTest extends TestCase
         self::assertSame(2, $report->forkCount);
         self::assertSame(
             '<main><nav>' . "<h1>Home</h1>\n" . '</nav></main>',
-            $this->read('build/index.html')
+            $this->read('build/index.html'),
         );
     }
 
@@ -121,12 +121,12 @@ final class SiteGeneratorTest extends TestCase
         self::assertSame(['page', 'partials/site-head', 'partials/nav'], $error->includeChain);
         self::assertStringContainsString(
             'Unknown placeholder "menu" in "templates/partials/nav.html"',
-            $error->getMessage()
+            $error->getMessage(),
         );
         self::assertStringContainsString(
             'failed / block #1 "hero" include "page → partials/site-head → partials/nav"'
                 . ' (templates/partials/nav.html)',
-            $report->summary()
+            $report->summary(),
         );
         self::assertSame(3, $report->forkCount);
     }
@@ -173,7 +173,7 @@ final class SiteGeneratorTest extends TestCase
 
         self::assertStringContainsString(
             '2025-12-31T21:00:00Z',
-            $this->read('build/index.html')
+            $this->read('build/index.html'),
         );
     }
 
@@ -272,7 +272,7 @@ final class SiteGeneratorTest extends TestCase
         self::assertSame(0, $second->forkCount);
         self::assertSame(
             ['/' => BuildReport::SKIP_UNCHANGED, '/about/' => BuildReport::SKIP_UNCHANGED],
-            $second->skipped
+            $second->skipped,
         );
         self::assertStringContainsString('(forks: 0, reused: 2)', $second->summary());
         self::assertFileExists($this->path('var/cache.json'));
@@ -426,7 +426,7 @@ final class SiteGeneratorTest extends TestCase
         $this->write('content/about/cover.jpg', 'jpeg');
         $this->write(
             'templates/page.html',
-            '<html lang="{{ page.lang }}">{{ page.alternate.en }}|{{ page.alternate.de }}</html>'
+            '<html lang="{{ page.lang }}">{{ page.alternate.en }}|{{ page.alternate.de }}</html>',
         );
         $this->writeRoutes(<<<'YAML'
             routes:
@@ -446,11 +446,11 @@ final class SiteGeneratorTest extends TestCase
         self::assertSame('<html lang="de">/|/de/</html>', $this->read('build/de/index.html'));
         self::assertSame(
             '<html lang="en">/about/|/de/about/</html>',
-            $this->read('build/about/index.html')
+            $this->read('build/about/index.html'),
         );
         self::assertSame(
             '<html lang="de">/about/|/de/about/</html>',
-            $this->read('build/de/about/index.html')
+            $this->read('build/de/about/index.html'),
         );
         self::assertSame('jpeg', $this->read('build/about/cover.jpg'));
         self::assertSame('jpeg', $this->read('build/de/about/cover.jpg'));
@@ -470,7 +470,7 @@ final class SiteGeneratorTest extends TestCase
         $this->write('content/about/title.de.md', "# Über uns\n");
         $this->write(
             'templates/page.html',
-            '<a href="{{ page.base }}{{ page.lang_prefix }}about/{{ page.index }}">{{ page.lang_prefix }}</a>'
+            '<a href="{{ page.base }}{{ page.lang_prefix }}about/{{ page.index }}">{{ page.lang_prefix }}</a>',
         );
         $this->writeRoutes(<<<'YAML'
             routes:
@@ -563,8 +563,7 @@ final class SiteGeneratorTest extends TestCase
         ?string $outputDir = null,
         bool $incremental = false,
         array $languages = [],
-    ): SiteGenerator
-    {
+    ): SiteGenerator {
         $this->writeDefaultSite();
 
         return new SiteGenerator(new SiteConfig(

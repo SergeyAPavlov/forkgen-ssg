@@ -70,7 +70,7 @@ final class FieldResolver
             'Undefined field "%s" in "%s" (known: %s).',
             $name,
             $this->displayDirectory($scope->directory),
-            implode(', ', $this->known($scope))
+            implode(', ', $this->known($scope)),
         ));
     }
 
@@ -240,7 +240,7 @@ final class FieldResolver
             $prefix,
             $prefix,
             $prefix,
-            $prefix
+            $prefix,
         ));
     }
 
@@ -257,7 +257,7 @@ final class FieldResolver
 
         if ($name === null) {
             throw new ForkGenException(
-                'Built-in value "site.assets_url" requires "assets_dir" in the config.'
+                'Built-in value "site.assets_url" requires "assets_dir" in the config.',
             );
         }
 
@@ -291,7 +291,7 @@ final class FieldResolver
             return CanonicalUrl::of(
                 CanonicalUrl::base($this->schema->vars, 'Built-in value "page.url"'),
                 $this->config->basePath,
-                $pageUrl
+                $pageUrl,
             );
         }
 
@@ -328,7 +328,7 @@ final class FieldResolver
 
             if ($value === null) {
                 throw new ForkGenException(
-                    'Built-in value "page.value" is available only on a collection page.'
+                    'Built-in value "page.value" is available only on a collection page.',
                 );
             }
 
@@ -340,7 +340,7 @@ final class FieldResolver
         if ($pagination === null) {
             throw new ForkGenException(sprintf(
                 'Built-in value "page.%s" is available only on a paginated route.',
-                $key
+                $key,
             ));
         }
 
@@ -351,7 +351,7 @@ final class FieldResolver
             'next_url' => $this->urls->link($pagination->nextUrl(), $pageUrl),
             default => throw new ForkGenException(sprintf(
                 'Undefined built-in value "page.%s" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url, page.lang, page.lang_prefix, page.alternate.<code>).',
-                $key
+                $key,
             )),
         };
     }
@@ -370,13 +370,13 @@ final class FieldResolver
 
         if ($languages === []) {
             throw new ForkGenException(
-                'Built-in value "page.alternate" requires "languages" in the config.'
+                'Built-in value "page.alternate" requires "languages" in the config.',
             );
         }
 
         $known = implode(', ', array_map(
-            static fn (string $code): string => 'page.alternate.' . $code,
-            $languages
+            static fn(string $code): string => 'page.alternate.' . $code,
+            $languages,
         ));
 
         $language = $key === 'alternate' ? '' : substr($key, strlen('alternate.'));
@@ -384,7 +384,7 @@ final class FieldResolver
         if ($language === '') {
             throw new ForkGenException(sprintf(
                 'Built-in value "page.alternate" requires a language (known: %s).',
-                $known
+                $known,
             ));
         }
 
@@ -392,7 +392,7 @@ final class FieldResolver
             throw new ForkGenException(sprintf(
                 'Undefined built-in value "page.alternate.%s" (known: %s).',
                 $language,
-                $known
+                $known,
             ));
         }
 
@@ -413,7 +413,7 @@ final class FieldResolver
         if ($language === null) {
             throw new ForkGenException(sprintf(
                 'Built-in value "%s" requires "languages" in the config.',
-                $builtin
+                $builtin,
             ));
         }
 
@@ -425,7 +425,7 @@ final class FieldResolver
         if (!$scope->inRepeater()) {
             throw new ForkGenException(sprintf(
                 'Built-in value "%s" is available only inside a repeater.',
-                $name
+                $name,
             ));
         }
 
@@ -435,7 +435,7 @@ final class FieldResolver
             'last' => $scope->itemIndex === $scope->itemCount ? 'true' : 'false',
             default => throw new ForkGenException(sprintf(
                 'Undefined built-in value "%s" (known: item.index, item.first, item.last).',
-                $name
+                $name,
             )),
         };
     }
@@ -449,7 +449,7 @@ final class FieldResolver
         if (!in_array($variable, $this->config->env, true)) {
             throw new ForkGenException(sprintf(
                 'Environment variable "%s" is not in the "env" allowlist of the site config.',
-                $variable
+                $variable,
             ));
         }
 
@@ -525,7 +525,7 @@ final class FieldResolver
                         throw new ForkGenException(sprintf(
                             'Field name "%s" is reserved in "%s".',
                             $div['name'],
-                            $this->displayDirectory($directory)
+                            $this->displayDirectory($directory),
                         ));
                     }
 
@@ -533,7 +533,7 @@ final class FieldResolver
                         throw new ForkGenException(sprintf(
                             'Duplicate field "%s" in "%s".',
                             $div['name'],
-                            $this->displayDirectory($directory)
+                            $this->displayDirectory($directory),
                         ));
                     }
 
@@ -654,5 +654,3 @@ final class FieldResolver
         return is_bool($value) ? ($value ? 'true' : 'false') : (string) $value;
     }
 }
-
-

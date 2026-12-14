@@ -115,7 +115,7 @@ final class SchemaLoader
         }
 
         $templates = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS)
+            new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
         );
 
         foreach ($templates as $template) {
@@ -188,7 +188,7 @@ final class SchemaLoader
                     'Variable "%s" in "%s" is reserved by the built-in value "site.%s".',
                     $key,
                     $file,
-                    $key
+                    $key,
                 );
 
                 continue;
@@ -260,7 +260,7 @@ final class SchemaLoader
             if (isset($seen[$route->path])) {
                 $this->warnings[] = sprintf(
                     'duplicate route "%s": the second definition is unreachable',
-                    $route->path
+                    $route->path,
                 );
             } else {
                 $seen[$route->path] = true;
@@ -361,7 +361,7 @@ final class SchemaLoader
         if ($paginate) {
             $this->errors[] = sprintf(
                 'Route %s: "page_file" cannot be combined with "paginate" (a paginated route writes one directory per page).',
-                $label
+                $label,
             );
 
             return null;
@@ -371,7 +371,7 @@ final class SchemaLoader
             $this->errors[] = sprintf(
                 'Route %s generates collection "%s" and must not have "page_file".',
                 $label,
-                $collection
+                $collection,
             );
 
             return null;
@@ -461,7 +461,7 @@ final class SchemaLoader
                 $this->errors[] = sprintf(
                     'Block "%s" in route "%s": repeat: page requires paginate.',
                     $name,
-                    $routePath
+                    $routePath,
                 );
             }
 
@@ -471,7 +471,7 @@ final class SchemaLoader
         if ($pageBlocks === []) {
             $this->errors[] = sprintf(
                 'Route "%s": paginate requires exactly one block with repeat: page.',
-                $routePath
+                $routePath,
             );
 
             return;
@@ -481,7 +481,7 @@ final class SchemaLoader
             $this->errors[] = sprintf(
                 'Duplicate repeat: page block "%s" in route "%s".',
                 $name,
-                $routePath
+                $routePath,
             );
         }
     }

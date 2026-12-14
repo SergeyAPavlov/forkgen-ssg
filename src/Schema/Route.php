@@ -55,7 +55,7 @@ final class Route
     {
         $segments = array_values(array_filter(
             explode('/', $path),
-            static fn (string $segment): bool => $segment !== ''
+            static fn(string $segment): bool => $segment !== '',
         ));
 
         return $segments === [] ? '/' : '/' . implode('/', $segments);

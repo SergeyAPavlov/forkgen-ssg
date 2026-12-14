@@ -44,8 +44,7 @@ final class Mockup
         public readonly array $regions,
         public readonly array $errors,
         public readonly array $warnings,
-    ) {
-    }
+    ) {}
 
     /**
      * @throws ForkGenException when the file cannot be read
@@ -72,7 +71,7 @@ final class Mockup
             $errors[] = sprintf(
                 'Invalid mockup name "%s" in "%s": only lowercase letters, digits, "-" and "_" are allowed.',
                 $name,
-                $file
+                $file,
             );
         }
 
@@ -112,7 +111,7 @@ final class Mockup
                         'Invalid region name "%s" in "%s" (line %d): only lowercase letters, digits, "-" and "_" are allowed, starting with a letter.',
                         $region,
                         $file,
-                        $number
+                        $number,
                     );
 
                     // The closing marker still pairs with this one, so the invalid name is
@@ -131,7 +130,7 @@ final class Mockup
                         'Nested region "%s" in "%s" (line %d): a region cannot contain a region, compose templates with an include.',
                         $region,
                         $file,
-                        $number
+                        $number,
                     );
                     $stack[] = ['name' => $region, 'line' => $number, 'emit' => false];
                     continue;
@@ -168,7 +167,7 @@ final class Mockup
                         $region,
                         $file,
                         $number,
-                        $frame['name']
+                        $frame['name'],
                     );
                 }
 
@@ -183,7 +182,7 @@ final class Mockup
                 'Malformed region marker "%s" in "%s" (line %d).',
                 rtrim($line),
                 $file,
-                $number
+                $number,
             );
         }
 

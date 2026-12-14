@@ -59,7 +59,7 @@ final class SiteBuildTest extends TestCase
                 '/tags/php/',
                 '/tags/tools/',
             ],
-            $report->written
+            $report->written,
         );
         // one fork per page plus a child fork per include: page/post include head (which
         // includes nav) and foot; post-list adds pager; a value page adds its own head
@@ -84,7 +84,7 @@ final class SiteBuildTest extends TestCase
 
         self::assertLessThan(
             (int) strpos($first, '/blog/collections/'),
-            (int) strpos($first, '/blog/hello/')
+            (int) strpos($first, '/blog/hello/'),
         );
         self::assertStringNotContainsString('/blog/bye/', $first);
         self::assertStringContainsString('<span class="pages">1 / 3</span>', $first);
@@ -129,7 +129,7 @@ final class SiteBuildTest extends TestCase
         self::assertFileExists($this->path('site/build/blog/hello/cover.jpg'));
         self::assertSame(
             $this->read('site/static/css/site.css'),
-            $this->read('site/build/static/css/site.css')
+            $this->read('site/build/static/css/site.css'),
         );
         self::assertDirectoryDoesNotExist($this->path('site/build/_drafts'));
         self::assertStringNotContainsString('skipped:', $report->summary());
@@ -149,11 +149,11 @@ final class SiteBuildTest extends TestCase
 
         self::assertStringContainsString(
             '<link rel="canonical" href="https://example.test/">',
-            $this->read('site/build/index.html')
+            $this->read('site/build/index.html'),
         );
         self::assertStringContainsString(
             '<link rel="canonical" href="https://example.test/blog/page/2/">',
-            $this->read('site/build/blog/page/2/index.html')
+            $this->read('site/build/blog/page/2/index.html'),
         );
 
         $notFound = $this->read('site/build/404.html');
@@ -161,7 +161,7 @@ final class SiteBuildTest extends TestCase
         self::assertStringContainsString('<h1>Страница не найдена</h1>', $notFound);
         self::assertStringContainsString(
             '<link rel="canonical" href="https://example.test/404.html">',
-            $notFound
+            $notFound,
         );
         // the page is served from "404.html": the directory URL of the content is not a page
         self::assertFileDoesNotExist($this->path('site/build/not-found/index.html'));
@@ -175,7 +175,7 @@ final class SiteBuildTest extends TestCase
         // the newest post comes first: "hello" (2026-01-15) before "bye" (2025-12-20)
         self::assertLessThan(
             (int) strpos($feed, '/blog/bye/'),
-            (int) strpos($feed, '/blog/hello/')
+            (int) strpos($feed, '/blog/hello/'),
         );
 
         $sitemap = $this->read('site/build/sitemap.xml');
@@ -190,11 +190,11 @@ final class SiteBuildTest extends TestCase
         self::assertStringContainsString('    <loc>https://example.test/archive/2026/01/</loc>', $sitemap);
         self::assertStringContainsString(
             '<link rel="canonical" href="https://example.test/tags/php/">',
-            $this->read('site/build/tags/php/index.html')
+            $this->read('site/build/tags/php/index.html'),
         );
         self::assertLessThan(
             (int) strpos($sitemap, 'https://example.test/about/'),
-            (int) strpos($sitemap, 'https://example.test/')
+            (int) strpos($sitemap, 'https://example.test/'),
         );
         self::assertStringContainsString('    <loc>https://example.test/blog/hello/</loc>', $sitemap);
     }
@@ -220,7 +220,7 @@ final class SiteBuildTest extends TestCase
         } catch (ForkGenException $error) {
             self::assertStringContainsString(
                 'Config "sitemap" requires "base_url" in vars.',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
 
@@ -257,7 +257,7 @@ final class SiteBuildTest extends TestCase
         } catch (ForkGenException $error) {
             self::assertStringContainsString(
                 'Output collision: "404.html" is written by the pages of "/about" and "/not-found".',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
 
@@ -278,7 +278,7 @@ final class SiteBuildTest extends TestCase
         self::assertSame(['route "/promo/**" matched nothing'], $report->warnings);
         self::assertStringContainsString(
             'failed /broken/ block #2 "body" (content/broken/body.md): Undefined field "body"',
-            $summary
+            $summary,
         );
         self::assertStringContainsString('skipped:' . PHP_EOL . '  /notes/ (no route)', $summary);
         self::assertStringContainsString('warnings:' . PHP_EOL . '  route "/promo/**" matched nothing', $summary);
@@ -306,7 +306,7 @@ final class SiteBuildTest extends TestCase
         } catch (ForkGenException $error) {
             self::assertStringContainsString(
                 'Unknown key "templete" in block "head" of route "/".',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
 
@@ -325,7 +325,7 @@ final class SiteBuildTest extends TestCase
         } catch (ForkGenException $error) {
             self::assertStringContainsString(
                 'Unclosed fenced div "note" in "content/blog/hello/body.md" (line 1).',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
 
@@ -375,7 +375,7 @@ final class SiteBuildTest extends TestCase
         } catch (ForkGenException $error) {
             self::assertStringContainsString(
                 'Output collision: "static/index.html"',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
@@ -494,7 +494,7 @@ final class SiteBuildTest extends TestCase
                 '/tags/fork-join/',
                 '/tags/php/',
             ],
-            $report->written
+            $report->written,
         );
         self::assertSame(10, $report->reused);
     }
@@ -658,7 +658,7 @@ final class SiteBuildTest extends TestCase
 
         /** @var SplFileInfo $file */
         foreach (new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($root, RecursiveDirectoryIterator::SKIP_DOTS)
+            new RecursiveDirectoryIterator($root, RecursiveDirectoryIterator::SKIP_DOTS),
         ) as $file) {
             if (strtolower($file->getExtension()) !== 'html') {
                 continue;
@@ -676,7 +676,7 @@ final class SiteBuildTest extends TestCase
 
                 self::assertFileExists(
                     $this->resolveUrl($from, $url),
-                    sprintf('Link "%s" in "%s" does not resolve.', $url, $from)
+                    sprintf('Link "%s" in "%s" does not resolve.', $url, $from),
                 );
 
                 if (!str_ends_with($url, '.css') && !str_ends_with($url, '.jpg')) {
@@ -753,11 +753,11 @@ final class SiteBuildTest extends TestCase
         // the markers and the rest of the mockup are dropped, the body is copied as written
         self::assertSame(
             "<section class=\"hero\">\n  <h1>{{ title|text }}</h1>\n  {{ body }}\n</section>\n",
-            $this->read('site/templates/home/hero.html')
+            $this->read('site/templates/home/hero.html'),
         );
         self::assertSame(
             "<ul class=\"posts\">{{ include \"partials/pager\" }}</ul>\n",
-            $this->read('site/templates/home/posts.html')
+            $this->read('site/templates/home/posts.html'),
         );
 
         // the compiled tree corresponds to the mockup, so "--check" is a clean gate
@@ -786,7 +786,7 @@ final class SiteBuildTest extends TestCase
         $exitCode = (new Application())->run(
             ['forkgen', 'build', '--config=' . $this->path('site/config.php'), '--clean'],
             $stdout,
-            $stderr
+            $stderr,
         );
 
         rewind($stdout);
@@ -863,7 +863,7 @@ final class SiteBuildTest extends TestCase
         $exitCode = (new Application())->run(
             ['forkgen', $command, '--config=' . $this->path('site/config.php'), ...$extra],
             $stdout,
-            $stderr
+            $stderr,
         );
 
         rewind($stdout);
@@ -914,4 +914,3 @@ final class SiteBuildTest extends TestCase
         return (string) file_get_contents($file);
     }
 }
-

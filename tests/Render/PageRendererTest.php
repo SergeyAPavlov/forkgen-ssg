@@ -26,7 +26,7 @@ final class PageRendererTest extends RenderTestCase
 
         self::assertSame(
             "<h1>Hello</h1>\n<p>Text</p>\n",
-            $this->pageRenderer()->render($this->route('/blog/hello'), $this->page('/blog/hello'))
+            $this->pageRenderer()->render($this->route('/blog/hello'), $this->page('/blog/hello')),
         );
     }
 
@@ -44,7 +44,7 @@ final class PageRendererTest extends RenderTestCase
 
         self::assertSame(
             "<h1>Hello</h1>\n",
-            $this->pageRenderer()->render($this->route('/blog/hello'), $this->page('/blog/hello'))
+            $this->pageRenderer()->render($this->route('/blog/hello'), $this->page('/blog/hello')),
         );
     }
 
@@ -97,7 +97,7 @@ final class PageRendererTest extends RenderTestCase
 
         self::assertSame(
             "<h1>Entry</h1>\n",
-            $renderer->render($this->route('/'), $this->page('/'))
+            $renderer->render($this->route('/'), $this->page('/')),
         );
     }
 }

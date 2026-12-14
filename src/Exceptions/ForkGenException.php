@@ -9,6 +9,4 @@ use RuntimeException;
 /**
  * Base exception of the generator: broken config, content or template.
  */
-class ForkGenException extends RuntimeException
-{
-}
+class ForkGenException extends RuntimeException {}

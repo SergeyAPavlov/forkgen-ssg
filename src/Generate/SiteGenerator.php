@@ -87,7 +87,7 @@ final class SiteGenerator
             $date = DateTimeImmutable::createFromFormat(
                 '!Y-m-d\TH:i:sP',
                 $matches[1] . 'T' . $matches[2] . $offset,
-                new DateTimeZone('UTC')
+                new DateTimeZone('UTC'),
             );
 
             $errors = DateTimeImmutable::getLastErrors();
@@ -99,7 +99,7 @@ final class SiteGenerator
 
         throw new ForkGenException(sprintf(
             'Invalid --now value "%s", expected ISO-8601 like "2026-01-01T00:00:00Z".',
-            $value
+            $value,
         ));
     }
 
@@ -179,7 +179,7 @@ final class SiteGenerator
             if ($route === null) {
                 throw new ForkGenException(sprintf(
                     'Page "%s" has no route; the content tree and the schema disagree.',
-                    $page->url()
+                    $page->url(),
                 ));
             }
 
@@ -190,7 +190,7 @@ final class SiteGenerator
                     'Output collision: "%s" is written by the pages of "%s" and "%s".',
                     $this->displayOutputFile($page->outputFile($this->config->outputDir)),
                     $outputs[$comparable],
-                    $page->path
+                    $page->path,
                 ));
             }
 
@@ -202,7 +202,7 @@ final class SiteGenerator
                 if ($fingerprint['cacheable'] && $cache->isFresh(
                     $page->url(),
                     $fingerprint['key'],
-                    $page->outputFile($this->config->outputDir)
+                    $page->outputFile($this->config->outputDir),
                 )) {
                     $skipped[$page->url()] = BuildReport::SKIP_UNCHANGED;
                     $reused[$page->url()] = true;
@@ -220,7 +220,7 @@ final class SiteGenerator
 
             $key = ForkKey::of($page->forkKey());
 
-            $tasks[$page->forkKey()] = static fn (): string => $renderer->render($route, $page, $key);
+            $tasks[$page->forkKey()] = static fn(): string => $renderer->render($route, $page, $key);
         }
 
         $results = $this->forkJoin->all($tasks);
@@ -251,7 +251,7 @@ final class SiteGenerator
             if (!$result->isSuccess()) {
                 $failures[$page->url()] = $result->error ?? new ForkGenException(sprintf(
                     'Page "%s" failed without an error.',
-                    $page->url()
+                    $page->url(),
                 ));
 
                 continue;
@@ -321,7 +321,7 @@ final class SiteGenerator
             throw new ForkGenException(sprintf(
                 'Refusing to write "%s": it is outside the output directory "%s".',
                 $file,
-                $this->config->outputDir
+                $this->config->outputDir,
             ));
         }
 
@@ -362,7 +362,7 @@ final class SiteGenerator
         if (isset($files[$comparable])) {
             throw new ForkGenException(sprintf(
                 'Output collision: "%s" is already written by a page.',
-                Sitemap::FILE
+                Sitemap::FILE,
             ));
         }
 
@@ -402,7 +402,7 @@ final class SiteGenerator
                     $source,
                     $this->config->outputDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $path),
                     $path,
-                    $files
+                    $files,
                 );
             }
         }
@@ -417,7 +417,7 @@ final class SiteGenerator
             $this->config->assetsDir,
             $this->config->outputDir . DIRECTORY_SEPARATOR . $name,
             $name,
-            $files
+            $files,
         );
     }
 
@@ -461,7 +461,7 @@ final class SiteGenerator
         if (isset($files[Path::comparable($destination)]) || is_dir($destination)) {
             throw new ForkGenException(sprintf(
                 'Output collision: "%s" is already written by a page.',
-                $display
+                $display,
             ));
         }
 
@@ -471,7 +471,7 @@ final class SiteGenerator
             throw new ForkGenException(sprintf(
                 'Cannot copy "%s" to "%s".',
                 $source,
-                $destination
+                $destination,
             ));
         }
     }
@@ -518,7 +518,7 @@ final class SiteGenerator
                 throw new ForkGenException(sprintf(
                     'Refusing to clean "%s": it contains the site sources "%s".',
                     $target,
-                    $source
+                    $source,
                 ));
             }
 
@@ -526,7 +526,7 @@ final class SiteGenerator
                 throw new ForkGenException(sprintf(
                     'Refusing to clean "%s": it is inside the site sources "%s".',
                     $target,
-                    $source
+                    $source,
                 ));
             }
         }
@@ -539,7 +539,7 @@ final class SiteGenerator
         /** @var SplFileInfo $entry */
         foreach (new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($directory, RecursiveDirectoryIterator::SKIP_DOTS),
-            RecursiveIteratorIterator::CHILD_FIRST
+            RecursiveIteratorIterator::CHILD_FIRST,
         ) as $entry) {
             if ($entry->isDir()) {
                 rmdir($entry->getPathname());

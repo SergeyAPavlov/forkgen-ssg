@@ -41,6 +41,5 @@ final class BlockDefinition
         public readonly string $separator = "\n",
         public readonly bool $paginated = false,
         public readonly ?string $collection = null,
-    ) {
-    }
+    ) {}
 }

@@ -78,7 +78,7 @@ final class BuildReportTest extends TestCase
 
         self::assertSame(
             'Built 0 of 1 page(s) in 0.001 s (forks: 1).' . PHP_EOL . '  failed /blog/: boom',
-            $report->summary()
+            $report->summary(),
         );
     }
 
@@ -112,7 +112,7 @@ final class BuildReportTest extends TestCase
             'Built 0 of 1 page(s) in 0.001 s (forks: 4).' . PHP_EOL
                 . '  failed / block #1 "hero" include "page → partials/site-head → partials/nav"'
                 . ' (templates/partials/nav.html): Undefined placeholder "menu" in "templates/partials/nav.html".',
-            $report->summary()
+            $report->summary(),
         );
     }
 

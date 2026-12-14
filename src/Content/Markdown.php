@@ -168,7 +168,7 @@ final class Markdown
             throw new ForkGenException(sprintf(
                 '":::" requires a name in "%s" (line %d).',
                 $file,
-                $index + 1
+                $index + 1,
             ));
         }
 
@@ -177,7 +177,7 @@ final class Markdown
                 'Malformed fenced div "%s" in "%s" (line %d).',
                 trim($line),
                 $file,
-                $index + 1
+                $index + 1,
             ));
         }
 
@@ -188,7 +188,7 @@ final class Markdown
                 'Invalid fenced div name "%s" in "%s" (line %d).',
                 $name,
                 $file,
-                $index + 1
+                $index + 1,
             ));
         }
 
@@ -224,7 +224,7 @@ final class Markdown
                 throw new ForkGenException(sprintf(
                     'Nested ":::" is not allowed in "%s" (line %d).',
                     $file,
-                    $index + 1
+                    $index + 1,
                 ));
             }
 
@@ -235,7 +235,7 @@ final class Markdown
             'Unclosed fenced div "%s" in "%s" (line %d).',
             $name,
             $file,
-            $opening
+            $opening,
         ));
     }
 

@@ -39,7 +39,7 @@ final class CanonicalUrl
         if (preg_match('~^https?://[^\s/]+(?:/\S*)?$~i', $base) !== 1) {
             throw new ForkGenException(sprintf(
                 'Variable "base_url" must be an absolute URL (http:// or https://), "%s" given.',
-                $value
+                $value,
             ));
         }
 

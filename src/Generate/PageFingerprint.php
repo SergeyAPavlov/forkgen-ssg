@@ -65,8 +65,7 @@ final class PageFingerprint
     public function __construct(
         private readonly SiteConfig $config,
         private readonly SiteTree $tree,
-    ) {
-    }
+    ) {}
 
     /**
      * @return array{key: string, cacheable: bool} cacheable is false for a page that
@@ -94,7 +93,7 @@ final class PageFingerprint
             'urls %s %s %s',
             $this->config->urlStyle->value,
             $this->config->basePath,
-            $this->config->assetsUrlName() ?? '-'
+            $this->config->assetsUrlName() ?? '-',
         );
         $lines[] = $this->environment();
 
@@ -259,7 +258,7 @@ final class PageFingerprint
             $lines[] = sprintf(
                 'content %s %s',
                 $this->display($field->file),
-                $this->hash($field->file) ?? 'missing'
+                $this->hash($field->file) ?? 'missing',
             );
         }
 
@@ -269,7 +268,7 @@ final class PageFingerprint
             $lines[] = sprintf(
                 'translation %s %s',
                 $this->display($field->file),
-                $this->hash($field->file) ?? 'missing'
+                $this->hash($field->file) ?? 'missing',
             );
         }
     }

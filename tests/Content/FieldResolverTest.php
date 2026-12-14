@@ -53,11 +53,11 @@ final class FieldResolverTest extends TestCase
 
         self::assertSame(
             "<p>First &lt;b&gt;para&lt;/b&gt;</p>\n<p>Second &amp; &quot;quoted&quot;</p>",
-            $resolver->html('note', $scope)
+            $resolver->html('note', $scope),
         );
         self::assertSame(
             "First &lt;b&gt;para&lt;/b&gt;\nSecond &amp; &quot;quoted&quot;",
-            $resolver->text('note', $scope)
+            $resolver->text('note', $scope),
         );
     }
 
@@ -95,7 +95,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Undefined field "intro" in "content/about" (known: body, title, dir.*, site.*, now, page.*).'
+            'Undefined field "intro" in "content/about" (known: body, title, dir.*, site.*, now, page.*).',
         );
 
         $resolver->html('intro', $this->scope('about'));
@@ -144,7 +144,7 @@ final class FieldResolverTest extends TestCase
         self::assertSame('/post/', $resolver->html('dir.url', $scope));
         self::assertMatchesRegularExpression(
             '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/',
-            $resolver->html('dir.mtime', $scope)
+            $resolver->html('dir.mtime', $scope),
         );
     }
 
@@ -233,14 +233,14 @@ final class FieldResolverTest extends TestCase
         self::assertSame('https://example.test/', $resolver->html('page.url', $this->scope('')));
         self::assertSame(
             'https://example.test/blog/hello/',
-            $resolver->html('page.url', $this->scope('blog/hello'))
+            $resolver->html('page.url', $this->scope('blog/hello')),
         );
 
         $prefixed = $this->resolver([], ["'base_path' => '/my-site/',"]);
 
         self::assertSame(
             'https://example.test/my-site/blog/hello/',
-            $prefixed->html('page.url', $this->scope('blog/hello'))
+            $prefixed->html('page.url', $this->scope('blog/hello')),
         );
     }
 
@@ -298,7 +298,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Variable "base_url" must be an absolute URL (http:// or https://), "example.test" given.'
+            'Variable "base_url" must be an absolute URL (http:// or https://), "example.test" given.',
         );
 
         $this->resolver([], [], 'example.test')->html('page.url', $this->scope('post'));
@@ -388,7 +388,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Undefined built-in value "page.foo" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url, page.lang, page.lang_prefix, page.alternate.<code>).'
+            'Undefined built-in value "page.foo" (known: page.number, page.total, page.prev_url, page.next_url, page.base, page.index, page.url, page.lang, page.lang_prefix, page.alternate.<code>).',
         );
 
         $this->resolver()->html('page.foo', $this->scope('blog', null, null, null, new Pagination(1, 2, 'blog')));
@@ -400,7 +400,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Undefined built-in value "dir.foo" (known: dir.name, dir.path, dir.url, dir.mtime).'
+            'Undefined built-in value "dir.foo" (known: dir.name, dir.path, dir.url, dir.mtime).',
         );
 
         $this->resolver()->html('dir.foo', $this->scope('post'));
@@ -426,7 +426,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Environment variable "HOME" is not in the "env" allowlist of the site config.'
+            'Environment variable "HOME" is not in the "env" allowlist of the site config.',
         );
 
         $this->resolver()->html('env.HOME', $this->scope('post'));
@@ -505,7 +505,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Undefined built-in value "dir.value" (known: dir.name, dir.path, dir.url, dir.mtime).'
+            'Undefined built-in value "dir.value" (known: dir.name, dir.path, dir.url, dir.mtime).',
         );
 
         $this->resolver()->html('dir.value', $this->scope('post'));
@@ -517,7 +517,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Undefined built-in value "dir.count" (known: dir.name, dir.path, dir.url, dir.mtime).'
+            'Undefined built-in value "dir.count" (known: dir.name, dir.path, dir.url, dir.mtime).',
         );
 
         $this->resolver()->html('dir.count', $this->scope('post'));
@@ -561,15 +561,15 @@ final class FieldResolverTest extends TestCase
 
         self::assertStringContainsString(
             'English note.',
-            $resolver->html('note', $this->scope('blog/hello'))
+            $resolver->html('note', $this->scope('blog/hello')),
         );
         self::assertStringContainsString(
             'Deutscher Hinweis.',
-            $resolver->html('note', $this->scope('de/blog/hello'))
+            $resolver->html('note', $this->scope('de/blog/hello')),
         );
         self::assertStringNotContainsString(
             'English note.',
-            $resolver->html('note', $this->scope('de/blog/hello'))
+            $resolver->html('note', $this->scope('de/blog/hello')),
         );
         self::assertStringContainsString('Hallo', $resolver->html('body', $this->scope('de/blog/hello')));
     }
@@ -655,7 +655,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Undefined built-in value "page.alternate.fr" (known: page.alternate.en, page.alternate.de).'
+            'Undefined built-in value "page.alternate.fr" (known: page.alternate.en, page.alternate.de).',
         );
 
         $resolver->html('page.alternate.fr', $this->scope('', pageObject: $this->tree?->page('/')));
@@ -668,7 +668,7 @@ final class FieldResolverTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Built-in value "page.alternate" requires a language (known: page.alternate.en, page.alternate.de).'
+            'Built-in value "page.alternate" requires a language (known: page.alternate.en, page.alternate.de).',
         );
 
         $resolver->html('page.alternate', $this->scope('', pageObject: $this->tree?->page('/')));
@@ -849,5 +849,3 @@ final class FieldResolverTest extends TestCase
         return $this->temporaryDirectory() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
     }
 }
-
-

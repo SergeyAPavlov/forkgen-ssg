@@ -47,8 +47,7 @@ final class BuildReport
         public readonly array $skipped = [],
         public readonly array $warnings = [],
         public readonly ?int $reused = null,
-    ) {
-    }
+    ) {}
 
     public function hasFailures(): bool
     {
@@ -63,7 +62,7 @@ final class BuildReport
             $this->pageCount,
             $this->seconds,
             $this->forkCount,
-            $this->reused === null ? '' : sprintf(', reused: %d', $this->reused)
+            $this->reused === null ? '' : sprintf(', reused: %d', $this->reused),
         )];
 
         foreach ($this->failures as $path => $error) {

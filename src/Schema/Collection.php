@@ -31,8 +31,7 @@ final class Collection
         public readonly string $field,
         public readonly ?string $group = null,
         public readonly array $values = [],
-    ) {
-    }
+    ) {}
 
     /**
      * Number of URL segments a value takes (section 26.4): one for a value or a year, two

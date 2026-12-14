@@ -25,8 +25,7 @@ final class FieldFile
         public readonly string $file,
         public readonly string $format,
         public readonly ?string $lang = null,
-    ) {
-    }
+    ) {}
 
     public function isMarkdown(): bool
     {

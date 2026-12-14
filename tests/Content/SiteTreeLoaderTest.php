@@ -47,7 +47,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['/', '/about', '/blog/bye', '/blog/hello'],
-            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+            array_map(static fn(Page $page): string => $page->path, $tree->pages),
         );
         self::assertSame('blog-hello', $tree->page('/blog/hello')?->forkKey());
         self::assertSame($this->contentDir(), $tree->page('/')?->source);
@@ -89,7 +89,7 @@ final class SiteTreeLoaderTest extends TestCase
                   - { name: body }
             YAML);
 
-        self::assertSame(['/'], array_map(static fn (Page $page): string => $page->path, $tree->pages));
+        self::assertSame(['/'], array_map(static fn(Page $page): string => $page->path, $tree->pages));
         self::assertSame([], $tree->skipped);
         self::assertTrue($tree->directory('_shared')?->service);
         self::assertSame(['title'], array_keys($tree->directory('_shared')?->fields ?? []));
@@ -146,7 +146,7 @@ final class SiteTreeLoaderTest extends TestCase
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(sprintf(
             'No pages found in "%s": no directory matches any route.',
-            $this->contentDir()
+            $this->contentDir(),
         ));
 
         $this->tree(<<<'YAML'
@@ -184,7 +184,7 @@ final class SiteTreeLoaderTest extends TestCase
                   - path: /blog/**
                     blocks:
                       - { name: body }
-                YAML)
+                YAML),
         );
     }
 
@@ -194,7 +194,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['Invalid name "content/Контакты": only Latin letters are allowed, use "content/kontakty".'],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -205,7 +205,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['Invalid name "content/my page.md": space is not allowed, use "content/my-page.md".'],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -215,7 +215,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['Invalid name "content/a#b.md": character "#" is not allowed, use "content/a-b.md".'],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -230,11 +230,11 @@ final class SiteTreeLoaderTest extends TestCase
         self::assertCount(2, $errors);
         self::assertSame(
             'Invalid name "content/about/Bad.md": uppercase is not allowed, use "content/about/bad.md".',
-            $errors[0]
+            $errors[0],
         );
         self::assertSame(
             'Invalid name "content/my page.md": space is not allowed, use "content/my-page.md".',
-            $errors[1]
+            $errors[1],
         );
     }
 
@@ -244,7 +244,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['Invalid name "content/my.field.md": dots are not allowed in field names, use "content/my-field.md".'],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -254,7 +254,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['Field name "site" is reserved in "content".'],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -265,7 +265,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['Duplicate field "title" in "content".'],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -275,7 +275,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['Unclosed fenced div "note" in "content/body.md" (line 1).'],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -285,7 +285,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['Field name "site" is reserved in "content".'],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -296,7 +296,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['Duplicate field "note" in "content".'],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -307,7 +307,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['Duplicate field "note" in "content".'],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -322,7 +322,7 @@ final class SiteTreeLoaderTest extends TestCase
                 'Invalid name "content/Bad.md": uppercase is not allowed, use "content/bad.md".',
                 'Unclosed fenced div "note" in "content/about/body.md" (line 1).',
             ],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -345,7 +345,7 @@ final class SiteTreeLoaderTest extends TestCase
         self::assertIsArray($entries);
         self::assertSame(
             ['size' => (int) filesize($body), 'mtime' => 1700000000, 'names' => []],
-            $entries['divs']['body.md']
+            $entries['divs']['body.md'],
         );
 
         // the same size and the same mtime, but the content is now a broken div: the entry
@@ -375,7 +375,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['":::" requires a name in "content/body.md" (line 1).'],
-            $this->errors($this->rootRoute(), BuildCache::load($this->path('var')))
+            $this->errors($this->rootRoute(), BuildCache::load($this->path('var'))),
         );
     }
 
@@ -389,14 +389,14 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['":::" requires a name in "content/body.md" (line 1).'],
-            $this->errors($this->rootRoute(), $cache)
+            $this->errors($this->rootRoute(), $cache),
         );
 
         // nothing was remembered: the next build parses the file and reports it again
         self::assertNull($cache->names('body.md', 6, 1700000000));
         self::assertSame(
             ['":::" requires a name in "content/body.md" (line 1).'],
-            $this->errors($this->rootRoute(), $cache)
+            $this->errors($this->rootRoute(), $cache),
         );
     }
 
@@ -418,7 +418,7 @@ final class SiteTreeLoaderTest extends TestCase
         self::assertCount(1, $errors);
         self::assertStringContainsString(
             'share the fork key "blog-hello"; rename one of the directories.',
-            $errors[0]
+            $errors[0],
         );
     }
 
@@ -445,15 +445,15 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['/', '/blog', '/blog', '/blog'],
-            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+            array_map(static fn(Page $page): string => $page->path, $tree->pages),
         );
         self::assertSame(
             ['/', '/blog/', '/blog/page/2/', '/blog/page/3/'],
-            array_map(static fn (Page $page): string => $page->url(), $tree->pages)
+            array_map(static fn(Page $page): string => $page->url(), $tree->pages),
         );
         self::assertSame(
             ['page', 'blog', 'blog-page-2', 'blog-page-3'],
-            array_map(static fn (Page $page): string => $page->forkKey(), $tree->pages)
+            array_map(static fn(Page $page): string => $page->forkKey(), $tree->pages),
         );
         self::assertCount(3, $tree->pagesFor('blog'));
         self::assertSame(1, $tree->page('/blog')?->pagination?->number);
@@ -528,7 +528,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['symlinked directory "shared" is not supported'],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -559,7 +559,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['symlink "content/secret.md" escapes the content root'],
-            $this->errors($this->rootRoute())
+            $this->errors($this->rootRoute()),
         );
     }
 
@@ -583,7 +583,7 @@ final class SiteTreeLoaderTest extends TestCase
                     $this->contentPath('readme'),
                 ],
             ],
-            $tree->assets()
+            $tree->assets(),
         );
     }
 
@@ -639,7 +639,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['/', '/blog/a', '/blog/b', '/tags', '/tags/php', '/tags/tools'],
-            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+            array_map(static fn(Page $page): string => $page->path, $tree->pages),
         );
 
         $page = $tree->page('/tags/php');
@@ -733,15 +733,15 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['/', '/blog/a', '/blog/b', '/tags/php', '/tags/php'],
-            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+            array_map(static fn(Page $page): string => $page->path, $tree->pages),
         );
         self::assertSame(
             ['/', '/blog/a/', '/blog/b/', '/tags/php/', '/tags/php/page/2/'],
-            array_map(static fn (Page $page): string => $page->url(), $tree->pages)
+            array_map(static fn(Page $page): string => $page->url(), $tree->pages),
         );
         self::assertSame(
             ['page', 'blog-a', 'blog-b', 'tags-php', 'tags-php-page-2'],
-            array_map(static fn (Page $page): string => $page->forkKey(), $tree->pages)
+            array_map(static fn(Page $page): string => $page->forkKey(), $tree->pages),
         );
         self::assertCount(2, $tree->pagesFor('tags/php'));
         self::assertSame(2, $tree->pagesFor('tags/php')[1]->pagination?->total);
@@ -769,7 +769,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertContains(
             'Directory "tags/php" is generated by collection "tags" and exists in the content root.',
-            $errors
+            $errors,
         );
     }
 
@@ -805,7 +805,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['/', '/about', '/blog', '/blog/hello', '/de', '/de/blog', '/de/blog/hello'],
-            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+            array_map(static fn(Page $page): string => $page->path, $tree->pages),
         );
 
         $page = $tree->page('/de/blog/hello');
@@ -831,7 +831,7 @@ final class SiteTreeLoaderTest extends TestCase
         self::assertSame(['de'], array_keys($directory->translations));
         self::assertSame(
             $this->contentPath('blog/hello/title.de.md'),
-            $directory->translation('title', 'de')?->file
+            $directory->translation('title', 'de')?->file,
         );
 
         // "/de/blog" is an ancestor of the mirror and has no translation of its own: it is a
@@ -874,7 +874,7 @@ final class SiteTreeLoaderTest extends TestCase
         self::assertSame('de', $directory->translations['de']['title']->lang);
         self::assertSame(
             $this->contentPath('title.de.md'),
-            $directory->translations['de']['title']->file
+            $directory->translations['de']['title']->file,
         );
         self::assertNull($directory->translation('title', 'en'));
         self::assertNull($directory->translation('title', 'fr'));
@@ -907,7 +907,7 @@ final class SiteTreeLoaderTest extends TestCase
                 'blog/hello' => [$this->contentPath('blog/hello/cover.jpg')],
                 'de/blog/hello' => [$this->contentPath('blog/hello/cover.jpg')],
             ],
-            $tree->assets()
+            $tree->assets(),
         );
     }
 
@@ -940,7 +940,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['/blog/', '/blog/page/2/'],
-            array_map(static fn (Page $page): string => $page->url(), $tree->pagesFor('blog'))
+            array_map(static fn(Page $page): string => $page->url(), $tree->pagesFor('blog')),
         );
 
         self::assertSame(['en' => '/', 'de' => '/de/'], $tree->page('/')?->alternates);
@@ -992,7 +992,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['/', '/blog/a', '/blog/b', '/de', '/de/blog/a', '/de/tags/php', '/tags/php', '/tags/tools'],
-            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+            array_map(static fn(Page $page): string => $page->path, $tree->pages),
         );
 
         $page = $tree->page('/de/tags/php');
@@ -1033,7 +1033,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['/', '/de', '/feed'],
-            array_map(static fn (Page $page): string => $page->path, $tree->pages)
+            array_map(static fn(Page $page): string => $page->path, $tree->pages),
         );
         self::assertNull($tree->page('/de/feed'));
         self::assertSame(['en' => '/feed.xml', 'de' => ''], $tree->page('/feed')?->alternates);
@@ -1050,7 +1050,7 @@ final class SiteTreeLoaderTest extends TestCase
                 'Directory "content/de" is reserved for the language "de":'
                 . ' its pages are built from "<field>.de.<ext>" files.',
             ],
-            $this->errors($this->rootRoute(), null, ['en', 'de'])
+            $this->errors($this->rootRoute(), null, ['en', 'de']),
         );
     }
 
@@ -1064,7 +1064,7 @@ final class SiteTreeLoaderTest extends TestCase
                 'Invalid name "content/title.en.md": "en" is the default language'
                 . ' and keeps the base files, use "content/title.md".',
             ],
-            $this->errors($this->rootRoute(), null, ['en', 'de'])
+            $this->errors($this->rootRoute(), null, ['en', 'de']),
         );
     }
 
@@ -1081,7 +1081,7 @@ final class SiteTreeLoaderTest extends TestCase
                 'Invalid name "content/title.fr.md": "fr" is not a configured language'
                 . ' (languages: en, de), use "content/title-fr.md".',
             ],
-            $this->errors($this->rootRoute(), null, ['en', 'de'])
+            $this->errors($this->rootRoute(), null, ['en', 'de']),
         );
 
         // a site of one language has no language suffix at all: the dots rule of section 3.2
@@ -1091,7 +1091,7 @@ final class SiteTreeLoaderTest extends TestCase
                 'Invalid name "content/title.fr.md": dots are not allowed in field names,'
                 . ' use "content/title-fr.md".',
             ],
-            $this->errors($this->rootRoute(), null, ['en'])
+            $this->errors($this->rootRoute(), null, ['en']),
         );
     }
 
@@ -1103,7 +1103,7 @@ final class SiteTreeLoaderTest extends TestCase
 
         self::assertSame(
             ['Duplicate field "title.de" in "content".'],
-            $this->errors($this->rootRoute(), null, ['en', 'de'])
+            $this->errors($this->rootRoute(), null, ['en', 'de']),
         );
     }
 
@@ -1132,9 +1132,9 @@ final class SiteTreeLoaderTest extends TestCase
                 'language "de" has no pages',
                 'language "ru" has no pages',
             ],
-            $tree->warnings
+            $tree->warnings,
         );
-        self::assertSame(['/'], array_map(static fn (Page $page): string => $page->path, $tree->pages));
+        self::assertSame(['/'], array_map(static fn(Page $page): string => $page->path, $tree->pages));
     }
 
     private function tree(string $yaml, ?BuildCache $cache = null, array $languages = []): SiteTree
@@ -1224,5 +1224,3 @@ final class SiteTreeLoaderTest extends TestCase
         return $this->temporaryDirectory() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
     }
 }
-
-

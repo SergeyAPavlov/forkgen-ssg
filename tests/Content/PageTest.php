@@ -43,12 +43,12 @@ final class PageTest extends TestCase
 
         self::assertSame(
             $output . DIRECTORY_SEPARATOR . 'index.html',
-            $this->page('')->outputFile($output)
+            $this->page('')->outputFile($output),
         );
         self::assertSame(
             $output . DIRECTORY_SEPARATOR . 'blog' . DIRECTORY_SEPARATOR . 'hello'
                 . DIRECTORY_SEPARATOR . 'index.html',
-            $this->page('blog/hello')->outputFile($output)
+            $this->page('blog/hello')->outputFile($output),
         );
     }
 
@@ -104,7 +104,7 @@ final class PageTest extends TestCase
         self::assertSame(
             'build' . DIRECTORY_SEPARATOR . 'en' . DIRECTORY_SEPARATOR . 'blog' . DIRECTORY_SEPARATOR . 'hello'
                 . DIRECTORY_SEPARATOR . 'index.html',
-            $page->outputFile('build')
+            $page->outputFile('build'),
         );
     }
 
@@ -117,7 +117,7 @@ final class PageTest extends TestCase
         self::assertSame(
             'build' . DIRECTORY_SEPARATOR . 'blog' . DIRECTORY_SEPARATOR . 'page' . DIRECTORY_SEPARATOR . '2'
                 . DIRECTORY_SEPARATOR . 'index.html',
-            $page->outputFile('build')
+            $page->outputFile('build'),
         );
     }
 
@@ -129,7 +129,7 @@ final class PageTest extends TestCase
         self::assertSame('blog', $page->forkKey());
         self::assertSame(
             'build' . DIRECTORY_SEPARATOR . 'blog' . DIRECTORY_SEPARATOR . 'index.html',
-            $page->outputFile('build')
+            $page->outputFile('build'),
         );
     }
 
@@ -141,7 +141,7 @@ final class PageTest extends TestCase
         self::assertSame('page-2', $page->forkKey());
         self::assertSame(
             'build' . DIRECTORY_SEPARATOR . 'page' . DIRECTORY_SEPARATOR . '2' . DIRECTORY_SEPARATOR . 'index.html',
-            $page->outputFile('build')
+            $page->outputFile('build'),
         );
     }
 
@@ -162,4 +162,3 @@ final class PageTest extends TestCase
         return $this->page($relative, new Pagination($number, $total, $relative));
     }
 }
-

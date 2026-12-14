@@ -37,8 +37,7 @@ final class BlockRenderer
         private readonly SiteTree $tree,
         private readonly FieldResolver $resolver,
         private readonly TemplateRenderer $templates,
-    ) {
-    }
+    ) {}
 
     /**
      * @param int          $number block number in the route, starting with 1
@@ -234,7 +233,7 @@ final class BlockRenderer
                 'Block "%s" of route "%s" uses collection "%s" outside a collection page.',
                 $block->name,
                 $route->path,
-                $name
+                $name,
             ));
         }
 
@@ -244,7 +243,7 @@ final class BlockRenderer
                 $block->name,
                 $route->path,
                 $name,
-                $page->collection
+                $page->collection,
             ));
         }
 
@@ -274,7 +273,7 @@ final class BlockRenderer
             throw new ForkGenException(sprintf(
                 'Block "%s" in route "%s": "repeat: page" requires "paginate" with "per_page".',
                 $block->name,
-                $route->path
+                $route->path,
             ));
         }
 
@@ -361,7 +360,7 @@ final class BlockRenderer
                 throw new ForkGenException(sprintf(
                     'Undefined sort key "%s" for item "%s".',
                     $key,
-                    $item->path()
+                    $item->path(),
                 ));
             }
 
@@ -423,7 +422,7 @@ final class BlockRenderer
                 'Block "%s" in route "%s": path "%s" escapes the content root.',
                 $block->name,
                 $route->path,
-                $block->path
+                $block->path,
             ));
         }
 
@@ -432,7 +431,7 @@ final class BlockRenderer
         if ($directory === null) {
             throw new ForkGenException(sprintf(
                 'Directory "%s" does not exist.',
-                $this->displayDirectory($relative)
+                $this->displayDirectory($relative),
             ));
         }
 
@@ -450,7 +449,7 @@ final class BlockRenderer
         if ($directory === null) {
             throw new ForkGenException(sprintf(
                 'Directory "%s" does not exist.',
-                $this->displayDirectory($page->data)
+                $this->displayDirectory($page->data),
             ));
         }
 
@@ -468,4 +467,3 @@ final class BlockRenderer
         return $directory === '' ? $base : $base . '/' . $directory;
     }
 }
-

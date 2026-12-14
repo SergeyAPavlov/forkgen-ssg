@@ -35,7 +35,7 @@ final class MockupTest extends TestCase
                 'hero' => "<section class=\"hero\">\n  <h1>{{ title|text }}</h1>\n</section>\n",
                 'posts' => "<ul>{{ include \"partials/post-item\" }}</ul>\n",
             ],
-            $mockup->regions
+            $mockup->regions,
         );
         self::assertSame([], $mockup->errors);
         self::assertSame([], $mockup->warnings);
@@ -64,7 +64,7 @@ final class MockupTest extends TestCase
         $mockup = Mockup::parse(
             'mockups/home.html',
             "<!-- #region hero -->\r\n<h1>A</h1>\r\n<!-- #endregion hero -->\r\n"
-            . "<!-- #region posts -->\r\n<!-- #endregion posts -->\r\n"
+            . "<!-- #region posts -->\r\n<!-- #endregion posts -->\r\n",
         );
 
         self::assertSame(
@@ -72,7 +72,7 @@ final class MockupTest extends TestCase
                 'hero' => "<h1>A</h1>\n",
                 'posts' => '',
             ],
-            $mockup->regions
+            $mockup->regions,
         );
         self::assertSame(['region "posts" of "home" is empty'], $mockup->warnings);
     }
@@ -92,7 +92,7 @@ final class MockupTest extends TestCase
 
         self::assertSame(
             ['Invalid mockup name "Home" in "mockups/Home.html": only lowercase letters, digits, "-" and "_" are allowed.'],
-            $mockup->errors
+            $mockup->errors,
         );
     }
 
@@ -105,7 +105,7 @@ final class MockupTest extends TestCase
                 '"#region" requires a name in "mockups/home.html" (line 1).',
                 '"#endregion" without "#region" in "mockups/home.html" (line 3).',
             ],
-            $mockup->errors
+            $mockup->errors,
         );
     }
 
@@ -118,7 +118,7 @@ final class MockupTest extends TestCase
                 'Invalid region name "Hero" in "mockups/home.html" (line 1): only lowercase letters, '
                 . 'digits, "-" and "_" are allowed, starting with a letter.',
             ],
-            $mockup->errors
+            $mockup->errors,
         );
     }
 
@@ -128,7 +128,7 @@ final class MockupTest extends TestCase
 
         self::assertSame(
             ['Malformed region marker "<!-- #region: hero -->" in "mockups/home.html" (line 1).'],
-            $mockup->errors
+            $mockup->errors,
         );
         self::assertSame([], $mockup->regions);
     }
@@ -139,7 +139,7 @@ final class MockupTest extends TestCase
 
         self::assertSame(
             ['Malformed region marker "<p>write #region to start</p>" in "mockups/home.html" (line 1).'],
-            $mockup->errors
+            $mockup->errors,
         );
     }
 
@@ -147,12 +147,12 @@ final class MockupTest extends TestCase
     {
         $mockup = Mockup::parse(
             'mockups/home.html',
-            "<!-- #region hero -->\n<p>x</p>\n<!-- #endregion posts -->\n"
+            "<!-- #region hero -->\n<p>x</p>\n<!-- #endregion posts -->\n",
         );
 
         self::assertSame(
             ['Mismatched "#endregion posts" in "mockups/home.html" (line 3): it closes "#region hero".'],
-            $mockup->errors
+            $mockup->errors,
         );
         self::assertSame(['hero' => "<p>x</p>\n"], $mockup->regions);
     }
@@ -163,7 +163,7 @@ final class MockupTest extends TestCase
 
         self::assertSame(
             ['Unclosed region "hero" in "mockups/home.html" (line 2).'],
-            $mockup->errors
+            $mockup->errors,
         );
     }
 
@@ -173,7 +173,7 @@ final class MockupTest extends TestCase
 
         self::assertSame(
             ['"#endregion" without "#region" in "mockups/home.html" (line 2).'],
-            $mockup->errors
+            $mockup->errors,
         );
     }
 
@@ -192,7 +192,7 @@ final class MockupTest extends TestCase
                 'Nested region "posts" in "mockups/home.html" (line 2): a region cannot contain a region, '
                 . 'compose templates with an include.',
             ],
-            $mockup->errors
+            $mockup->errors,
         );
         self::assertSame(['hero' => "<p>x</p>\n"], $mockup->regions);
     }

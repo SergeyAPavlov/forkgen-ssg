@@ -22,7 +22,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         self::assertSame(
             '<a href="/blog/hello/">' . "<h1>Hello</h1>\n" . '</a> in hello',
-            $this->templateRenderer()->render('post', $this->scope('blog/hello'))
+            $this->templateRenderer()->render('post', $this->scope('blog/hello')),
         );
     }
 
@@ -36,11 +36,11 @@ final class TemplateRendererTest extends RenderTestCase
 
         self::assertSame(
             "<p>A <b>bold</b> &amp; &quot;quoted&quot;</p>\n",
-            $renderer->render('html', $scope)
+            $renderer->render('html', $scope),
         );
         self::assertSame(
             '<time datetime="A bold &amp; &quot;quoted&quot;">A bold &amp; &quot;quoted&quot;</time>',
-            $renderer->render('text', $scope)
+            $renderer->render('text', $scope),
         );
     }
 
@@ -66,7 +66,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         self::assertSame(
             '<script>var row = "{{ title }}";</script>',
-            $renderer->render('script', $scope)
+            $renderer->render('script', $scope),
         );
         self::assertSame('{{ titel }}', $renderer->render('unknown', $scope));
     }
@@ -79,7 +79,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Unknown placeholder "titel" in "templates/post-item.html" (known: date, title, dir.*, now, page.*).'
+            'Unknown placeholder "titel" in "templates/post-item.html" (known: date, title, dir.*, now, page.*).',
         );
 
         $this->templateRenderer()->render('post-item', $this->scope('blog/hello'));
@@ -137,7 +137,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         self::assertSame(
             '<main><nav><a href="/blog/hello/">' . "<h1>Hello</h1>\n" . '</a></nav></main>',
-            $this->templateRenderer()->render('post', $this->scope('blog/hello'))
+            $this->templateRenderer()->render('post', $this->scope('blog/hello')),
         );
     }
 
@@ -150,7 +150,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         self::assertSame(
             '<b>[<i>Hello</i>]</b>',
-            $this->templateRenderer()->render('post', $this->scope('blog/hello'))
+            $this->templateRenderer()->render('post', $this->scope('blog/hello')),
         );
     }
 
@@ -173,7 +173,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         self::assertSame(
             '{{ include "partials/site-nav" }}',
-            $this->templateRenderer()->render('post', $this->scope('blog/hello'))
+            $this->templateRenderer()->render('post', $this->scope('blog/hello')),
         );
     }
 
@@ -185,7 +185,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Invalid placeholder "{{ include partials/site-nav }}" in "templates/post.html".'
+            'Invalid placeholder "{{ include partials/site-nav }}" in "templates/post.html".',
         );
 
         $this->templateRenderer()->render('post', $this->scope('blog/hello'));
@@ -199,7 +199,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Invalid placeholder "{{ include "partials/site-nav"|text }}" in "templates/post.html".'
+            'Invalid placeholder "{{ include "partials/site-nav"|text }}" in "templates/post.html".',
         );
 
         $this->templateRenderer()->render('post', $this->scope('blog/hello'));
@@ -217,7 +217,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Invalid placeholder "{{ include "partials/site-nav.html" }}" in "templates/post.html".'
+            'Invalid placeholder "{{ include "partials/site-nav.html" }}" in "templates/post.html".',
         );
 
         $renderer->render('post', $this->scope('blog/hello'));
@@ -241,7 +241,7 @@ final class TemplateRendererTest extends RenderTestCase
             self::assertSame(['post', 'partials/missing'], $error->chain);
             self::assertStringContainsString(
                 'Template "partials/missing" was not found in "',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
@@ -260,7 +260,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         self::assertSame(
             $expected . 'end',
-            $this->templateRenderer()->render('post', $this->scope('blog/hello'))
+            $this->templateRenderer()->render('post', $this->scope('blog/hello')),
         );
     }
 
@@ -280,7 +280,7 @@ final class TemplateRendererTest extends RenderTestCase
             self::assertSame('partials/p16', $error->chain[16]);
             self::assertSame(
                 'Include depth exceeded (16) at "partials/p16".',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
@@ -299,7 +299,7 @@ final class TemplateRendererTest extends RenderTestCase
             self::assertCount(17, $error->chain);
             self::assertSame(
                 ['partials/loop'],
-                array_values(array_unique(array_slice($error->chain, 1)))
+                array_values(array_unique(array_slice($error->chain, 1))),
             );
             self::assertStringContainsString('Include depth exceeded (16)', $error->getMessage());
         }
@@ -312,7 +312,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         self::assertSame(
             '<p>Plain</p>',
-            $this->templateRenderer()->render('static', $this->scope('blog/hello'))
+            $this->templateRenderer()->render('static', $this->scope('blog/hello')),
         );
     }
 
@@ -323,7 +323,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         self::assertSame(
             '<?php echo "executed"; ?> ' . "<h1>Hello</h1>\n",
-            $this->templateRenderer()->render('raw', $this->scope('blog/hello'))
+            $this->templateRenderer()->render('raw', $this->scope('blog/hello')),
         );
     }
 
@@ -380,7 +380,7 @@ final class TemplateRendererTest extends RenderTestCase
             } catch (ForkGenException $error) {
                 self::assertStringContainsString(
                     sprintf('Template "%s" was not found in "', $name),
-                    $error->getMessage()
+                    $error->getMessage(),
                 );
             }
         }
@@ -393,7 +393,7 @@ final class TemplateRendererTest extends RenderTestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Undefined built-in value "dir.foo" (known: dir.name, dir.path, dir.url, dir.mtime).'
+            'Undefined built-in value "dir.foo" (known: dir.name, dir.path, dir.url, dir.mtime).',
         );
 
         $this->templateRenderer()->render('post-item', $this->scope('blog/hello'));

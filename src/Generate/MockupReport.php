@@ -44,8 +44,7 @@ final class MockupReport
         public readonly array $warnings = [],
         public readonly bool $dryRun = false,
         public readonly bool $check = false,
-    ) {
-    }
+    ) {}
 
     /**
      * Whether "templates_dir" corresponds to the mockups (section 29.7): only "--check"
@@ -66,7 +65,7 @@ final class MockupReport
                 $this->templatesDir,
                 $this->hasDifferences()
                     ? sprintf('%d difference(s)', count($this->missing) + count($this->differs) + count($this->unexpected))
-                    : 'no differences'
+                    : 'no differences',
             )];
 
             foreach ($this->missing as $difference) {
@@ -74,7 +73,7 @@ final class MockupReport
                     '  missing "%s" (region "%s" of "%s")',
                     $difference['file'],
                     $difference['region'],
-                    $difference['mockup']
+                    $difference['mockup'],
                 );
             }
 
@@ -83,7 +82,7 @@ final class MockupReport
                     '  differs "%s" (region "%s" of "%s")',
                     $difference['file'],
                     $difference['region'],
-                    $difference['mockup']
+                    $difference['mockup'],
                 );
             }
 
@@ -91,7 +90,7 @@ final class MockupReport
                 $lines[] = sprintf(
                     '  unexpected "%s" (no region of "%s" produces it)',
                     $difference['file'],
-                    $difference['mockup']
+                    $difference['mockup'],
                 );
             }
         } else {
@@ -103,7 +102,7 @@ final class MockupReport
                 $this->templatesDir,
                 count($this->created),
                 count($this->updated),
-                count($this->unchanged)
+                count($this->unchanged),
             )];
         }
 

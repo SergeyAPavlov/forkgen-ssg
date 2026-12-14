@@ -55,7 +55,7 @@ final class ApplicationTest extends TestCase
         self::assertSame(1, $exitCode);
         self::assertStringContainsString(
             'failed /broken/ block #2 "body" (content/broken/body.md): Undefined field "body"',
-            $stdout
+            $stdout,
         );
         self::assertFileDoesNotExist($this->path('build/broken/index.html'));
     }
@@ -71,7 +71,7 @@ final class ApplicationTest extends TestCase
         self::assertSame(0, $exitCode);
         self::assertStringContainsString(
             '2025-12-31T21:00:00Z',
-            (string) file_get_contents($this->path('build/index.html'))
+            (string) file_get_contents($this->path('build/index.html')),
         );
     }
 
@@ -161,7 +161,7 @@ final class ApplicationTest extends TestCase
             self::assertSame(2, $exitCode, $value);
             self::assertStringContainsString(
                 sprintf('Invalid --port value "%s", expected an integer from 1 to 65535.', $value),
-                $stderr
+                $stderr,
             );
         }
     }
@@ -331,7 +331,7 @@ final class ApplicationTest extends TestCase
         self::assertSame(2, $exitCode);
         self::assertStringContainsString(
             'Invalid --url-style value "deep", expected absolute, relative or file.',
-            $stderr
+            $stderr,
         );
     }
 
@@ -387,7 +387,7 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString(
             'Compiled 2 region(s) from 1 mockup(s) into "' . $this->path('templates') . '" '
                 . '(created: 2, updated: 0, unchanged: 0).',
-            $stdout
+            $stdout,
         );
         self::assertSame("<h1>{{ title|text }}</h1>\n", (string) file_get_contents($this->path('templates/home/hero.html')));
         self::assertSame("<p>{{ body }}</p>\n", (string) file_get_contents($this->path('templates/home/posts.html')));
@@ -408,7 +408,7 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('1 difference(s).', $stdout);
         self::assertStringContainsString(
             sprintf('  differs "%s" (region "hero" of "%s")', $this->path('templates/home/hero.html'), $this->path('mockups/home.html')),
-            $stdout
+            $stdout,
         );
     }
 
@@ -460,7 +460,7 @@ final class ApplicationTest extends TestCase
         self::assertSame(2, $exitCode);
         self::assertStringContainsString(
             'Mockups directory is not configured: set "mockups_dir" in the config or pass --mockups-dir.',
-            $stderr
+            $stderr,
         );
     }
 
@@ -473,7 +473,7 @@ final class ApplicationTest extends TestCase
         self::assertSame(1, $exitCode);
         self::assertStringContainsString(
             'Mockups directory "' . $this->path('mockups') . '" does not exist.',
-            $stderr
+            $stderr,
         );
     }
 
@@ -539,8 +539,7 @@ final class ApplicationTest extends TestCase
         bool $broken = false,
         bool $incremental = false,
         ?string $urlStyle = null,
-    ): string
-    {
+    ): string {
         $this->write('templates/page.html', <<<'HTML'
             <h1>{{ title|text }}</h1>
             HTML);

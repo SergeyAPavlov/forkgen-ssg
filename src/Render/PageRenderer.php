@@ -19,9 +19,7 @@ use SergeyAPavlov\PhpForkJoin\Result\ForkKey;
  */
 final class PageRenderer
 {
-    public function __construct(private readonly BlockRenderer $blocks)
-    {
-    }
+    public function __construct(private readonly BlockRenderer $blocks) {}
 
     public function render(Route $route, Page $page, ?ForkKey $fork = null): string
     {

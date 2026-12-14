@@ -44,11 +44,11 @@ final class PathTest extends TestCase
 
         self::assertTrue(Path::isInside(
             $root,
-            $nested . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'blog'
+            $nested . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'blog',
         ));
         self::assertFalse(Path::isInside(
             $root,
-            $nested . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'build'
+            $nested . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'build',
         ));
     }
 
@@ -105,7 +105,7 @@ final class PathTest extends TestCase
 
         self::assertSame(
             $base . $separator . 'blog',
-            Path::normalize($base . $separator . '.' . $separator . 'blog')
+            Path::normalize($base . $separator . '.' . $separator . 'blog'),
         );
         self::assertSame($base, Path::normalize($base . $separator . 'blog' . $separator . '..'));
         self::assertSame($base, Path::normalize($base . $separator . 'blog' . $separator . '..' . $separator . '.'));

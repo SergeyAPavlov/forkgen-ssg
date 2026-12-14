@@ -57,7 +57,7 @@ final class DevServerTest extends TestCase
         self::assertStringContainsString('reused: 10)', $output);
         self::assertStringContainsString(
             '<h1>Hello again</h1>',
-            (string) file_get_contents($this->path('site/build/blog/hello/index.html'))
+            (string) file_get_contents($this->path('site/build/blog/hello/index.html')),
         );
     }
 
@@ -73,7 +73,7 @@ final class DevServerTest extends TestCase
         self::assertNull($server->build());
         self::assertStringContainsString(
             'requires a non-empty list "routes"',
-            $this->errors()
+            $this->errors(),
         );
 
         $this->write('site/routes.yaml', $routes . "\n# fixed\n");

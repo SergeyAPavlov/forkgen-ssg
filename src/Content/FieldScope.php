@@ -32,8 +32,7 @@ final class FieldScope
         public readonly ?string $pageUrl = null,
         public readonly ?Page $page = null,
         public readonly ?string $lang = null,
-    ) {
-    }
+    ) {}
 
     /**
      * Language the fields of this scope are rendered in (section 27.6): the language of a

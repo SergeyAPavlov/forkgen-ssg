@@ -20,7 +20,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             "<h1>Hello</h1>\n",
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1),
         );
     }
 
@@ -39,7 +39,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             "<h1>Shared</h1>\n",
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1),
         );
     }
 
@@ -58,7 +58,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             "<p>Shared intro</p>\n",
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1),
         );
     }
 
@@ -77,7 +77,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             '<h1>Hello</h1>',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1),
         );
     }
 
@@ -103,7 +103,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             'Hello https://example.test/en/blog/hello/',
-            $this->blockRenderer()->render($route, $route->blocks[0], $page, 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $page, 1),
         );
     }
 
@@ -128,7 +128,7 @@ final class BlockRendererTest extends RenderTestCase
             self::assertSame('body', $error->blockName);
             self::assertSame(
                 'Block "body" in route "/blog/**": path "../../../shared" escapes the content root.',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
@@ -149,7 +149,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             '<a href="/blog/bye/">Bye</a>' . "\n" . '<a href="/blog/hello/">Hello</a>',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1),
         );
     }
 
@@ -170,7 +170,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             '<ul data-count="2" data-page="blog">Bye, Hello</ul>',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1),
         );
     }
 
@@ -189,7 +189,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             '',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1),
         );
     }
 
@@ -210,7 +210,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             '<p>No posts yet: 0</p>',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog/hello'), 1),
         );
     }
 
@@ -253,7 +253,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             'bye,hello',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1),
         );
     }
 
@@ -273,7 +273,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             'a,b',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1),
         );
     }
 
@@ -293,7 +293,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             'a,b',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1),
         );
     }
 
@@ -313,7 +313,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             'a',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1),
         );
     }
 
@@ -333,7 +333,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             "1:a|true|false\n2:b|false|true",
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/blog'), 1),
         );
     }
 
@@ -361,7 +361,7 @@ final class BlockRendererTest extends RenderTestCase
             self::assertSame('content/blog/hello/intro.md', $error->source);
             self::assertSame(
                 'Undefined field "intro" in "content/blog/hello" (known: title, dir.*, now, page.*).',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
@@ -388,7 +388,7 @@ final class BlockRendererTest extends RenderTestCase
             self::assertSame('content/blog/b/body.md', $error->source);
             self::assertSame(
                 'Undefined field "body" in "content/blog/b" (known: title, dir.*, page.dir.*, now, item.*, page.*).',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
@@ -416,7 +416,7 @@ final class BlockRendererTest extends RenderTestCase
             self::assertSame('templates/post-item.html', $error->source);
             self::assertSame(
                 'Unknown placeholder "nope" in "templates/post-item.html" (known: title, dir.*, page.dir.*, now, item.*, page.*).',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
@@ -446,7 +446,7 @@ final class BlockRendererTest extends RenderTestCase
             self::assertSame('templates/post-list.html', $error->source);
             self::assertSame(
                 'Unknown placeholder "missing" in "templates/post-list.html" (known: title, dir.*, now, page.*, count, items).',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
@@ -474,7 +474,7 @@ final class BlockRendererTest extends RenderTestCase
             self::assertSame('templates/post-empty.html', $error->source);
             self::assertSame(
                 'Unknown placeholder "nope" in "templates/post-empty.html" (known: title, dir.*, now, page.*, count).',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
@@ -524,15 +524,15 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             "A1\nB2",
-            $this->blockRenderer()->render($route, $block, $this->pageNumber('/blog', 1), 1)
+            $this->blockRenderer()->render($route, $block, $this->pageNumber('/blog', 1), 1),
         );
         self::assertSame(
             "C1\nD2",
-            $this->blockRenderer()->render($route, $block, $this->pageNumber('/blog', 2), 1)
+            $this->blockRenderer()->render($route, $block, $this->pageNumber('/blog', 2), 1),
         );
         self::assertSame(
             'E1',
-            $this->blockRenderer()->render($route, $block, $this->pageNumber('/blog', 3), 1)
+            $this->blockRenderer()->render($route, $block, $this->pageNumber('/blog', 3), 1),
         );
     }
 
@@ -555,15 +555,15 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             '1/3 [] [/blog/page/2/]',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->pageNumber('/blog', 1), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->pageNumber('/blog', 1), 1),
         );
         self::assertSame(
             '2/3 [/blog/] [/blog/page/3/]',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->pageNumber('/blog', 2), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->pageNumber('/blog', 2), 1),
         );
         self::assertSame(
             '3/3 [/blog/page/2/] []',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->pageNumber('/blog', 3), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->pageNumber('/blog', 3), 1),
         );
     }
 
@@ -605,7 +605,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             '<a href="/blog/b/">B</a>, <a href="/blog/c/">C</a>',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/tags/php'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/tags/php'), 1),
         );
     }
 
@@ -644,7 +644,7 @@ final class BlockRendererTest extends RenderTestCase
 
         self::assertSame(
             'php 2 /tags/php/',
-            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/tags'), 1)
+            $this->blockRenderer()->render($route, $route->blocks[0], $this->page('/tags'), 1),
         );
     }
 
@@ -672,7 +672,7 @@ final class BlockRendererTest extends RenderTestCase
         } catch (BlockRenderException $error) {
             self::assertSame(
                 'Block "posts" of route "/tags" uses collection "tags" outside a collection page.',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
@@ -708,7 +708,7 @@ final class BlockRendererTest extends RenderTestCase
         } catch (BlockRenderException $error) {
             self::assertSame(
                 'Block "posts" of route "/tags/*" uses collection "titles", but the page belongs to collection "tags".',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
@@ -745,7 +745,7 @@ final class BlockRendererTest extends RenderTestCase
         } catch (BlockRenderException $error) {
             self::assertStringContainsString(
                 'Undefined field "title" in "content/tags/php" (known:',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
@@ -770,9 +770,8 @@ final class BlockRendererTest extends RenderTestCase
         } catch (BlockRenderException $error) {
             self::assertStringContainsString(
                 'Built-in value "page.number" is available only on a paginated route.',
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
     }
 }
-

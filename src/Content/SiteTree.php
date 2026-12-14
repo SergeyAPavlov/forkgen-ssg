@@ -28,8 +28,7 @@ final class SiteTree
         public readonly array $skipped,
         public readonly array $warnings,
         public readonly ?CollectionIndex $collections = null,
-    ) {
-    }
+    ) {}
 
     public function directory(string $relative): ?ContentDirectory
     {

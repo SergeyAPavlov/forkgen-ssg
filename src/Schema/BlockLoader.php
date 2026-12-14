@@ -25,9 +25,7 @@ final class BlockLoader
 
     private const DIR_SORT_KEYS = ['dir.name', 'dir.path', 'dir.url', 'dir.mtime'];
 
-    public function __construct(private readonly SiteConfig $config)
-    {
-    }
+    public function __construct(private readonly SiteConfig $config) {}
 
     /**
      * @param list<mixed>               $blocks
@@ -81,7 +79,7 @@ final class BlockLoader
             $errors[] = sprintf(
                 'Block %s in route "%s": "collection" must be a non-empty string.',
                 $display,
-                $routePath
+                $routePath,
             );
 
             return null;
@@ -94,7 +92,7 @@ final class BlockLoader
                 'Unknown collection "%s" in block %s of route "%s".',
                 $name,
                 $display,
-                $routePath
+                $routePath,
             );
         }
 
@@ -146,7 +144,7 @@ final class BlockLoader
             $errors[] = sprintf(
                 'Block %s of route "%s" has "collection" and "path"; choose one.',
                 $display,
-                $routePath
+                $routePath,
             );
         }
 
@@ -167,14 +165,14 @@ final class BlockLoader
             $isList || $collection !== null,
             $display,
             $routePath,
-            $errors
+            $errors,
         );
 
         if ($collection !== null && !array_key_exists('repeat', $data)) {
             $errors[] = sprintf(
                 'Block %s of route "%s" has "collection" without "repeat".',
                 $display,
-                $routePath
+                $routePath,
             );
 
             $repeats = false;
@@ -197,7 +195,7 @@ final class BlockLoader
                 $errors[] = sprintf(
                     'Block %s in route "%s": "separator" must be a string.',
                     $display,
-                    $routePath
+                    $routePath,
                 );
             }
         }
@@ -209,7 +207,7 @@ final class BlockLoader
                         'Block %s in route "%s": "%s" requires a repeat block.',
                         $display,
                         $routePath,
-                        $key
+                        $key,
                     );
                 }
             }
@@ -252,7 +250,7 @@ final class BlockLoader
             $errors[] = sprintf(
                 'Block %s in route "%s": "repeat" must be a string.',
                 $display,
-                $routePath
+                $routePath,
             );
 
             return [$isList, null, false];
@@ -263,7 +261,7 @@ final class BlockLoader
                 $errors[] = sprintf(
                     'Block %s in route "%s": "repeat" requires a list path ("[]").',
                     $display,
-                    $routePath
+                    $routePath,
                 );
             }
 
@@ -275,7 +273,7 @@ final class BlockLoader
                 $errors[] = sprintf(
                     'Block %s in route "%s": "repeat" requires a list path ("[]").',
                     $display,
-                    $routePath
+                    $routePath,
                 );
             }
 
@@ -287,7 +285,7 @@ final class BlockLoader
                 $errors[] = sprintf(
                     'Block %s in route "%s": "repeat" requires a list path ("[]").',
                     $display,
-                    $routePath
+                    $routePath,
                 );
             }
 
@@ -298,7 +296,7 @@ final class BlockLoader
             'Block %s in route "%s": invalid repeat "%s", expected "all", "range[start:end]" or "page".',
             $display,
             $routePath,
-            $value
+            $value,
         );
 
         return [$isList, null, false];
@@ -313,7 +311,7 @@ final class BlockLoader
             $errors[] = sprintf(
                 'Block %s in route "%s": "sort" must be a non-empty string.',
                 $display,
-                $routePath
+                $routePath,
             );
 
             return 'dir.name';
@@ -333,7 +331,7 @@ final class BlockLoader
             'Sort key "%s" is not supported in block %s of route "%s".',
             $sort,
             $display,
-            $routePath
+            $routePath,
         );
 
         return 'dir.name';
@@ -352,7 +350,7 @@ final class BlockLoader
             'Block %s in route "%s": invalid order "%s", expected "asc" or "desc".',
             $display,
             $routePath,
-            is_scalar($value) ? (string) $value : gettype($value)
+            is_scalar($value) ? (string) $value : gettype($value),
         );
 
         return 'asc';
@@ -370,7 +368,7 @@ final class BlockLoader
                 'Block %s in route "%s": "%s" must be a non-empty string.',
                 $display,
                 $routePath,
-                $option
+                $option,
             );
 
             return null;
@@ -395,7 +393,7 @@ final class BlockLoader
         if (str_contains($name, '.')) {
             $errors[] = sprintf(
                 'Template name must omit the extension: "%s".',
-                substr($name, 0, (int) strrpos($name, '.'))
+                substr($name, 0, (int) strrpos($name, '.')),
             );
 
             return null;
@@ -409,7 +407,7 @@ final class BlockLoader
             $errors[] = sprintf(
                 'Template "%s" was not found in "%s".',
                 $name,
-                $this->config->templatesDir
+                $this->config->templatesDir,
             );
 
             return null;
@@ -427,7 +425,7 @@ final class BlockLoader
             'Invalid template name "%s" in block %s of route "%s".',
             $name,
             $display,
-            $routePath
+            $routePath,
         );
     }
 
@@ -446,7 +444,7 @@ final class BlockLoader
             $errors[] = sprintf(
                 'Block %s in route "%s": "path" must be a string.',
                 $display,
-                $routePath
+                $routePath,
             );
 
             return ['', false];
@@ -464,7 +462,7 @@ final class BlockLoader
                 'Block %s in route "%s": path "%s" must use "/" as the separator.',
                 $display,
                 $routePath,
-                $value
+                $value,
             );
 
             return ['', $isList];
@@ -475,7 +473,7 @@ final class BlockLoader
                 'Block %s in route "%s": "[]" is allowed only at the end of "%s".',
                 $display,
                 $routePath,
-                $value
+                $value,
             );
 
             return ['', $isList];
@@ -502,7 +500,7 @@ final class BlockLoader
                             'Block %s in route "%s": path "%s" escapes the content root.',
                             $display,
                             $routePath,
-                            $value
+                            $value,
                         );
 
                         return ['', $isList];
@@ -524,7 +522,7 @@ final class BlockLoader
                     $display,
                     $routePath,
                     $value,
-                    $segment
+                    $segment,
                 );
 
                 return ['', $isList];
@@ -542,7 +540,3 @@ final class BlockLoader
         return [$absolute ? '/' . $normalized : $normalized, $isList];
     }
 }
-
-
-
-

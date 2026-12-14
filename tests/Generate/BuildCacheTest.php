@@ -41,7 +41,7 @@ final class BuildCacheTest extends TestCase
                 'about/body.md' => ['size' => 4, 'mtime' => 1700000001, 'names' => []],
                 'blog/hello/body.md' => ['size' => 10, 'mtime' => 1700000000, 'names' => ['note', 'warning']],
             ],
-            $json['divs']
+            $json['divs'],
         );
 
         $reloaded = BuildCache::load($this->path('var'));

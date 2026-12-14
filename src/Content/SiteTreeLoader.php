@@ -108,7 +108,7 @@ final class SiteTreeLoader
                 if ($target === false || $root === false || !Path::isInside($root, $target)) {
                     $this->errors[] = sprintf(
                         'symlink "%s" escapes the content root',
-                        $this->display($childRelative)
+                        $this->display($childRelative),
                     );
                     continue;
                 }
@@ -148,7 +148,7 @@ final class SiteTreeLoader
                     $this->errors[] = sprintf(
                         'Duplicate field "%s" in "%s".',
                         $field->name,
-                        $this->display($relative)
+                        $this->display($relative),
                     );
                     continue;
                 }
@@ -161,7 +161,7 @@ final class SiteTreeLoader
                 $this->errors[] = sprintf(
                     'Duplicate field "%s" in "%s".',
                     $field->name . '.' . $field->lang,
-                    $this->display($relative)
+                    $this->display($relative),
                 );
                 continue;
             }
@@ -208,7 +208,7 @@ final class SiteTreeLoader
                 $this->errors[] = sprintf(
                     'Invalid name "%s": dots are not allowed in field names, use "%s".',
                     $display,
-                    $fixed
+                    $fixed,
                 );
 
                 return null;
@@ -222,7 +222,7 @@ final class SiteTreeLoader
                     $display,
                     $suffix,
                     implode(', ', $this->config->languages),
-                    $fixed
+                    $fixed,
                 );
 
                 return null;
@@ -232,7 +232,7 @@ final class SiteTreeLoader
                 $this->errors[] = sprintf(
                     'Invalid name "%s": dots are not allowed in field names, use "%s".',
                     $display,
-                    $fixed
+                    $fixed,
                 );
 
                 return null;
@@ -243,7 +243,7 @@ final class SiteTreeLoader
                     'Invalid name "%s": "%s" is the default language and keeps the base files, use "%s".',
                     $display,
                     $suffix,
-                    $this->display($this->fixedPath($relative, $base . '.' . $extension))
+                    $this->display($this->fixedPath($relative, $base . '.' . $extension)),
                 );
 
                 return null;
@@ -257,7 +257,7 @@ final class SiteTreeLoader
             $this->errors[] = sprintf(
                 'Field name "%s" is reserved in "%s".',
                 $name,
-                $this->display($relative)
+                $this->display($relative),
             );
 
             return null;
@@ -291,7 +291,7 @@ final class SiteTreeLoader
                 'Directory "%s" is reserved for the language "%s": its pages are built from "<field>.%s.<ext>" files.',
                 $this->display($relative),
                 $first,
-                $first
+                $first,
             );
         }
     }
@@ -354,7 +354,7 @@ final class SiteTreeLoader
                         $this->errors[] = sprintf(
                             'Field name "%s" is reserved in "%s".',
                             $name,
-                            $this->display($directory->relative)
+                            $this->display($directory->relative),
                         );
                         continue;
                     }
@@ -363,7 +363,7 @@ final class SiteTreeLoader
                         $this->errors[] = sprintf(
                             'Duplicate field "%s" in "%s".',
                             $lang === null ? $name : $name . '.' . $lang,
-                            $this->display($directory->relative)
+                            $this->display($directory->relative),
                         );
                         continue;
                     }
@@ -456,7 +456,7 @@ final class SiteTreeLoader
             $pages[] = $page;
         }
 
-        usort($pages, static fn (Page $left, Page $right): int => strcmp($left->path, $right->path));
+        usort($pages, static fn(Page $left, Page $right): int => strcmp($left->path, $right->path));
         sort($skipped, SORT_STRING);
 
         $this->checkForkKeys($pages);
@@ -469,7 +469,7 @@ final class SiteTreeLoader
         if ($pages === []) {
             throw new ForkGenException(sprintf(
                 'No pages found in "%s": no directory matches any route.',
-                $this->config->contentDir
+                $this->config->contentDir,
             ));
         }
 
@@ -677,7 +677,7 @@ final class SiteTreeLoader
                     'Pages "%s" and "%s" share the fork key "%s"; rename one of the directories.',
                     $owners[$key]->url(),
                     $page->url(),
-                    $key
+                    $key,
                 );
                 continue;
             }
@@ -696,7 +696,7 @@ final class SiteTreeLoader
             'Invalid name "%s": %s, use "%s".',
             $this->display($relative),
             $this->reason($name, true),
-            $this->display($this->suggestedPath($relative, $name, true))
+            $this->display($this->suggestedPath($relative, $name, true)),
         );
 
         return false;
@@ -712,7 +712,7 @@ final class SiteTreeLoader
             'Invalid name "%s": %s, use "%s".',
             $this->display($relative),
             $this->reason($name, false),
-            $this->display($this->suggestedPath($relative, $name, false))
+            $this->display($this->suggestedPath($relative, $name, false)),
         );
 
         return false;
@@ -733,7 +733,7 @@ final class SiteTreeLoader
         $this->errors[] = sprintf(
             'Invalid name "%s": it is not in Unicode NFC form, use "%s".',
             $this->display($relative),
-            $this->display($this->fixedPath($relative, $normalized))
+            $this->display($this->fixedPath($relative, $normalized)),
         );
 
         return false;
@@ -819,5 +819,3 @@ final class SiteTreeLoader
         return $relative === '' ? $base : $base . '/' . $relative;
     }
 }
-
-

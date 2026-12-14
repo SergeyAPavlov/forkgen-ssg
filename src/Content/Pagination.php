@@ -23,7 +23,7 @@ final class Pagination
         if ($total < 1) {
             throw new ForkGenException(sprintf(
                 'Invalid pagination: total must be at least 1, got %d.',
-                $total
+                $total,
             ));
         }
 
@@ -31,7 +31,7 @@ final class Pagination
             throw new ForkGenException(sprintf(
                 'Invalid pagination: page %d is outside 1..%d.',
                 $number,
-                $total
+                $total,
             ));
         }
     }

@@ -48,8 +48,7 @@ final class ContentDirectory
         public readonly ?int $count = null,
         public readonly ?string $lang = null,
         public readonly array $translations = [],
-    ) {
-    }
+    ) {}
 
     /**
      * Directory name; the content root has no name. A language version answers with the name

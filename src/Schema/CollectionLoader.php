@@ -197,7 +197,7 @@ final class CollectionLoader
         $errors[] = sprintf(
             'Invalid "group" "%s" in collection "%s": expected "month" or "year".',
             is_scalar($group) ? (string) $group : gettype($group),
-            $name
+            $name,
         );
 
         return null;
@@ -257,7 +257,7 @@ final class CollectionLoader
                 $errors[] = sprintf(
                     'Route "%s" generates collection "%s": "**" is not allowed.',
                     $path,
-                    $collection->name
+                    $collection->name,
                 );
 
                 return;
@@ -277,7 +277,7 @@ final class CollectionLoader
                 $collection->name,
                 $collection->group === null ? '' : sprintf(' with "group: %s"', $collection->group),
                 $expected,
-                $expected === 1 ? '' : 's'
+                $expected === 1 ? '' : 's',
             );
         }
     }

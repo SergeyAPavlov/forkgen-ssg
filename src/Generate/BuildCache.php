@@ -49,8 +49,7 @@ final class BuildCache implements DivCache
         private array $divs,
         private readonly array $loaded,
         private readonly array $loadedDivs,
-    ) {
-    }
+    ) {}
 
     public static function load(string $directory): self
     {
@@ -164,13 +163,13 @@ final class BuildCache implements DivCache
 
         $json = json_encode(
             $data,
-            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
         );
 
         if ($json === false) {
             throw new ForkGenException(sprintf(
                 'Cannot encode the build cache of "%s".',
-                $this->directory
+                $this->directory,
             ));
         }
 

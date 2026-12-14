@@ -96,8 +96,7 @@ final class SiteConfig
         public readonly bool $sitemap = false,
         public readonly array $languages = [],
         public readonly ?string $mockupsDir = null,
-    ) {
-    }
+    ) {}
 
     /**
      * Code of the default language: the first of "languages", null without languages
@@ -283,7 +282,7 @@ final class SiteConfig
         if (!in_array($extension, self::EXTENSIONS, true)) {
             throw new ForkGenException(sprintf(
                 'Site config "%s" must be a .php, .yaml or .yml file.',
-                $file
+                $file,
             ));
         }
 
@@ -341,7 +340,7 @@ final class SiteConfig
         if (!in_array(self::extension($name), self::EXTENSIONS, true)) {
             $errors[] = sprintf(
                 'Invalid "extends" "%s": only ".php", ".yaml" and ".yml" files are allowed.',
-                $name
+                $name,
             );
 
             return null;
@@ -472,7 +471,7 @@ final class SiteConfig
         if (!is_array($value) || !array_is_list($value) || $value === []) {
             $errors[] = sprintf(
                 'Site config "%s" requires a non-empty list of language codes "languages", or no "languages" at all.',
-                $file
+                $file,
             );
 
             return [];
@@ -485,7 +484,7 @@ final class SiteConfig
                 $errors[] = sprintf(
                     'Invalid language code %s in "%s": use lowercase letters like "en" or "pt-br".',
                     is_string($code) ? '"' . $code . '"' : get_debug_type($code),
-                    $file
+                    $file,
                 );
 
                 continue;
@@ -547,7 +546,7 @@ final class SiteConfig
         if (!is_string($value) || trim($value) === '') {
             $errors[] = sprintf(
                 'Site config "%s" requires a non-empty string "base_path"; use "/" for the site root.',
-                $file
+                $file,
             );
 
             return '/';
@@ -594,7 +593,7 @@ final class SiteConfig
             if (preg_match('/^[a-z0-9_.~-]+$/', $segment) !== 1) {
                 return sprintf(
                     'only lowercase letters, digits, "-", "_", "." and "~" are allowed in "%s"',
-                    $segment
+                    $segment,
                 );
             }
         }
@@ -666,7 +665,7 @@ final class SiteConfig
         if ($name === '.' || $name === '..' || preg_match('/^[a-z0-9_.~-]+$/', $name) !== 1) {
             $errors[] = sprintf(
                 'Invalid "assets_dir" name "%s": only lowercase letters, digits, "-", "_", "." and "~" are allowed in a URL segment.',
-                $name
+                $name,
             );
         }
     }
@@ -779,7 +778,7 @@ final class SiteConfig
         return Path::normalize(
             Path::isAbsolute($path)
                 ? $path
-                : $baseDir . DIRECTORY_SEPARATOR . $path
+                : $baseDir . DIRECTORY_SEPARATOR . $path,
         );
     }
 }

@@ -56,7 +56,7 @@ trait TempDirectory
         /** @var SplFileInfo $entry */
         foreach (new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($this->temporaryDirectory, RecursiveDirectoryIterator::SKIP_DOTS),
-            RecursiveIteratorIterator::CHILD_FIRST
+            RecursiveIteratorIterator::CHILD_FIRST,
         ) as $entry) {
             if ($entry->isDir()) {
                 rmdir($entry->getPathname());

@@ -52,17 +52,17 @@ final class MockupCompilerTest extends TestCase
         self::assertSame(
             'Compiled 2 region(s) from 1 mockup(s) into "' . $this->path('site/templates')
                 . '" (created: 2, updated: 0, unchanged: 0).',
-            $report->summary()
+            $report->summary(),
         );
 
         // the markers go away with their lines, the indentation of the body stays
         self::assertSame(
             "<section class=\"hero\">\n  <h1>{{ title|text }}</h1>\n</section>\n",
-            $this->read('site/templates/home/hero.html')
+            $this->read('site/templates/home/hero.html'),
         );
         self::assertSame(
             "<ul>{{ include \"partials/post-item\" }}</ul>\n",
-            $this->read('site/templates/home/posts.html')
+            $this->read('site/templates/home/posts.html'),
         );
     }
 
@@ -111,9 +111,9 @@ final class MockupCompilerTest extends TestCase
                 sprintf(
                     'Stray file "%s" in "%s": no region of "home" produces it (pass --force to write anyway).',
                     $this->path('site/templates/home/hand-made.html'),
-                    $this->path('site/templates/home')
+                    $this->path('site/templates/home'),
                 ),
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
 
@@ -146,7 +146,7 @@ final class MockupCompilerTest extends TestCase
         } catch (ForkGenException $error) {
             self::assertSame(
                 sprintf('Unclosed region "hero" in "%s" (line 1).', $this->path('site/mockups/home.html')),
-                $error->getMessage()
+                $error->getMessage(),
             );
         }
 
@@ -216,7 +216,7 @@ final class MockupCompilerTest extends TestCase
                 $this->path('site/templates/home/posts.html'),
                 $this->path('site/templates/home/hero.html'),
             ],
-            $report->created
+            $report->created,
         );
     }
 
@@ -243,7 +243,7 @@ final class MockupCompilerTest extends TestCase
         self::assertStringContainsString(
             'Would compile 1 region(s) from 1 mockup(s) into "' . $this->path('site/templates')
                 . '" (created: 1, updated: 0, unchanged: 0).',
-            $report->summary()
+            $report->summary(),
         );
         self::assertDirectoryDoesNotExist($this->path('site/templates'));
     }
@@ -264,7 +264,7 @@ final class MockupCompilerTest extends TestCase
         self::assertFalse($report->hasDifferences());
         self::assertSame(
             'Checked 1 region(s) from 1 mockup(s) in "' . $this->path('site/templates') . '": no differences.',
-            $report->summary()
+            $report->summary(),
         );
     }
 
@@ -293,7 +293,7 @@ final class MockupCompilerTest extends TestCase
                 'region' => 'hero',
                 'mockup' => $this->path('site/mockups/home.html'),
             ]],
-            $report->missing
+            $report->missing,
         );
         self::assertSame(
             [[
@@ -301,30 +301,30 @@ final class MockupCompilerTest extends TestCase
                 'region' => 'posts',
                 'mockup' => $this->path('site/mockups/home.html'),
             ]],
-            $report->differs
+            $report->differs,
         );
 
         $summary = $report->summary();
 
         self::assertStringContainsString(
             'Checked 2 region(s) from 1 mockup(s) in "' . $this->path('site/templates') . '": 2 difference(s).',
-            $summary
+            $summary,
         );
         self::assertStringContainsString(
             sprintf(
                 '  missing "%s" (region "hero" of "%s")',
                 $this->path('site/templates/home/hero.html'),
-                $this->path('site/mockups/home.html')
+                $this->path('site/mockups/home.html'),
             ),
-            $summary
+            $summary,
         );
         self::assertStringContainsString(
             sprintf(
                 '  differs "%s" (region "posts" of "%s")',
                 $this->path('site/templates/home/posts.html'),
-                $this->path('site/mockups/home.html')
+                $this->path('site/mockups/home.html'),
             ),
-            $summary
+            $summary,
         );
     }
 
@@ -339,16 +339,16 @@ final class MockupCompilerTest extends TestCase
 
         self::assertSame(
             [['file' => $this->path('site/templates/home/old.html'), 'mockup' => $this->path('site/mockups/home.html')]],
-            $report->unexpected
+            $report->unexpected,
         );
         self::assertTrue($report->hasDifferences());
         self::assertStringContainsString(
             sprintf(
                 '  unexpected "%s" (no region of "%s" produces it)',
                 $this->path('site/templates/home/old.html'),
-                $this->path('site/mockups/home.html')
+                $this->path('site/mockups/home.html'),
             ),
-            $report->summary()
+            $report->summary(),
         );
 
         $forced = $this->compiler()->check($this->path('site/mockups'), force: true);
@@ -370,7 +370,7 @@ final class MockupCompilerTest extends TestCase
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(sprintf(
             'Invalid placeholder "{{ a|raw }}" in "%s".',
-            $this->path('site/templates/home/hero.html')
+            $this->path('site/templates/home/hero.html'),
         ));
 
         $this->compiler()->check($this->path('site/mockups'));
@@ -385,7 +385,7 @@ final class MockupCompilerTest extends TestCase
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(sprintf(
             'Unclosed placeholder in "%s".',
-            $this->path('site/templates/home/hero.html')
+            $this->path('site/templates/home/hero.html'),
         ));
 
         $this->compiler()->check($this->path('site/mockups'));
@@ -426,8 +426,8 @@ final class MockupCompilerTest extends TestCase
     private function names(array $files): array
     {
         return array_map(
-            static fn (string $file): string => pathinfo($file, PATHINFO_FILENAME),
-            $files
+            static fn(string $file): string => pathinfo($file, PATHINFO_FILENAME),
+            $files,
         );
     }
 

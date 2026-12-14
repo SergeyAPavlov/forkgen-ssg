@@ -96,7 +96,7 @@ final class TemplateRenderer
             throw new ForkGenException(sprintf(
                 'Template "%s" was not found in "%s".',
                 $template,
-                $this->config->templatesDir
+                $this->config->templatesDir,
             ));
         }
 
@@ -136,7 +136,7 @@ final class TemplateRenderer
             throw new IncludeRenderException($chain, sprintf(
                 'Include depth exceeded (%d) at "%s".',
                 self::MAX_INCLUDE_DEPTH,
-                $template
+                $template,
             ));
         }
 
@@ -144,7 +144,7 @@ final class TemplateRenderer
         $child = $this->childKey($fork, $name);
 
         $result = $this->forks->fork(
-            fn (): string => $this->renderTemplate($name, self::includeScope($scope), [], $child, $chain, $depth + 1),
+            fn(): string => $this->renderTemplate($name, self::includeScope($scope), [], $child, $chain, $depth + 1),
             $child->id,
             $fork,
         )->result();
@@ -161,7 +161,7 @@ final class TemplateRenderer
 
         throw new IncludeRenderException($chain, $error?->getMessage() ?? sprintf(
             'Include "%s" failed without an error.',
-            $name
+            $name,
         ));
     }
 
@@ -205,7 +205,7 @@ final class TemplateRenderer
             null,
             $scope->pagination,
             $scope->pageUrl,
-            $scope->page
+            $scope->page,
         );
     }
 
@@ -337,7 +337,7 @@ final class TemplateRenderer
                 'Unknown placeholder "%s" in "%s" (known: %s).',
                 $name,
                 $source,
-                implode(', ', [...$known, ...$added])
+                implode(', ', [...$known, ...$added]),
             ));
         }
 

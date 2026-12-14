@@ -92,7 +92,7 @@ final class TreeWatcher
             foreach (new RecursiveIteratorIterator(
                 new RecursiveDirectoryIterator($path, RecursiveDirectoryIterator::SKIP_DOTS),
                 RecursiveIteratorIterator::LEAVES_ONLY,
-                RecursiveIteratorIterator::CATCH_GET_CHILD
+                RecursiveIteratorIterator::CATCH_GET_CHILD,
             ) as $entry) {
                 if (!$entry->isFile()) {
                     continue;

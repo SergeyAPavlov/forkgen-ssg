@@ -24,7 +24,7 @@ final class SubdirectoriesTest extends TestCase
 
         self::assertSame(
             ['blog/hello', 'blog/bye'],
-            $this->relatives(Subdirectories::of($tree, $tree->directory('blog')))
+            $this->relatives(Subdirectories::of($tree, $tree->directory('blog'))),
         );
     }
 
@@ -35,7 +35,7 @@ final class SubdirectoriesTest extends TestCase
         self::assertSame([], $this->relatives(Subdirectories::of($tree, $tree->directory(''))));
         self::assertSame(
             ['_shared/first', '_shared/second'],
-            $this->relatives(Subdirectories::of($tree, $tree->directory('_shared')))
+            $this->relatives(Subdirectories::of($tree, $tree->directory('_shared'))),
         );
     }
 
@@ -45,7 +45,7 @@ final class SubdirectoriesTest extends TestCase
 
         self::assertSame(
             ['_shared/first'],
-            $this->relatives(Subdirectories::of($tree, $tree->directory('_shared')))
+            $this->relatives(Subdirectories::of($tree, $tree->directory('_shared'))),
         );
     }
 
@@ -77,6 +77,6 @@ final class SubdirectoriesTest extends TestCase
      */
     private function relatives(array $directories): array
     {
-        return array_map(static fn (ContentDirectory $directory): string => $directory->relative, $directories);
+        return array_map(static fn(ContentDirectory $directory): string => $directory->relative, $directories);
     }
 }

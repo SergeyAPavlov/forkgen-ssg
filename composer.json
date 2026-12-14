@@ -10,13 +10,17 @@
         "fork-join",
         "site-generator"
     ],
-    "homepage": "https://github.com/SergeyAPavlov/StaticForkJoinGenerator",
+    "homepage": "https://github.com/SergeyAPavlov/static-fork-join",
     "authors": [
         {
             "name": "SergeyAPavlov",
             "homepage": "https://github.com/SergeyAPavlov"
         }
     ],
+    "support": {
+        "issues": "https://github.com/SergeyAPavlov/static-fork-join/issues",
+        "source": "https://github.com/SergeyAPavlov/static-fork-join"
+    },
     "require": {
         "league/commonmark": "^2.4",
         "php": ">=8.1",
@@ -24,6 +28,8 @@
         "symfony/yaml": "^6.4 || ^7.0"
     },
     "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.64",
+        "phpstan/phpstan": "^2.0",
         "phpunit/phpunit": "^10.5"
     },
     "autoload": {
@@ -41,6 +47,9 @@
     ],
     "scripts": {
         "test": "phpunit",
+        "stan": "phpstan analyse --no-progress",
+        "cs": "php-cs-fixer fix --dry-run --diff",
+        "cs:fix": "php-cs-fixer fix",
         "demo": "@php bin/forkgen build --config=site/config.php --clean"
     },
     "config": {

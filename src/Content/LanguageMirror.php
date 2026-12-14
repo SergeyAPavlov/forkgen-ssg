@@ -14,9 +14,7 @@ use ForkGen\Config\SiteConfig;
  */
 final class LanguageMirror
 {
-    public function __construct(private readonly SiteConfig $config)
-    {
-    }
+    public function __construct(private readonly SiteConfig $config) {}
 
     /**
      * A mirror keeps the fields, the assets, the source and the mtime of the directory it

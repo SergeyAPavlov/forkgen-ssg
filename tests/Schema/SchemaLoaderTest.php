@@ -45,7 +45,7 @@ final class SchemaLoaderTest extends TestCase
 
         self::assertSame(
             ['title' => 'ForkGen demo', 'author.name' => 'Sergey', 'author.posts' => 3],
-            $schema->vars
+            $schema->vars,
         );
         self::assertCount(2, $schema->routes);
 
@@ -570,7 +570,7 @@ final class SchemaLoaderTest extends TestCase
     {
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Invalid "page_file" "../404.html" in route "/not-found": only lowercase letters, digits, ".", "-" and "_" are allowed, and the name must start with a lowercase letter or a digit.'
+            'Invalid "page_file" "../404.html" in route "/not-found": only lowercase letters, digits, ".", "-" and "_" are allowed, and the name must start with a lowercase letter or a digit.',
         );
 
         $this->load(<<<'YAML'
@@ -600,7 +600,7 @@ final class SchemaLoaderTest extends TestCase
     {
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Route "/blog": "page_file" cannot be combined with "paginate" (a paginated route writes one directory per page).'
+            'Route "/blog": "page_file" cannot be combined with "paginate" (a paginated route writes one directory per page).',
         );
 
         $this->load(<<<'YAML'
@@ -1026,7 +1026,7 @@ final class SchemaLoaderTest extends TestCase
         self::assertCount(2, $schema->routes);
         self::assertSame(
             ['duplicate route "/blog": the second definition is unreachable'],
-            $schema->warnings
+            $schema->warnings,
         );
     }
 
@@ -1267,7 +1267,7 @@ final class SchemaLoaderTest extends TestCase
     {
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Invalid "group" "week" in collection "archive": expected "month" or "year".'
+            'Invalid "group" "week" in collection "archive": expected "month" or "year".',
         );
 
         $this->load(<<<'YAML'
@@ -1308,7 +1308,7 @@ final class SchemaLoaderTest extends TestCase
     {
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Route "/archive/*" generates collection "archive" with "group: month" and must have 2 wildcard segments.'
+            'Route "/archive/*" generates collection "archive" with "group: month" and must have 2 wildcard segments.',
         );
 
         $this->load(<<<'YAML'
@@ -1347,7 +1347,7 @@ final class SchemaLoaderTest extends TestCase
     {
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Route "/tags/*" generates collection "tags" and must not have "page_file".'
+            'Route "/tags/*" generates collection "tags" and must not have "page_file".',
         );
 
         $this->load(<<<'YAML'
@@ -1368,7 +1368,7 @@ final class SchemaLoaderTest extends TestCase
     {
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Block "posts" of route "/tags/*" has "collection" and "path"; choose one.'
+            'Block "posts" of route "/tags/*" has "collection" and "path"; choose one.',
         );
 
         $this->load(<<<'YAML'

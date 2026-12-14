@@ -23,8 +23,7 @@ final class UrlConverter
     public function __construct(
         private readonly UrlStyle $style = UrlStyle::Absolute,
         private readonly string $basePath = '/',
-    ) {
-    }
+    ) {}
 
     /**
      * Prefix from the page to the site root: "/", "/my-site/" or "../../".

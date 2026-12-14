@@ -90,7 +90,7 @@ final class DevServer
         if (!$this->portAvailable()) {
             $this->error(sprintf(
                 'Port %d is already in use; pass another one with --port.',
-                $this->port
+                $this->port,
             ));
 
             return 1;
@@ -114,7 +114,7 @@ final class DevServer
             'serving %s at http://%s:%d/ (Ctrl+C to stop)',
             $this->config->outputDir,
             self::HOST,
-            $this->port
+            $this->port,
         ));
 
         while (true) {

@@ -392,7 +392,7 @@ final class PageFingerprintTest extends TestCase
                 '/^(    field: tags)(\R)/m',
                 '${1}${2}    values: [' . $values . ']${2}',
                 $routes,
-                1
+                1,
             ) ?? $routes;
         }
 

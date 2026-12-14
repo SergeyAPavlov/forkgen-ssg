@@ -45,12 +45,12 @@ final class SiteConfigTest extends TestCase
         self::assertSame([], $config->env);
         self::assertSame(
             $base . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'post-item.html',
-            $config->templateFile('post-item')
+            $config->templateFile('post-item'),
         );
         self::assertSame(
             $base . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'partials'
                 . DIRECTORY_SEPARATOR . 'list.html',
-            $config->templateFile('partials/list')
+            $config->templateFile('partials/list'),
         );
     }
 
@@ -294,7 +294,7 @@ final class SiteConfigTest extends TestCase
         self::assertTrue($config->incremental);
         self::assertSame(
             dirname((string) realpath($file)) . DIRECTORY_SEPARATOR . 'cache',
-            $config->cacheDirectory()
+            $config->cacheDirectory(),
         );
     }
 
@@ -571,7 +571,7 @@ final class SiteConfigTest extends TestCase
                 self::assertStringContainsString(
                     '"base_path" requires "url_style: absolute"',
                     $error->getMessage(),
-                    $style
+                    $style,
                 );
             }
         }
@@ -613,7 +613,7 @@ final class SiteConfigTest extends TestCase
                 self::assertStringContainsString(
                     sprintf('Invalid "assets_dir" name "%s"', $name),
                     $error->getMessage(),
-                    $name
+                    $name,
                 );
             }
         }
@@ -660,7 +660,7 @@ final class SiteConfigTest extends TestCase
                 self::assertStringContainsString(
                     'requires a non-empty list of language codes "languages"',
                     $error->getMessage(),
-                    $line
+                    $line,
                 );
             }
         }
@@ -683,7 +683,7 @@ final class SiteConfigTest extends TestCase
                 self::assertStringContainsString(
                     sprintf('Invalid language code "%s"', $code),
                     $error->getMessage(),
-                    $code
+                    $code,
                 );
             }
         }
@@ -785,7 +785,7 @@ final class SiteConfigTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Invalid "extends" "sub/config.common.php": use a file name in the config directory, not a path.'
+            'Invalid "extends" "sub/config.common.php": use a file name in the config directory, not a path.',
         );
 
         SiteConfig::fromFile($file);
@@ -800,7 +800,7 @@ final class SiteConfigTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            'Invalid "extends" "config.common.txt": only ".php", ".yaml" and ".yml" files are allowed.'
+            'Invalid "extends" "config.common.txt": only ".php", ".yaml" and ".yml" files are allowed.',
         );
 
         SiteConfig::fromFile($file);
@@ -1029,7 +1029,7 @@ final class SiteConfigTest extends TestCase
             $this->path('content'),
             $this->path('templates'),
             $this->path('build'),
-            ["'mockups_dir' => 'mockups',"]
+            ["'mockups_dir' => 'mockups',"],
         );
 
         $config = SiteConfig::fromFile($file);
@@ -1045,7 +1045,7 @@ final class SiteConfigTest extends TestCase
         $file = $this->writeConfig(
             $this->path('content'),
             $this->path('templates'),
-            $this->path('build')
+            $this->path('build'),
         );
 
         self::assertNull(SiteConfig::fromFile($file)->mockupsDir);
@@ -1055,7 +1055,7 @@ final class SiteConfigTest extends TestCase
             $this->path('content'),
             $this->path('templates'),
             $this->path('build'),
-            ["'mockups_dir' => 'missing/mockups',"]
+            ["'mockups_dir' => 'missing/mockups',"],
         );
 
         self::assertSame($this->path('missing/mockups'), SiteConfig::fromFile($file)->mockupsDir);
@@ -1070,12 +1070,12 @@ final class SiteConfigTest extends TestCase
             $this->path('content'),
             $this->path('templates'),
             $this->path('build'),
-            ["'mockups_dir' => 42,"]
+            ["'mockups_dir' => 42,"],
         );
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(
-            sprintf('Site config "%s" requires a non-empty string "mockups_dir".', $file)
+            sprintf('Site config "%s" requires a non-empty string "mockups_dir".', $file),
         );
 
         SiteConfig::fromFile($file);
@@ -1094,7 +1094,7 @@ final class SiteConfigTest extends TestCase
             $this->path('content'),
             $templates,
             $this->path('build'),
-            ["'mockups_dir' => " . var_export($templates, true) . ',']
+            ["'mockups_dir' => " . var_export($templates, true) . ','],
         );
 
         $this->expectException(ForkGenException::class);
@@ -1112,7 +1112,7 @@ final class SiteConfigTest extends TestCase
             $this->path('content'),
             $this->path('templates'),
             $this->path('build'),
-            ["'mockups_dir' => 'build/mockups',"]
+            ["'mockups_dir' => 'build/mockups',"],
         );
 
         $this->expectException(ForkGenException::class);
@@ -1130,7 +1130,7 @@ final class SiteConfigTest extends TestCase
             $content,
             $this->path('templates'),
             $this->path('build'),
-            ["'mockups_dir' => 'content/mockups',"]
+            ["'mockups_dir' => 'content/mockups',"],
         );
 
         $this->expectException(ForkGenException::class);
