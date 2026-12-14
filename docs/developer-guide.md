@@ -134,6 +134,8 @@ real work.
   deliberately broken cases).
 - Tests assert error messages verbatim (per §12.3), so any wording change must also update
   the test and the message catalog.
+- `tests/Docs/MarkdownLinksTest.php` checks every relative link and anchor of the tracked
+  `*.md` files against the exact file name case (GitHub is case sensitive, Windows is not).
 - Before a commit: `composer test` and `composer demo` (build the demo site).
 
 ## 8. How to add functionality

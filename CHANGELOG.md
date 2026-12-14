@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- PHPUnit test of the documentation links (`tests/Docs/MarkdownLinksTest.php`): every relative
+  link and anchor of a tracked `*.md` file is checked against the exact file name case.
+
 ## [1.2.0] - 2026-12-12
 
 First public release.

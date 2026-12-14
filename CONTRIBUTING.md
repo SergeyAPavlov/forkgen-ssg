@@ -45,4 +45,7 @@ entry in `CHANGELOG.md` under `Unreleased`; `README.md`/`README.ru.md` and the g
 
 Every behaviour change needs a test in `tests/`. CI runs the suite on PHP 8.1–8.4, so do not
 use syntax or functions newer than PHP 8.1. Error messages are asserted verbatim, so a wording
-change must also update the tests and the message catalog of spec section 12.3.
+change must also update the tests and the message catalog of spec section 12.3. The suite also
+checks the relative links and anchors of the Markdown documentation against the exact file name
+case, so a renamed page must be reflected in the links of `README.md`, `README.ru.md` and the
+guides.
