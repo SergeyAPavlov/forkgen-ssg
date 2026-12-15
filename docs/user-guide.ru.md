@@ -22,9 +22,12 @@ composer install
 ## 2. Команды
 
 ```bash
-php bin/forkgen build [--config=site/config.php] [--clean] [--now=2026-01-01T00:00:00Z]
-php bin/forkgen serve [--config=site/config.php] [--port=8000] [--now=...]
+php bin/forkgen build [--config=site/config.php] [--clean] [--no-incremental]
+        [--output-dir=DIR] [--base-path=PATH] [--url-style=STYLE] [--now=ISO-8601]
+php bin/forkgen serve [--config=site/config.php] [--port=8000] [--output-dir=DIR]
+        [--url-style=STYLE] [--now=ISO-8601]
 php bin/forkgen mockups [--config=site/config.php] [--check] [--dry-run] [--force]
+        [--mockups-dir=DIR]
 php bin/forkgen help
 php bin/forkgen --version
 ```
@@ -36,17 +39,27 @@ php bin/forkgen --version
 | `mockups` | собрать шаблоны блоков из регионов мокапов (раздел 29 спецификации) |
 | `--config=PATH` | файл конфига (по умолчанию `site/config.php`) |
 | `--clean` | стереть `output_dir` и кэш перед сборкой (только `build`) |
+| `--no-incremental` | пересобрать все страницы, сохранив файл кэша (только `build`) |
+| `--output-dir=DIR` | каталог вывода, переопределяет `output_dir`, от текущего каталога (`build` и `serve`) |
+| `--base-path=PATH` | URL-префикс сайта, переопределяет `base_path` (только `build`) |
+| `--url-style=STYLE` | `absolute`, `relative` или `file`, переопределяет `url_style` (`build` и `serve`) |
 | `--now=VALUE` | зафиксировать «сейчас», ISO-8601, для воспроизводимой сборки |
 | `--port=N` | порт dev-сервера, 1–65535, по умолчанию 8000 (только `serve`) |
+| `--mockups-dir=DIR` | каталог мокапов вместо `mockups_dir`, от текущего каталога (только `mockups`) |
 | `--check` | сверить `templates_dir` с мокапами, ничего не записывая (только `mockups`) |
 | `--dry-run` | напечатать план компиляции, ничего не записывая (только `mockups`) |
 | `--force` | писать рядом с файлами, которых не породил ни один регион (только `mockups`) |
-| `--mockups-dir=DIR` | каталог мокапов вместо `mockups_dir`, от текущего каталога (только `mockups`) |
 
 Отчёт печатается в stdout, ошибки — в stderr с префиксом `forkgen: `. Коды выхода: `0` —
 всё собрано, `1` — ошибка конфига/схемы/сборки (и расхождение мокапов для `mockups
 --check`), `2` — ошибка CLI (неизвестная команда или опция, неверный `--now`/`--port`,
 незаданный каталог мокапов).
+
+Переопределения заменяют одноимённые ключи конфига до его валидации, поэтому к ним
+применяются обычные правила: сочетание, которое конфиг отверг бы (`--base-path` вместе с
+`url_style: relative`), — ошибка конфига с кодом `1`, а битое значение — ошибка CLI с кодом
+`2`. Набор закрытый (общего `--set` нет), а `--output-dir` считается от текущего каталога, а
+не от файла конфига.
 
 ## 3. Минимальный сайт
 
@@ -112,6 +125,7 @@ php bin/forkgen build --config=site/config.php
 
 | Ключ | Обяз. | Смысл |
 |---|---|---|
+| `extends` | нет | файл-родитель конфига в том же каталоге: имя файла, а не путь |
 | `content_dir` | да | корень дерева контента |
 | `templates_dir` | да | каталог шаблонов блоков |
 | `output_dir` | да | каталог сборки (создаётся) |
@@ -134,16 +148,45 @@ return [
     'templates_dir' => __DIR__ . '/templates',
     'output_dir'    => dirname(__DIR__) . '/build',
     'assets_dir'    => __DIR__ . '/static',
-    'mockups_dir'   => __DIR__ . '/mockups',
     'incremental'   => true,
     'sitemap'       => true,
     'languages'     => ['ru'],
 ];
 ```
 
+Файл можно разделить ключом `extends`: он называет файл-родитель **в том же каталоге**, а
+ключи ребёнка побеждают по одному — поэтому черновая сборка может переиспользовать общие
+настройки:
+
+```php
+// site/config.php — черновая сборка поверх config.common.php
+return [
+    'extends'    => 'config.common.php',
+    'output_dir' => dirname(__DIR__) . '/build-preview',
+];
+```
+
+Те же ключи можно держать в `config.yaml` или `config.yml`: расширение выбирает формат, ключи
+и сообщения одинаковы, а пути всё равно считаются от файла, поэтому `__DIR__` не нужен.
+Цепочка может смешивать форматы, потому что расширение решает, как читать файл:
+
+```yaml
+# site/config.yaml
+content_dir: content
+templates_dir: templates
+output_dir: ../build
+incremental: true
+```
+
 Правила и инварианты:
 
 - Неизвестный ключ — ошибка (`Unknown config key "…"`).
+- Расширение выбирает формат: `.php` возвращает массив, `.yaml`/`.yml` читается строго
+  (булевы YAML 1.2: `yes` и `on` остаются строками и падают на проверке булева); другое
+  расширение — ошибка (`Site config "<file>" must be a .php, .yaml or .yml file.`).
+- `extends` — имя файла в каталоге конфига (`sub/base.php` и `base.txt` — ошибки); цепочки
+  любой длины допустимы, цикл — ошибка. Родитель загружается первым, а ребёнок заменяет его
+  ключи по одному: списки вроде `env` и `languages` заменяются целиком, а не дописываются.
 - `content_dir` и `templates_dir` должны существовать; `output_dir` и `cache_dir`
   создаются.
 - `output_dir` не может лежать внутри источников, источники — внутри `output_dir`,
@@ -312,7 +355,10 @@ Captures нет: захваченные сегменты в шаблон не п
 атрибутов (`href`, `alt`, `datetime`) и `<title>`. Других фильтров нет; `{{ a|raw }}`,
 `{{ }}`, `{{ a b }}` — ошибка. Условий, циклов и выражений в шаблонах нет. Неизвестное имя —
 ошибка с перечнем доступных. Партиалы подключаются через
-`{{ include "partials/site-head" }}` (рендерятся дочерним форком страницы).
+`{{ include "partials/site-head" }}` (рендерятся дочерним форком страницы); у include нет
+собственных полей и аргументов, вложенность — до 16 уровней, а цикл или отсутствующий
+шаблон валят страницу — каждый `.html`-шаблон сканируется при валидации, поэтому битый
+include сообщается до сборки.
 
 ### 7.2 Встроенные значения (закрытый набор)
 
@@ -535,8 +581,3 @@ warnings:
 к странице — она попадает в `failed`, остальные пишутся (код 1). `skipped` перечисляет
 причины (`no route`, `unchanged`, `uses now`), `warnings` — нефатальные предупреждения.
 Полный каталог сообщений — §12.3 спеки.
-
-
-
-
-

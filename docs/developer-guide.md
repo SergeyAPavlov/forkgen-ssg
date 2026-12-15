@@ -11,19 +11,20 @@ about the layers above it.
 
 ```
 bin/forkgen                  CLI entry point, finds the autoloader
-src/Console/Application.php  build/serve/help/version, option parsing, exit codes 0/1/2
+src/Console/Application.php  build/serve/mockups/help/version, option parsing, exit codes 0/1/2
 src/Config/                  SiteConfig (config loading/validation), UrlStyle
 src/Schema/                  SchemaLoader, CollectionLoader, BlockLoader, Schema, Route,
                              BlockDefinition, Collection
 src/Content/                 SiteTreeLoader, SiteTree, ContentDirectory, CollectionIndex,
                              Page, Pagination, Markdown, FieldResolver, FieldScope,
                              FieldFile, FieldNames, SourcePath, Subdirectories, DivCache,
-                             UrlConverter, CanonicalUrl, LanguageMirror
+                             UrlConverter, CanonicalUrl, LanguageMirror, Mockup
 src/Render/                  TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                              BlockRenderException, IncludeRenderException
-src/Generate/                SiteGenerator, PageFingerprint, BuildCache, BuildReport, Sitemap
+src/Generate/                SiteGenerator, PageFingerprint, BuildCache, BuildReport, Sitemap,
+                             MockupCompiler, MockupReport
 src/Serve/                   DevServer, TreeWatcher
-src/Support/                 Path (path containment via realpath)
+src/Support/                 Path (path containment via realpath), Transliteration
 src/Exceptions/              ForkGenException (base exception)
 ```
 
@@ -53,8 +54,9 @@ real work.
 
 ## 3. Responsibilities of key classes
 
-- **`SiteConfig`** — reads `config.php`, validates keys and location invariants, normalizes
-  `base_path`/`url_style`, resolves paths against the config directory.
+- **`SiteConfig`** — reads a `.php` or YAML config and its `extends` chain, validates keys and
+  location invariants, normalizes `base_path`/`url_style`, resolves paths against the config
+  directory.
 - **`SchemaLoader`** — parses `routes.yaml`, collects schema errors. Collections live in
   `CollectionLoader`, blocks in `BlockLoader`; both push errors into a shared list by
   reference.
@@ -71,17 +73,20 @@ real work.
 - **`PageFingerprint`/`BuildCache`** — incremental builds; `BuildCache` also keeps the fenced
   div name cache (the `divs` section).
 - **`DevServer`/`TreeWatcher`** — dev mode: `php -S` as a child process + change polling.
+- **`MockupCompiler`/`MockupReport`** — the `mockups` command: cuts the regions of
+  `mockups/<name>.html` into `templates/<name>/<region>.html`, compares the tree for `--check`
+  and prints the plan for `--dry-run`.
 
 ## 4. Code conventions
 
-- `declare(strict_types=1)`, PSR-12, `final` classes, `readonly` properties.
+- `declare(strict_types=1)`, PER-CS 2.0, `final` classes, `readonly` properties.
 - Exceptions extend `ForkGenException`.
 - Full types plus `list<…>` PHPDoc; `composer stan` (PHPStan level 8 over `src`) is clean
   (0 findings).
 - Error messages follow the catalog of spec section 12.3 verbatim; tests assert them
   word-for-word.
-- The version lives in three places (`Application::VERSION`, `composer.json`, README); the
-  first two are checked by `ApplicationTest::testVersionMatchesComposerJson`.
+- The version lives in `Application::VERSION`, `composer.json`, the README and the guide
+  headers; the first two are checked by `ApplicationTest::testVersionMatchesComposerJson`.
 - The spec is the source of truth: when code and spec disagree, fix the spec first, then the
   code.
 - `docs/spec.md` is in Russian; commits, code, comments, tests, program messages and the
@@ -108,6 +113,9 @@ real work.
   conversion happens only in `FieldResolver` at the render boundary.
 - **Content-based incremental builds**, not mtime: the key is a SHA-256 over the page
   material, the cache does not travel between machines.
+- **A mockup is a design reference, not a layout**: `forkgen mockups` is a separate command
+  that writes into `templates_dir`, and `build` never reads the mockups, so a compiled
+  template is seen by the next build only.
 
 ## 6. Limitations (deliberate)
 
@@ -157,8 +165,6 @@ real work.
   (0 findings).
 - `composer cs` checks the code style with php-cs-fixer (PER-CS 2.0, `.php-cs-fixer.dist.php`);
   `composer cs:fix` applies it.
-- The core is ≈8 300 lines in 46 types (44 classes, 1 enum, 1 interface); average method
-  complexity ≈4.3; after the decomposition the peak class CCN is 104 (`SiteTreeLoader`),
-  the rest in the "yellow zone" or higher.
-- The comparison with Hugo and Jekyll is in [`../COMPARISON.md`](../COMPARISON.md).
+- The comparison with Hugo and Jekyll, including the size of the core and the test suite, is
+  in [`../COMPARISON.md`](../COMPARISON.md).
 

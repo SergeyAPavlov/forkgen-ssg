@@ -25,7 +25,8 @@ Issues and pull requests are welcome.
 5. Commit, push and open a pull request.
 
 The code, comments, tests, program messages and the English documentation are written in
-English; `docs/spec.md`, `COMPARISON.md` and `README.ru.md` are written in Russian. Commit
+English; `docs/spec.md`, `COMPARISON.md`, `README.ru.md` and the Russian guides
+(`docs/user-guide.ru.md`, `docs/developer-guide.ru.md`) are written in Russian. Commit
 messages are in English.
 
 ## Code style

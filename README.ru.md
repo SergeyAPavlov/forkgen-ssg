@@ -35,6 +35,17 @@
 > дизайн-референс, а не макет страницы.
 > Полная спецификация — в [docs/spec.md](docs/spec.md) (на русском).
 
+## Документация
+
+- [docs/spec.md](docs/spec.md) — полная спецификация (на русском).
+- [docs/user-guide.md](docs/user-guide.md) — как собрать сайт, не трогая код;
+  [docs/user-guide.ru.md](docs/user-guide.ru.md) — то же на русском.
+- [docs/developer-guide.md](docs/developer-guide.md) — устройство кода, решения и ограничения;
+  [docs/developer-guide.ru.md](docs/developer-guide.ru.md) — то же на русском.
+- [README.md](README.md) — этот README на английском.
+- [COMPARISON.md](COMPARISON.md) — сравнение с Hugo и Jekyll.
+- [CHANGELOG.md](CHANGELOG.md) — история релизов.
+
 ## Как это работает
 
 1. Каталог дерева контента — это страница: `content/blog/hello/` становится `/blog/hello/`.
@@ -92,8 +103,8 @@ php bin/forkgen help
 composer demo                                    # build --config=site/config.php --clean
 ```
 
-Запустите обычную сборку дважды: второй прогон напечатает `Built 0 of 18 page(s) (forks: 0,
-reused: 18)` и ничего не запишет.
+Запустите обычную сборку дважды: второй прогон напечатает `Built 0 of 18 page(s) in … s
+(forks: 0, reused: 18)` и ничего не запишет.
 
 Отчёт идёт в stdout, ошибки — в stderr с префиксом `forkgen: `. Коды выхода: `0` — всё
 собрано, `1` — ошибка конфига, схемы или сборки (и расхождение мокапов для `mockups
@@ -559,21 +570,25 @@ warnings:
 
 ```
 bin/forkgen                 точка входа CLI
-src/Console/Application.php build/help/version, опции (--clean, --now, переопределения), коды выхода
+src/Console/Application.php build/serve/mockups/help/version, опции, коды выхода
 src/Config/                 SiteConfig (загрузка, проверка путей и ссылок), UrlStyle
 src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefinition,
                             Collection
 src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, CollectionIndex,
-                            Page, Markdown, FieldResolver, UrlConverter, CanonicalUrl
+                            Page, Markdown, FieldResolver, UrlConverter, CanonicalUrl,
+                            Mockup
 src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                             BlockRenderException, IncludeRenderException
 src/Generate/               SiteGenerator (форки, ассеты, sitemap, кэш, --clean),
-                            PageFingerprint, BuildCache, BuildReport, Sitemap
+                            PageFingerprint, BuildCache, BuildReport, Sitemap,
+                            MockupCompiler, MockupReport
 src/Serve/                  DevServer (php -S + цикл пересборки), TreeWatcher (опрос снимка)
+src/Support/                Path (вложенность путей через realpath), Transliteration
+src/Exceptions/             ForkGenException (базовое исключение)
 site/                       демо-сайт: конфиг, routes.yaml, контент, шаблоны, static
 tests/                      PHPUnit-тесты и fixture-сайты (tests/Fixtures)
-docs/spec.md                модель контента, схема маршрутов, коллекции, ссылки, dev-сервер,
-                            SEO и инкрементальная сборка
+docs/spec.md                модель контента, схема маршрутов, коллекции, ссылки, мокапы,
+                            dev-сервер, SEO и инкрементальная сборка
 phpstan.neon.dist           конфигурация PHPStan уровня 8
 .php-cs-fixer.dist.php      конфигурация php-cs-fixer (PER-CS 2.0)
 ```
@@ -586,54 +601,6 @@ composer stan   # PHPStan уровня 8 по src/
 composer cs     # php-cs-fixer, PER-CS 2.0 (dry run)
 composer demo   # сборка демо-сайта из site/
 ```
-
-## Roadmap
-
-1.2 завершён (`docs/spec.md`, раздел 29): мокапы в шаблоны блоков. Мокап размечает регионы
-комментариями `<!-- #region имя -->`; `forkgen mockups` пишет их тела в
-`templates/<мокап>/<регион>.html`, `--check` падает на расхождении, а `--dry-run` печатает
-план. Модель сборки не тронута: страница остаётся плоской конкатенацией блоков, а всё, что
-в мокапе вне регионов, отбрасывается.
-
-0.9 завершён (`docs/spec.md`, раздел 27): языковые версии. `'languages' => ['ru', 'en']`
-называет коды, первый — язык по умолчанию; `title.en.md` переводит поле, и каждый каталог с
-переводом получает зеркало под своим префиксом (`/en/blog/hello/`) со своим выходным файлом,
-копией ассетов и форк-ключом. `page.lang`/`site.lang` пишут `<html lang>`,
-`page.alternate.<code>` связывает версии одной страницы для переключателя и `hreflang`, а
-отсутствующий перевод падает на базовый файл.
-
-0.8 завершён (`docs/spec.md`, раздел 26): коллекции по значению поля. Ключ `collections`
-называет роут-источник и поле (`tags`, `date`); роут с `collection` получает по странице на
-значение (`/tags/php/`, `/archive/2026/01/` при `group: month`), его блоки повторяют записи со
-значением, а `page.value`, `dir.value`, `dir.count` раскрывают значение. Значения живут в
-обычных файлах контента (`tags.md`), поэтому каталог контента для виртуальной страницы не
-создаётся.
-
-0.7 завершён (`docs/spec.md`, раздел 25): индекс fenced div'ов markdown-полей кэшируется,
-поэтому вторая сборка валидирует поля без повторного разбора.
-
-0.6 завершён (`docs/spec.md`, раздел 24): SEO-файлы. Роут может задать имя своего выходного
-файла через `page_file` (`404.html`, `feed.xml`), `page.url` строит абсолютный канонический URL
-из `base_url` и `base_path`, а `'sitemap' => true` пишет `sitemap.xml` в порядке модели. В
-sitemap нет `<lastmod>` намеренно: mtime не воспроизводится после клона.
-
-0.5 завершён (`docs/spec.md`, раздел 23): сервер разработки. `forkgen serve` собирает сайт
-инкрементально, раздаёт `output_dir` через `php -S 127.0.0.1:8000` и пересобирает при изменении
-файла-источника; значения allowlist `env` входят в инкрементальный ключ содержимого.
-
-0.4 завершён (`docs/spec.md`, раздел 22): адресация ссылок. Модель хранит канонические URL, а
-`url_style` записывает их как пути от корня сайта (`absolute`), ссылки относительно страницы
-(`relative`) или ссылки, готовые для `file://` (`file`); `base_path` обслуживает сборку ниже
-корня домена. `page.base`, `page.index` и `site.assets_url` строят ссылки, валидные в любом
-режиме, а смена режима пересобирает каждую страницу.
-
-Ранее: 0.3 — коллекции и пагинация (`paginate`, `repeat: page`,
-`page.number`/`page.total`), вложенные форки (`{{ include "partials/site-head" }}` рендерит
-дочерний форк) и инкрементальная сборка (`incremental`, `cache_dir`, `reused`).
-
-Пока не планируется: `<lastmod>` и разбиение sitemap, плагины и события, минификация ассетов и
-хэшированные имена файлов, составная адресация (`file.item`), вложенные повторители,
-percent-encoded URL, live reload. Роут с `page_file` никогда не получает языковые версии.
 
 ## Участие
 

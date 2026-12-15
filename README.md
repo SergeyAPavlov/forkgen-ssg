@@ -100,7 +100,7 @@ php bin/forkgen help
 composer demo                                    # build --config=site/config.php --clean
 ```
 
-Run the plain build twice: the second run prints `Built 0 of 18 page(s) (forks: 0,
+Run the plain build twice: the second run prints `Built 0 of 18 page(s) in … s (forks: 0,
 reused: 18)` and writes nothing.
 
 The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes:
@@ -578,21 +578,25 @@ schema warnings go under `warnings`. The `reused: N` part appears only when
 
 ```
 bin/forkgen                 CLI entry point
-src/Console/Application.php build/help/version, options (--clean, --now, overrides), exit codes
+src/Console/Application.php build/serve/mockups/help/version, options, exit codes
 src/Config/                 SiteConfig (loading, path and link validation), UrlStyle
 src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefinition,
                             Collection
 src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, CollectionIndex,
-                            Page, Markdown, FieldResolver, UrlConverter, CanonicalUrl
+                            Page, Markdown, FieldResolver, UrlConverter, CanonicalUrl,
+                            Mockup
 src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                             BlockRenderException, IncludeRenderException
 src/Generate/               SiteGenerator (forks, assets, sitemap, cache, --clean),
-                            PageFingerprint, BuildCache, BuildReport, Sitemap
+                            PageFingerprint, BuildCache, BuildReport, Sitemap,
+                            MockupCompiler, MockupReport
 src/Serve/                  DevServer (php -S + rebuild loop), TreeWatcher (polling snapshot)
+src/Support/                Path (realpath containment), Transliteration
+src/Exceptions/             ForkGenException (base exception)
 site/                       demo site: config, routes.yaml, content, templates, static
 tests/                      PHPUnit tests and fixture sites (tests/Fixtures)
-docs/spec.md                content model, routing schema, collections, links, dev server,
-                            SEO and incremental builds
+docs/spec.md                content model, routing schema, collections, links, mockups,
+                            dev server, SEO and incremental builds
 phpstan.neon.dist           PHPStan level 8 configuration
 .php-cs-fixer.dist.php      php-cs-fixer configuration (PER-CS 2.0)
 ```
@@ -605,53 +609,6 @@ composer stan   # PHPStan level 8 over src/
 composer cs     # php-cs-fixer, PER-CS 2.0 (dry run)
 composer demo   # build the demo site from site/
 ```
-
-## Roadmap
-
-1.2 is complete (`docs/spec.md`, section 29): mockups to block templates. A mockup marks
-regions with `<!-- #region name -->` comments; `forkgen mockups` writes their bodies to
-`templates/<mockup>/<region>.html`, `--check` fails on drift and `--dry-run` prints the plan.
-The build model is untouched — a page stays a flat concatenation of blocks, and the mockup is
-dropped outside its regions.
-
-0.9 is complete (`docs/spec.md`, section 27): language versions. `'languages' => ['ru', 'en']`
-names the codes, the first one being the default language; `title.en.md` translates a field,
-and every directory with a translation gets a mirror under its prefix (`/en/blog/hello/`) with
-its own output file, assets copy and fork key. `page.lang`/`site.lang` write `<html lang>`,
-`page.alternate.<code>` links the versions of one page for a switcher and `hreflang`, and a
-missing translation falls back to the base file.
-
-0.8 is complete (`docs/spec.md`, section 26): collections by field value. A `collections` key
-names a source route and a field (`tags`, `date`); a route with `collection` gets one page per
-value (`/tags/php/`, `/archive/2026/01/` with `group: month`), its blocks repeat the records
-that carry the value, and `page.value`, `dir.value`, `dir.count` expose the value. Values live
-in ordinary content files (`tags.md`), so no content directory is generated for a virtual page.
-
-0.7 is complete (`docs/spec.md`, section 25): the fenced div index of markdown fields is
-cached, so a second build validates fields without re-parsing.
-
-0.6 is complete (`docs/spec.md`, section 24): SEO files. A route can name its output file with
-`page_file` (`404.html`, `feed.xml`), `page.url` builds the absolute canonical URL from
-`base_url` and `base_path`, and `'sitemap' => true` writes `sitemap.xml` in model order. The
-sitemap has no `<lastmod>` on purpose: mtime is not reproducible after a clone.
-
-0.5 is complete (`docs/spec.md`, section 23): the development server. `forkgen serve` builds
-the site incrementally, serves `output_dir` with `php -S 127.0.0.1:8000` and rebuilds when a
-source file changes; the values of the `env` allowlist are part of the incremental content key.
-
-0.4 is complete (`docs/spec.md`, section 22): link addressing. The model keeps canonical
-URLs, and `url_style` writes them as site-root paths (`absolute`), page-relative links
-(`relative`) or `file://`-ready links (`file`); `base_path` handles a build deployed below
-the domain root. `page.base`, `page.index` and `site.assets_url` build links that stay valid
-in every mode, and switching a mode rebuilds every page.
-
-Earlier: 0.3 — collections and pagination (`paginate`, `repeat: page`,
-`page.number`/`page.total`), nested forks (`{{ include "partials/site-head" }}` renders a
-child fork) and incremental builds (`incremental`, `cache_dir`, `reused`).
-
-Not planned yet: `<lastmod>` and sitemap splitting, plugins and events, asset minification
-and hashed filenames, composite addressing (`file.item`), nested repeaters, percent-encoded
-URLs, live reload. A route with `page_file` never gets language versions.
 
 ## Contributing
 

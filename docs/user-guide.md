@@ -22,9 +22,12 @@ composer install
 ## 2. Commands
 
 ```bash
-php bin/forkgen build [--config=site/config.php] [--clean] [--now=2026-01-01T00:00:00Z]
-php bin/forkgen serve [--config=site/config.php] [--port=8000] [--now=...]
+php bin/forkgen build [--config=site/config.php] [--clean] [--no-incremental]
+        [--output-dir=DIR] [--base-path=PATH] [--url-style=STYLE] [--now=ISO-8601]
+php bin/forkgen serve [--config=site/config.php] [--port=8000] [--output-dir=DIR]
+        [--url-style=STYLE] [--now=ISO-8601]
 php bin/forkgen mockups [--config=site/config.php] [--check] [--dry-run] [--force]
+        [--mockups-dir=DIR]
 php bin/forkgen help
 php bin/forkgen --version
 ```
@@ -36,17 +39,27 @@ php bin/forkgen --version
 | `mockups` | compile block templates from the regions of the mockups (specification, section 29) |
 | `--config=PATH` | config file (default `site/config.php`) |
 | `--clean` | wipe `output_dir` and the cache before the build (build only) |
+| `--no-incremental` | rebuild every page, keeping the cache file for a later build (build only) |
+| `--output-dir=DIR` | output directory, overrides `output_dir`, relative to cwd (build and serve) |
+| `--base-path=PATH` | URL prefix of the site, overrides `base_path` (build only) |
+| `--url-style=STYLE` | `absolute`, `relative` or `file`, overrides `url_style` (build and serve) |
 | `--now=VALUE` | freeze "now", ISO-8601, for a reproducible build |
 | `--port=N` | dev-server port, 1–65535, default 8000 (serve only) |
+| `--mockups-dir=DIR` | mockups directory instead of `mockups_dir`, relative to cwd (mockups only) |
 | `--check` | compare `templates_dir` with the mockups, write nothing (mockups only) |
 | `--dry-run` | print the plan, write nothing (mockups only) |
 | `--force` | write next to files no region produces (mockups only) |
-| `--mockups-dir=DIR` | mockups directory instead of `mockups_dir`, relative to cwd (mockups only) |
 
 The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes: `0` —
 everything built, `1` — config/schema/build error (and mockup drift for `mockups --check`),
 `2` — CLI error (unknown command or option, an invalid `--now`/`--port`, an unconfigured
 mockups directory).
+
+The overrides replace the config keys of the same name before the config is validated, so the
+usual rules apply to them: a combination the config would reject (`--base-path` together with
+`url_style: relative`) is a config error, exit code `1`, while a malformed value is a CLI error,
+exit code `2`. The set is closed — there is no generic `--set` — and `--output-dir` is relative
+to the current directory, not to the config file.
 
 ## 3. A minimal site
 
@@ -112,6 +125,7 @@ The file returns an array. Relative paths are resolved against the directory of 
 
 | Key | Req. | Meaning |
 |---|---|---|
+| `extends` | no | parent config file in the same directory: a file name, not a path |
 | `content_dir` | yes | root of the content tree |
 | `templates_dir` | yes | directory of block templates |
 | `output_dir` | yes | build directory (created) |
@@ -134,16 +148,45 @@ return [
     'templates_dir' => __DIR__ . '/templates',
     'output_dir'    => dirname(__DIR__) . '/build',
     'assets_dir'    => __DIR__ . '/static',
-    'mockups_dir'   => __DIR__ . '/mockups',
     'incremental'   => true,
     'sitemap'       => true,
     'languages'     => ['ru'],
 ];
 ```
 
+The file can be split with `extends`: the key names a parent file **in the same directory** and
+the keys of the child win key by key, so a preview build can reuse the shared settings:
+
+```php
+// site/config.php — a draft build on top of config.common.php
+return [
+    'extends'    => 'config.common.php',
+    'output_dir' => dirname(__DIR__) . '/build-preview',
+];
+```
+
+The same keys can live in `config.yaml` or `config.yml`: the extension picks the format, the
+keys and the messages are identical, and paths are relative to the file either way, so `__DIR__`
+is not needed. A chain may mix the formats, because the extension decides how a file is read:
+
+```yaml
+# site/config.yaml
+content_dir: content
+templates_dir: templates
+output_dir: ../build
+incremental: true
+```
+
 Rules and invariants:
 
 - An unknown key is an error (`Unknown config key "…"`).
+- The extension picks the format: `.php` returns an array, `.yaml`/`.yml` is read strictly
+  (YAML 1.2 booleans: `yes` and `on` stay strings and fail the boolean checks); another
+  extension is an error (`Site config "<file>" must be a .php, .yaml or .yml file.`).
+- `extends` is a file name in the config directory (`sub/base.php` and `base.txt` are errors);
+  chains of any length are allowed and a cycle is an error. The parent is loaded first and the
+  child replaces its keys one by one: lists such as `env` and `languages` are replaced as a
+  whole, not appended.
 - `content_dir` and `templates_dir` must exist; `output_dir` and `cache_dir` are created.
 - `output_dir` must not sit inside the sources, sources must not sit inside `output_dir`,
   sources must not contain each other, and `cache_dir` must not overlap `output_dir` or the
@@ -311,7 +354,10 @@ Spaces inside the braces are allowed (`{{title}}` = `{{ title }}`). `|text` is r
 attributes (`href`, `alt`, `datetime`) and `<title>`. There are no other filters;
 `{{ a|raw }}`, `{{ }}`, `{{ a b }}` are errors. There are no conditions, loops or expressions
 in templates. An unknown name is an error listing what is available. Partials are included
-via `{{ include "partials/site-head" }}` (rendered in a child fork of the page).
+via `{{ include "partials/site-head" }}` (rendered in a child fork of the page); an include has
+no fields of its own and takes no arguments, includes nest up to 16 levels, and a cycle or a
+missing template fails the page — every `.html` template is scanned during validation, so a
+broken include is reported before the build.
 
 ### 7.2 Built-in values (a closed set)
 
@@ -537,7 +583,3 @@ Validation collects **all** errors and prints them before the build (code 1); re
 belong to the page — it goes into `failed`, the others are written (code 1). `skipped` lists
 the reasons (`no route`, `unchanged`, `uses now`), `warnings` are non-fatal. The full message
 catalog is section 12.3 of the spec.
-
-
-
-

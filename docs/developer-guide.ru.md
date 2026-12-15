@@ -11,19 +11,20 @@
 
 ```
 bin/forkgen                  точка входа CLI, ищет autoload
-src/Console/Application.php  build/serve/help/version, разбор опций, коды выхода 0/1/2
-src/Config/                  SiteConfig (чтение и валидация config.php), UrlStyle
+src/Console/Application.php  build/serve/mockups/help/version, разбор опций, коды выхода 0/1/2
+src/Config/                  SiteConfig (чтение и валидация конфига), UrlStyle
 src/Schema/                  SchemaLoader, CollectionLoader, BlockLoader, Schema, Route,
                              BlockDefinition, Collection
 src/Content/                 SiteTreeLoader, SiteTree, ContentDirectory, CollectionIndex,
                              Page, Pagination, Markdown, FieldResolver, FieldScope,
                              FieldFile, FieldNames, SourcePath, Subdirectories, DivCache,
-                             UrlConverter, CanonicalUrl, LanguageMirror
+                             UrlConverter, CanonicalUrl, LanguageMirror, Mockup
 src/Render/                  TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                              BlockRenderException, IncludeRenderException
-src/Generate/                SiteGenerator, PageFingerprint, BuildCache, BuildReport, Sitemap
+src/Generate/                SiteGenerator, PageFingerprint, BuildCache, BuildReport, Sitemap,
+                             MockupCompiler, MockupReport
 src/Serve/                   DevServer, TreeWatcher
-src/Support/                 Path (вложенность путей через realpath)
+src/Support/                 Path (вложенность путей через realpath), Transliteration
 src/Exceptions/              ForkGenException (базовое исключение)
 ```
 
@@ -52,8 +53,9 @@ Include-партиалы рендерятся **дочерними** форка�
 
 ## 3. Ответственность ключевых классов
 
-- **`SiteConfig`** — читает `config.php`, валидирует ключи и инварианты расположения,
-  нормализует `base_path`/`url_style`, резолвит пути от каталога конфига.
+- **`SiteConfig`** — читает `.php`- или YAML-конфиг и его цепочку `extends`, валидирует ключи и
+  инварианты расположения, нормализует `base_path`/`url_style`, резолвит пути от каталога
+  конфига.
 - **`SchemaLoader`** — парсит `routes.yaml`, собирает ошибки схемы. Коллекции вынесены в
   `CollectionLoader`, блоки — в `BlockLoader`; оба пишут ошибки в общий список по ссылке.
 - **`SiteTreeLoader`** — обходит дерево, валидирует имена и fenced div'ы, матчит роуты,
@@ -69,15 +71,18 @@ Include-партиалы рендерятся **дочерними** форка�
 - **`PageFingerprint`/`BuildCache`** — инкрементальная сборка; `BuildCache` также хранит
   кэш имён fenced div'ов (секция `divs`).
 - **`DevServer`/`TreeWatcher`** — dev-режим: `php -S` дочерним процессом + опрос изменений.
+- **`MockupCompiler`/`MockupReport`** — команда `mockups`: режет регионы `mockups/<имя>.html`
+  на `templates/<имя>/<регион>.html`, сверяет дерево для `--check` и печатает план для
+  `--dry-run`.
 
 ## 4. Конвенции кода
 
-- `declare(strict_types=1)`, PSR-12, `final` классы, `readonly`-свойства.
+- `declare(strict_types=1)`, PER-CS 2.0, `final` классы, `readonly`-свойства.
 - Исключения наследуются от `ForkGenException`.
 - Полные типы + PHPDoc `list<…>`; `composer stan` (PHPStan уровня 8 по `src`) — чисто
   (0 замечаний).
 - Сообщения об ошибках — строго по каталогу §12.3 спеки; тесты сверяют их дословно.
-- Версия — в трёх местах (`Application::VERSION`, `composer.json`, README); совпадение
+- Версия — в `Application::VERSION`, `composer.json`, README и шапках гайдов; совпадение
   первых двух проверяет `ApplicationTest::testVersionMatchesComposerJson`.
 - Спека — источник истины: если код расходится со спекой, сначала правится спека, потом код.
 - `docs/spec.md` — на русском; коммиты, код, комментарии, тесты, сообщения программы и
@@ -103,6 +108,9 @@ Include-партиалы рендерятся **дочерними** форка�
   конвертация происходит только в `FieldResolver` на границе рендера.
 - **Инкрементальная сборка по содержимому**, а не по mtime: ключ — SHA-256 материала
   страницы, кэш не переносится между машинами.
+- **Мокап — дизайн-референс, а не макет страницы**: `forkgen mockups` — отдельная команда,
+  которая пишет в `templates_dir`, а `build` мокапы не читает, поэтому скомпилированный
+  шаблон виден только следующей сборке.
 
 ## 6. Ограничения (сознательные)
 
@@ -153,8 +161,6 @@ Include-партиалы рендерятся **дочерними** форка�
   (0 замечаний).
 - `composer cs` проверяет стиль php-cs-fixer (PER-CS 2.0, `.php-cs-fixer.dist.php`);
   `composer cs:fix` применяет стиль.
-- Ядро — ≈8 300 строк в 46 типах (44 класса, 1 enum, 1 интерфейс); средняя сложность метода
-  ≈4,3; после декомпозиции пиковая CCN класса — 104 (`SiteTreeLoader`), остальное — в
-  «жёлтой зоне» или выше.
-- Сравнение с Hugo и Jekyll — [`../COMPARISON.md`](../COMPARISON.md).
+- Сравнение с Hugo и Jekyll, включая объём ядра и набора тестов, — в
+  [`../COMPARISON.md`](../COMPARISON.md).
 
