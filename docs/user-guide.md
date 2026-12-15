@@ -1,7 +1,7 @@
 # ForkGen — user guide
 
 How to build a static site **without changing any code**: the content model, the routing
-schema, templates, configuration and commands. Version 1.4.0. This is a user-facing document;
+schema, templates, configuration and commands. Version 1.5.0. This is a user-facing document;
 the full normative specification is [`spec.md`](spec.md) (in Russian).
 
 ## 1. What it is and what you need
@@ -326,6 +326,7 @@ no captures: matched segments are not passed into the template (use `dir.*` inst
 | `wrap` | list wrapper template |
 | `empty` | template for an empty list |
 | `separator` | separator between items, default `"\n"` |
+| `where` | `{ field: <field> }`: keeps only the items with a non-empty field (§15) |
 
 `path` forms: `rel`, `../rel`, `/abs`, any with a `[]` suffix (the direct subdirectories).
 `..` is collapsed, escaping the content root is an error. `template` is a name without an
@@ -397,6 +398,7 @@ broken include is reported before the build.
 | `page.lang_prefix` | `en/` | language URL prefix: `""` or `"<lang>/"` |
 | `page.alternate.<code>` | `/en/blog/` | link to the same page in language `<code>` |
 | `env.<NAME>` | `production` | environment variable from the `env` allowlist |
+| `block.<name>` | `<nav>…</nav>` | HTML of a site block from `blocks` in routes.yaml (§15) |
 | `now` | `2026-12-10T12:34:56Z` | build moment, one value per build |
 
 Times are always ISO-8601 UTC. `now` is one per build and overridden by `--now=…`. `site.*`
@@ -457,7 +459,8 @@ directory.
   is clamped.
 - `repeat: page` — the items of the current pagination page (needs `paginate` on the route).
 
-The operation order is fixed: **collect items → sort → range/page slice → render**. `sort`
+The operation order is fixed: **collect items → `where` filter → sort → range/page slice →
+render**. `sort`
 is a field or `dir.*`, default `dir.name`; `order` is `asc`/`desc`. Numbers compare
 numerically, strings compare naturally without case (`post-2` < `post-10`), ties fall back to
 `dir.name`. A missing sort key is a page error.
@@ -637,3 +640,51 @@ Validation collects **all** errors and prints them before the build (code 1); re
 belong to the page — it goes into `failed`, the others are written (code 1). `skipped` lists
 the reasons (`no route`, `unchanged`, `uses now`), `notices` are non-fatal. The full message
 catalog is section 12.3 of the spec.
+
+## 15. Site blocks and the menu
+
+A site block is a named block of the top-level `blocks` map of `routes.yaml`. It renders
+once per page **before** the blocks of the route, and a template inserts the ready HTML as
+`{{ block.<name> }}` (the value works in any template, `include`, wrapper and repeater item).
+
+```yaml
+blocks:
+  menu:
+    path: "/[]"              # directories of the content root ("" is the page directory)
+    repeat: all
+    where: { field: menu }   # only directories with a non-empty "menu" field
+    template: menu-item
+    wrap: site-menu
+    separator: "\n"
+
+routes:
+  - path: /**
+    blocks:
+      - { name: hero, template: page }
+```
+
+```html
+<!-- templates/menu-item.html: the menu field is the label, dir.url is the link -->
+<a href="{{ dir.url }}{{ page.index }}">{{ menu|text }}</a>
+```
+
+```html
+<!-- templates/partials/site-nav.html: insert the block -->
+{{ block.menu }}
+```
+
+- `blocks` is a map "name => block record" of section 6.4 without `name` and `collection`;
+  `repeat: page` is unavailable (a site block has no route). The name may not be reserved;
+  `block` is reserved now too.
+- `where: { field: <field> }` filters the list: an item stays when its directory has the
+  field (the file `menu.md`/`menu.en.md` or a fenced div) and its plain text is not empty.
+  A directory without the field is skipped silently; virtual collection directories have no
+  fields and are skipped too. The filter runs before `sort` and `range`.
+- `path: "/"` is the content root, `path: ""` is the page directory: `path: "/[]"` lists
+  the root directories from any page, a block without `path` is a shared header/footer.
+- A block sees only the blocks defined **above** it; a forward or self reference is an error.
+- Listing collection values without a filter: `path: "/tags[]"` with `{{ dir.url }}`,
+  `{{ dir.value|text }}` and `{{ dir.count }}` in the item template — see section 9.
+- Cache: editing the `menu` field rebuilds the whole site (the menu is on every page),
+  editing `title.md` of a menu directory rebuilds only the page of that title.
+  `sort: dir.mtime` in a site repeater makes pages uncacheable.

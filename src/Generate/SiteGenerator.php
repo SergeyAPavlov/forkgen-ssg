@@ -63,6 +63,10 @@ use Throwable;
  * file and every copied asset, and the include chains of the renderer. The fingerprint
  * hashes stay out of the log, so a debug run of a large site stays readable; the records
  * never change what is built.
+ *
+ * The 1.5 site blocks (section 32) are handed to PageRenderer (render once per page) and
+ * to PageFingerprint (their directories and templates are material of every page, because
+ * "block.<name>" can appear in any template).
  */
 final class SiteGenerator
 {
@@ -150,7 +154,7 @@ final class SiteGenerator
             $tree,
             $resolver,
             new TemplateRenderer($this->config, $resolver, $this->forkJoin, $this->logger),
-        ));
+        ), $schema);
 
         $this->prepareDirectory($this->config->outputDir);
 
@@ -158,7 +162,7 @@ final class SiteGenerator
         // collects the page keys of the build that started over; the div section of a cleaning
         // build stays empty and fills on the next one, because validation ran before it.
         $cache ??= $incremental ? BuildCache::load($this->config->cacheDirectory(), $this->logger) : null;
-        $fingerprints = new PageFingerprint($this->config, $tree);
+        $fingerprints = new PageFingerprint($this->config, $tree, $schema->blocks);
 
         /** @var array<string, string> $skipped path => reason */
         $skipped = [];

@@ -1,7 +1,7 @@
 # ForkGen — developer guide
 
 How the code is organized, why the specification makes the decisions it makes, what the
-limitations are, and how to add functionality. Version 1.4.0. The normative source is
+limitations are, and how to add functionality. Version 1.5.0. The normative source is
 [`spec.md`](spec.md) (in Russian); [`../CHANGELOG.md`](../CHANGELOG.md) lists the releases.
 
 ## 1. Architecture overview
@@ -72,8 +72,10 @@ real work.
   field cache; URL conversion at the render boundary.
 - **`TemplateRenderer`** — text templates `{{ name }}`; `TemplateScanner` checks includes and
   `usesBuildTime` during schema validation.
-- **`BlockRenderer`** — field block, template block, repeaters (sort/range/page/wrap/empty);
-  `PageRenderer` concatenates blocks without separators.
+- **`BlockRenderer`** — field block, template block, repeaters (where/sort/range/page/wrap/empty)
+  and a site block without a route; `PageRenderer` renders the site blocks of `blocks` (section
+  32) before the blocks of the route and concatenates blocks without separators (`block.<name>`
+  travels through `Page::$blocks` and `FieldScope::$blocks`).
 - **`SiteGenerator`** — the orchestrator: the phases above, `--clean`, assets, sitemap.
 - **`PageFingerprint`/`BuildCache`** — incremental builds; `BuildCache` also keeps the fenced
   div name cache (the `divs` section).

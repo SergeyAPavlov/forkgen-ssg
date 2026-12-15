@@ -20,9 +20,15 @@ namespace ForkGen\Content;
  * "lang" is the language of the page being rendered (section 27.6): the fields of a
  * language version fall back to the base fields of the directory, so a block reads the
  * translation when there is one and the base field otherwise.
+ *
+ * "blocks" are the site blocks already rendered for the page (section 32): name => HTML of
+ * the top-level "blocks" map of routes.yaml, exposed as "block.<name>".
  */
 final class FieldScope
 {
+    /**
+     * @param array<string, string> $blocks name => HTML of the site blocks already rendered
+     */
     public function __construct(
         public readonly ContentDirectory $directory,
         public readonly ContentDirectory $pageDirectory,
@@ -32,6 +38,7 @@ final class FieldScope
         public readonly ?string $pageUrl = null,
         public readonly ?Page $page = null,
         public readonly ?string $lang = null,
+        public readonly array $blocks = [],
     ) {}
 
     /**

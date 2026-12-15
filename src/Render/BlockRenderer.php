@@ -18,13 +18,13 @@ use ForkGen\Schema\Route;
 use SergeyAPavlov\PhpForkJoin\Result\ForkKey;
 
 /**
- * Renders one block of a route (docs/spec.md, sections 5, 7 and 9).
+ * Renders one block of a route or a site block (docs/spec.md, sections 5, 7, 9 and 32).
  *
  * A block without "template" is the field named after the block; with it, the block is a
  * text template. A repeater collects the direct subdirectories of its source directory,
- * sorts them, applies "range" or the slice of the current pagination page, and renders
- * every item with its own scope; the fragments are joined by "separator" and wrapped by
- * "wrap", or replaced by "empty" for an empty list.
+ * keeps the items that match the "where" filter, sorts them, applies "range" or the slice
+ * of the current pagination page, and renders every item with its own scope; the fragments
+ * are joined by "separator" and wrapped by "wrap", or replaced by "empty" for an empty list.
  *
  * Failures never escape as plain messages: every error becomes a BlockRenderException
  * carrying the block number, the block name, the item path, the include chain and the
@@ -45,6 +45,26 @@ final class BlockRenderer
      */
     public function render(Route $route, BlockDefinition $block, Page $page, int $number, ?ForkKey $fork = null): string
     {
+        return $this->renderFor($route, $block, $page, $number, $fork);
+    }
+
+    /**
+     * Renders a site block of the top-level "blocks" map (docs/spec.md, section 32) in the
+     * context of the page: the path is resolved from the page directory, "where" filters the
+     * items the same way as in a route block, and the result becomes "block.<name>". A site
+     * block has no route, so the messages say "Site block ..."; the schema rejects the keys
+     * that would need one ("collection", "repeat: page").
+     *
+     * @param int          $number block number in the map, starting with 1
+     * @param ForkKey|null $fork   fork of the page; includes become its children
+     */
+    public function renderSiteBlock(BlockDefinition $block, Page $page, int $number, ?ForkKey $fork = null): string
+    {
+        return $this->renderFor(null, $block, $page, $number, $fork);
+    }
+
+    private function renderFor(?Route $route, BlockDefinition $block, Page $page, int $number, ?ForkKey $fork): string
+    {
         try {
             return $block->repeats
                 ? $this->renderRepeater($route, $block, $page, $number, $fork)
@@ -57,7 +77,7 @@ final class BlockRenderer
     }
 
     private function renderBlock(
-        Route $route,
+        ?Route $route,
         BlockDefinition $block,
         Page $page,
         int $number,
@@ -144,7 +164,7 @@ final class BlockRenderer
     }
 
     private function renderRepeater(
-        Route $route,
+        ?Route $route,
         BlockDefinition $block,
         Page $page,
         int $number,
@@ -153,10 +173,11 @@ final class BlockRenderer
         $pageDirectory = $this->pageDirectory($page);
         $items = $block->collection === null
             ? Subdirectories::of($this->tree, $this->directory($route, $block, $page))
-            : $this->collectionRecords($route, $block, $page);
+            : $this->collectionRecords($this->requireRoute($route, $block), $block, $page);
+        $items = $this->filter($items, $block, $pageDirectory, $page, $number);
         $items = $this->sort($items, $block, $pageDirectory, $number, $page->lang);
         $items = $block->paginated
-            ? self::pageSlice($items, $route, $page, $block)
+            ? self::pageSlice($items, $this->requireRoute($route, $block), $page, $block)
             : self::slice($items, $block->range);
         $count = count($items);
 
@@ -213,7 +234,85 @@ final class BlockRenderer
         ?int $index = null,
         ?int $count = null,
     ): FieldScope {
-        return new FieldScope($directory, $pageDirectory, $index, $count, $page->pagination, $page->url(), $page);
+        return new FieldScope(
+            $directory,
+            $pageDirectory,
+            $index,
+            $count,
+            $page->pagination,
+            $page->url(),
+            $page,
+            blocks: $page->blocks,
+        );
+    }
+
+    /**
+     * "where" filter of section 32: an item stays in the list only when its directory has
+     * the field in the language of the page and its plain text is not empty. A directory
+     * without the field is skipped, not an error: that is the normal case of a page that is
+     * not in the menu; a virtual directory of a collection value has no fields at all and is
+     * skipped the same way. A broken field of a matching directory fails the block, so a
+     * typo in the field name stays visible in the report.
+     *
+     * @param list<ContentDirectory> $items
+     *
+     * @return list<ContentDirectory>
+     */
+    private function filter(
+        array $items,
+        BlockDefinition $block,
+        ContentDirectory $pageDirectory,
+        Page $page,
+        int $number,
+    ): array {
+        if ($block->where === null) {
+            return $items;
+        }
+
+        $field = $block->where;
+        $kept = [];
+
+        foreach ($items as $item) {
+            $scope = new FieldScope($item, $pageDirectory, lang: $page->lang);
+
+            try {
+                if (!$this->resolver->has($field, $scope)) {
+                    continue;
+                }
+
+                if ($this->resolver->plainText($field, $scope) === '') {
+                    continue;
+                }
+            } catch (ForkGenException $error) {
+                throw new BlockRenderException(
+                    blockNumber: $number,
+                    blockName: $block->name,
+                    itemPath: $item->path(),
+                    source: $this->displayDirectory($item),
+                    reason: $error->getMessage(),
+                );
+            }
+
+            $kept[] = $item;
+        }
+
+        return $kept;
+    }
+
+    /**
+     * Route context of a repeater that needs one; a site block has no route, and the schema
+     * rejects the two keys that would use it (section 32).
+     */
+    private function requireRoute(?Route $route, BlockDefinition $block): Route
+    {
+        if ($route === null) {
+            throw new ForkGenException(sprintf(
+                'Site block "%s" cannot use "collection" or "repeat: page".',
+                $block->name,
+            ));
+        }
+
+        return $route;
     }
 
     /**
@@ -413,17 +512,19 @@ final class BlockRenderer
         return strnatcasecmp($left, $right);
     }
 
-    private function directory(Route $route, BlockDefinition $block, Page $page): ContentDirectory
+    private function directory(?Route $route, BlockDefinition $block, Page $page): ContentDirectory
     {
         $relative = SourcePath::resolve($page->data, $block->path);
 
         if ($relative === null) {
-            throw new ForkGenException(sprintf(
-                'Block "%s" in route "%s": path "%s" escapes the content root.',
-                $block->name,
-                $route->path,
-                $block->path,
-            ));
+            throw new ForkGenException($route === null
+                ? sprintf('Site block "%s": path "%s" escapes the content root.', $block->name, $block->path)
+                : sprintf(
+                    'Block "%s" in route "%s": path "%s" escapes the content root.',
+                    $block->name,
+                    $route->path,
+                    $block->path,
+                ));
         }
 
         $directory = $this->tree->directory($relative);

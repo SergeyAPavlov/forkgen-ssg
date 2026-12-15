@@ -6,8 +6,8 @@ namespace ForkGen\Schema;
 
 /**
  * Validated routes.yaml: site variables flattened to dotted names, the collections of
- * section 26.4 and the route list in source order. The first matching route wins
- * (docs/spec.md, section 4.4).
+ * section 26.4, the site blocks of section 32 and the route list in source order. The
+ * first matching route wins (docs/spec.md, section 4.4).
  */
 final class Schema
 {
@@ -16,12 +16,14 @@ final class Schema
      * @param list<Route>                          $routes
      * @param list<string>                         $warnings    non-fatal schema warnings
      * @param array<string, Collection>            $collections name => collection
+     * @param array<string, BlockDefinition>       $blocks      name => site block, in the order they render
      */
     public function __construct(
         public readonly array $vars,
         public readonly array $routes,
         public readonly array $warnings = [],
         public readonly array $collections = [],
+        public readonly array $blocks = [],
     ) {}
 
     /**

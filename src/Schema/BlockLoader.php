@@ -8,20 +8,33 @@ use ForkGen\Config\SiteConfig;
 use ForkGen\Support\Path;
 
 /**
- * Validates the blocks of a route (docs/spec.md, section 5): names, paths, templates and
- * repeaters, including the "collection" key of a block. Errors are pushed into the shared
- * list of the SchemaLoader, so the messages keep the report order of the rest of the schema.
+ * Validates the blocks of a route and the site blocks of the top-level "blocks" map
+ * (docs/spec.md, sections 5 and 32): names, paths, templates, repeaters, the "collection"
+ * key of a route block and the "where" filter. Errors are pushed into the shared list of
+ * the SchemaLoader, so the messages keep the report order of the rest of the schema.
+ *
+ * A route block lives in a list and takes its name from "name"; a site block is an entry of
+ * a map and takes its name from the key. Both share the definition of section 5.1; the
+ * messages of a route block keep the wording "Block ... in route ..." of section 12.3.
  */
 final class BlockLoader
 {
     private const BLOCK_KEYS = [
         'name', 'path', 'template', 'repeat', 'sort', 'order', 'wrap', 'empty', 'separator',
-        'collection',
+        'collection', 'where',
     ];
 
-    private const REPEATER_KEYS = ['sort', 'order', 'wrap', 'empty', 'separator'];
+    /**
+     * Keys of a site block: no "name" (the map key is the name), no "collection" (records
+     * belong to a collection page), no "repeat: page" (a site block has no route).
+     */
+    private const SITE_BLOCK_KEYS = [
+        'path', 'template', 'repeat', 'sort', 'order', 'wrap', 'empty', 'separator', 'where',
+    ];
 
-    private const RESERVED_NAMES = ['site', 'dir', 'env', 'now', 'item', 'page'];
+    private const REPEATER_KEYS = ['sort', 'order', 'wrap', 'empty', 'separator', 'where'];
+
+    private const RESERVED_NAMES = ['site', 'dir', 'env', 'now', 'item', 'page', 'block'];
 
     private const DIR_SORT_KEYS = ['dir.name', 'dir.path', 'dir.url', 'dir.mtime'];
 
@@ -59,6 +72,67 @@ final class BlockLoader
             if ($definition !== null) {
                 $result[] = $definition;
             }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Site blocks of the top-level "blocks" map (docs/spec.md, section 32): name => block.
+     * The map order is the order they are rendered in on every page.
+     *
+     * @param list<string> $errors
+     *
+     * @return array<string, BlockDefinition>
+     */
+    public function siteBlocks(mixed $value, string $file, array &$errors): array
+    {
+        if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+            $errors[] = sprintf('Schema "%s": "blocks" must be a map.', $file);
+
+            return [];
+        }
+
+        $result = [];
+
+        foreach ($value as $name => $data) {
+            if (!is_string($name) || $name === '') {
+                $errors[] = sprintf(
+                    'Site block name "%s" in "%s" must be a non-empty string.',
+                    (string) $name,
+                    $file,
+                );
+
+                continue;
+            }
+
+            if (in_array($name, self::RESERVED_NAMES, true)) {
+                $errors[] = sprintf('Site block name "%s" is reserved in "%s".', $name, $file);
+
+                continue;
+            }
+
+            if (!SchemaLoader::isFieldName($name)) {
+                $errors[] = sprintf('Invalid site block name "%s" in "%s".', $name, $file);
+
+                continue;
+            }
+
+            if (!is_array($data) || ($data !== [] && array_is_list($data))) {
+                $errors[] = sprintf('Site block "%s" in "%s" must be a map.', $name, $file);
+
+                continue;
+            }
+
+            $display = sprintf('"%s"', $name);
+
+            foreach (array_keys($data) as $key) {
+                if (!in_array($key, self::SITE_BLOCK_KEYS, true)) {
+                    $errors[] = sprintf('Unknown key "%s" in site block "%s".', (string) $key, $name);
+                }
+            }
+
+            $result[$name] = $this->definition($data, $name, $display, null, [], $errors);
         }
 
         return $result;
@@ -134,9 +208,38 @@ final class BlockLoader
             }
         }
 
+        $definition = $this->definition(
+            $data,
+            is_string($name) ? $name : '',
+            $display,
+            $routePath,
+            $collections,
+            $errors,
+        );
+
+        return $validName ? $definition : null;
+    }
+
+    /**
+     * Definition of one block (docs/spec.md, sections 5.1 and 32). A null "$routePath" is a
+     * site block: the messages say "Site block ..." and the keys that need a route
+     * ("collection", "repeat: page") are unavailable.
+     *
+     * @param array<mixed>              $data
+     * @param array<string, Collection> $collections
+     * @param list<string>              $errors
+     */
+    private function definition(
+        array $data,
+        string $name,
+        string $display,
+        ?string $routePath,
+        array $collections,
+        array &$errors,
+    ): BlockDefinition {
         [$path, $isList] = $this->blockPath($data['path'] ?? null, $display, $routePath, $errors);
 
-        $collection = array_key_exists('collection', $data)
+        $collection = $routePath !== null && array_key_exists('collection', $data)
             ? $this->blockCollection($data['collection'], $display, $routePath, $collections, $errors)
             : null;
 
@@ -144,7 +247,7 @@ final class BlockLoader
             $errors[] = sprintf(
                 'Block %s of route "%s" has "collection" and "path"; choose one.',
                 $display,
-                $routePath,
+                (string) $routePath,
             );
         }
 
@@ -168,11 +271,20 @@ final class BlockLoader
             $errors,
         );
 
+        if ($routePath === null && $paginated) {
+            $errors[] = sprintf(
+                '%s: "repeat: page" is not available in a site block (a site block has no route).',
+                self::subject($display, $routePath),
+            );
+
+            $paginated = false;
+        }
+
         if ($collection !== null && !array_key_exists('repeat', $data)) {
             $errors[] = sprintf(
                 'Block %s of route "%s" has "collection" without "repeat".',
                 $display,
-                $routePath,
+                (string) $routePath,
             );
 
             $repeats = false;
@@ -186,6 +298,10 @@ final class BlockLoader
             ? $this->order($data['order'], $display, $routePath, $errors)
             : 'asc';
 
+        $where = array_key_exists('where', $data)
+            ? $this->whereField($data['where'], $display, $routePath, $errors)
+            : null;
+
         $separator = "\n";
 
         if (array_key_exists('separator', $data)) {
@@ -193,9 +309,8 @@ final class BlockLoader
                 $separator = $data['separator'];
             } else {
                 $errors[] = sprintf(
-                    'Block %s in route "%s": "separator" must be a string.',
-                    $display,
-                    $routePath,
+                    '%s: "separator" must be a string.',
+                    self::subject($display, $routePath),
                 );
             }
         }
@@ -204,21 +319,16 @@ final class BlockLoader
             foreach (self::REPEATER_KEYS as $key) {
                 if (array_key_exists($key, $data)) {
                     $errors[] = sprintf(
-                        'Block %s in route "%s": "%s" requires a repeat block.',
-                        $display,
-                        $routePath,
+                        '%s: "%s" requires a repeat block.',
+                        self::subject($display, $routePath),
                         $key,
                     );
                 }
             }
         }
 
-        if (!$validName) {
-            return null;
-        }
-
         return new BlockDefinition(
-            name: (string) $name,
+            name: $name,
             path: $path,
             isList: $isList,
             template: $template,
@@ -231,7 +341,84 @@ final class BlockLoader
             separator: $separator,
             paginated: $paginated,
             collection: $collection,
+            where: $where,
         );
+    }
+
+    /**
+     * "where" of a repeater (docs/spec.md, section 32): a map with the single key "field",
+     * the name of the field an item must have with a non-empty value to be rendered. An
+     * unknown key and a name outside the field rules (including the reserved ones) are
+     * errors: the filter reads a field of the item directory, never a built-in value.
+     *
+     * @param list<string> $errors
+     */
+    private function whereField(mixed $value, string $display, ?string $routePath, array &$errors): ?string
+    {
+        if (!is_array($value) || $value === [] || array_is_list($value)) {
+            $errors[] = sprintf(
+                '%s: "where" must be a map with a single "field" key.',
+                self::subject($display, $routePath),
+            );
+
+            return null;
+        }
+
+        foreach (array_keys($value) as $key) {
+            if ($key !== 'field') {
+                $errors[] = sprintf(
+                    'Unknown key "%s" in "where" of %s.',
+                    (string) $key,
+                    self::label($display, $routePath),
+                );
+            }
+        }
+
+        $field = $value['field'] ?? null;
+
+        if (!is_string($field) || trim($field) === '') {
+            $errors[] = sprintf(
+                '%s: "where.field" must be a non-empty string.',
+                self::subject($display, $routePath),
+            );
+
+            return null;
+        }
+
+        $field = trim($field);
+
+        if (in_array($field, self::RESERVED_NAMES, true) || !SchemaLoader::isFieldName($field)) {
+            $errors[] = sprintf(
+                'Filter field "%s" is not supported in %s.',
+                $field,
+                self::label($display, $routePath),
+            );
+
+            return null;
+        }
+
+        return $field;
+    }
+
+    /**
+     * Subject of a diagnostic: "Block \"posts\" in route \"/blog/**\"" or "Site block \"nav\"".
+     */
+    private static function subject(string $display, ?string $routePath): string
+    {
+        return $routePath === null
+            ? sprintf('Site block %s', $display)
+            : sprintf('Block %s in route "%s"', $display, $routePath);
+    }
+
+    /**
+     * Lower-case label of a diagnostic that names a block inside a sentence:
+     * "block \"posts\" of route \"/blog/**\"" or "site block \"nav\"".
+     */
+    private static function label(string $display, ?string $routePath): string
+    {
+        return $routePath === null
+            ? sprintf('site block %s', $display)
+            : sprintf('block %s of route "%s"', $display, $routePath);
     }
 
     /**
@@ -240,7 +427,7 @@ final class BlockLoader
      * @return array{0: bool, 1: array{0: int, 1: int}|null, 2: bool}
      *         repeats flag, the 1-based range and the "repeat: page" flag
      */
-    private function repeat(mixed $value, bool $isList, string $display, string $routePath, array &$errors): array
+    private function repeat(mixed $value, bool $isList, string $display, ?string $routePath, array &$errors): array
     {
         if ($value === null) {
             return [$isList, null, false];
@@ -248,9 +435,8 @@ final class BlockLoader
 
         if (!is_string($value)) {
             $errors[] = sprintf(
-                'Block %s in route "%s": "repeat" must be a string.',
-                $display,
-                $routePath,
+                '%s: "repeat" must be a string.',
+                self::subject($display, $routePath),
             );
 
             return [$isList, null, false];
@@ -259,9 +445,8 @@ final class BlockLoader
         if ($value === 'all') {
             if (!$isList) {
                 $errors[] = sprintf(
-                    'Block %s in route "%s": "repeat" requires a list path ("[]").',
-                    $display,
-                    $routePath,
+                    '%s: "repeat" requires a list path ("[]").',
+                    self::subject($display, $routePath),
                 );
             }
 
@@ -271,9 +456,8 @@ final class BlockLoader
         if ($value === 'page') {
             if (!$isList) {
                 $errors[] = sprintf(
-                    'Block %s in route "%s": "repeat" requires a list path ("[]").',
-                    $display,
-                    $routePath,
+                    '%s: "repeat" requires a list path ("[]").',
+                    self::subject($display, $routePath),
                 );
             }
 
@@ -283,9 +467,8 @@ final class BlockLoader
         if (preg_match('/^range\[([1-9]\d*):([1-9]\d*)\]$/', $value, $matches) === 1) {
             if (!$isList) {
                 $errors[] = sprintf(
-                    'Block %s in route "%s": "repeat" requires a list path ("[]").',
-                    $display,
-                    $routePath,
+                    '%s: "repeat" requires a list path ("[]").',
+                    self::subject($display, $routePath),
                 );
             }
 
@@ -293,9 +476,8 @@ final class BlockLoader
         }
 
         $errors[] = sprintf(
-            'Block %s in route "%s": invalid repeat "%s", expected "all", "range[start:end]" or "page".',
-            $display,
-            $routePath,
+            '%s: invalid repeat "%s", expected "all", "range[start:end]" or "page".',
+            self::subject($display, $routePath),
             $value,
         );
 
@@ -305,13 +487,12 @@ final class BlockLoader
     /**
      * @param list<string> $errors
      */
-    private function sortKey(mixed $value, string $display, string $routePath, array &$errors): string
+    private function sortKey(mixed $value, string $display, ?string $routePath, array &$errors): string
     {
         if (!is_string($value) || trim($value) === '') {
             $errors[] = sprintf(
-                'Block %s in route "%s": "sort" must be a non-empty string.',
-                $display,
-                $routePath,
+                '%s: "sort" must be a non-empty string.',
+                self::subject($display, $routePath),
             );
 
             return 'dir.name';
@@ -328,10 +509,9 @@ final class BlockLoader
         }
 
         $errors[] = sprintf(
-            'Sort key "%s" is not supported in block %s of route "%s".',
+            'Sort key "%s" is not supported in %s.',
             $sort,
-            $display,
-            $routePath,
+            self::label($display, $routePath),
         );
 
         return 'dir.name';
@@ -340,16 +520,15 @@ final class BlockLoader
     /**
      * @param list<string> $errors
      */
-    private function order(mixed $value, string $display, string $routePath, array &$errors): string
+    private function order(mixed $value, string $display, ?string $routePath, array &$errors): string
     {
         if ($value === 'asc' || $value === 'desc') {
             return $value;
         }
 
         $errors[] = sprintf(
-            'Block %s in route "%s": invalid order "%s", expected "asc" or "desc".',
-            $display,
-            $routePath,
+            '%s: invalid order "%s", expected "asc" or "desc".',
+            self::subject($display, $routePath),
             is_scalar($value) ? (string) $value : gettype($value),
         );
 
@@ -361,13 +540,12 @@ final class BlockLoader
      *
      * @param list<string> $errors
      */
-    private function templateName(mixed $value, string $option, string $display, string $routePath, array &$errors): ?string
+    private function templateName(mixed $value, string $option, string $display, ?string $routePath, array &$errors): ?string
     {
         if (!is_string($value) || trim($value) === '') {
             $errors[] = sprintf(
-                'Block %s in route "%s": "%s" must be a non-empty string.',
-                $display,
-                $routePath,
+                '%s: "%s" must be a non-empty string.',
+                self::subject($display, $routePath),
                 $option,
             );
 
@@ -419,13 +597,12 @@ final class BlockLoader
     /**
      * @param list<string> $errors
      */
-    private function invalidTemplate(string $name, string $display, string $routePath, array &$errors): void
+    private function invalidTemplate(string $name, string $display, ?string $routePath, array &$errors): void
     {
         $errors[] = sprintf(
-            'Invalid template name "%s" in block %s of route "%s".',
+            'Invalid template name "%s" in %s.',
             $name,
-            $display,
-            $routePath,
+            self::label($display, $routePath),
         );
     }
 
@@ -434,7 +611,7 @@ final class BlockLoader
      *
      * @return array{0: string, 1: bool} normalized path and whether it is a list ("[]")
      */
-    private function blockPath(mixed $value, string $display, string $routePath, array &$errors): array
+    private function blockPath(mixed $value, string $display, ?string $routePath, array &$errors): array
     {
         if ($value === null) {
             return ['', false];
@@ -442,9 +619,8 @@ final class BlockLoader
 
         if (!is_string($value)) {
             $errors[] = sprintf(
-                'Block %s in route "%s": "path" must be a string.',
-                $display,
-                $routePath,
+                '%s: "path" must be a string.',
+                self::subject($display, $routePath),
             );
 
             return ['', false];
@@ -459,9 +635,8 @@ final class BlockLoader
 
         if (str_contains($path, '\\')) {
             $errors[] = sprintf(
-                'Block %s in route "%s": path "%s" must use "/" as the separator.',
-                $display,
-                $routePath,
+                '%s: path "%s" must use "/" as the separator.',
+                self::subject($display, $routePath),
                 $value,
             );
 
@@ -470,9 +645,8 @@ final class BlockLoader
 
         if (str_contains($path, '[') || str_contains($path, ']')) {
             $errors[] = sprintf(
-                'Block %s in route "%s": "[]" is allowed only at the end of "%s".',
-                $display,
-                $routePath,
+                '%s: "[]" is allowed only at the end of "%s".',
+                self::subject($display, $routePath),
                 $value,
             );
 
@@ -497,9 +671,8 @@ final class BlockLoader
                 if ($last === null || $last === '..') {
                     if ($absolute) {
                         $errors[] = sprintf(
-                            'Block %s in route "%s": path "%s" escapes the content root.',
-                            $display,
-                            $routePath,
+                            '%s: path "%s" escapes the content root.',
+                            self::subject($display, $routePath),
                             $value,
                         );
 
@@ -518,9 +691,8 @@ final class BlockLoader
 
             if (!Route::isDirectoryName($segment)) {
                 $errors[] = sprintf(
-                    'Block %s in route "%s": path "%s" contains an invalid directory name "%s".',
-                    $display,
-                    $routePath,
+                    '%s: path "%s" contains an invalid directory name "%s".',
+                    self::subject($display, $routePath),
                     $value,
                     $segment,
                 );
@@ -532,7 +704,9 @@ final class BlockLoader
         }
 
         if ($segments === []) {
-            return ['', $isList];
+            // "" is the page directory, "/" is the content root: the two must stay apart,
+            // or a block could not list the root from a page below it (section 5.3).
+            return [$absolute ? '/' : '', $isList];
         }
 
         $normalized = implode('/', $segments);

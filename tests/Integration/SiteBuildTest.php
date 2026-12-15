@@ -74,7 +74,17 @@ final class SiteBuildTest extends TestCase
         self::assertStringContainsString('<!doctype html>', $home);
         self::assertStringContainsString('<title>ForkGen demo — ForkGen demo</title>', $home);
         self::assertStringContainsString('<h1>ForkGen demo</h1>', $home);
-        self::assertStringContainsString('<nav class="site-nav">', $home);
+        // the menu of section 32: the root directories with a "menu" field, in name order;
+        // "feed" and "not-found" have no "menu.md", so they are not in the list
+        self::assertStringContainsString(
+            '<nav class="site-nav">' . "\n"
+            . '<a href="/">Главная</a>' . "\n"
+            . '<a href="/about/">О проекте</a>' . "\n"
+            . '<a href="/blog/">Блог</a>' . "\n"
+            . '<a href="/tags/">Теги</a>' . "\n"
+            . '</nav>' . "\n",
+            $home,
+        );
         self::assertStringContainsString('href="/about/"', $home);
         self::assertStringContainsString('</body>', $home);
         self::assertStringContainsString('</html>', $home);
@@ -418,9 +428,10 @@ final class SiteBuildTest extends TestCase
         $divs = $cache['divs'];
 
         self::assertIsArray($divs);
-        // every markdown field of the tree: 24 of 0.7, the two fields of "content/tags" and
-        // the three value fields "tags.md" of the records
-        self::assertCount(29, $divs);
+        // every markdown field of the tree: 24 of 0.7, the two fields of "content/tags", the
+        // three value fields "tags.md" of the records and the three "menu.md" fields of
+        // section 32 (about, blog, tags)
+        self::assertCount(32, $divs);
         self::assertSame(['note'], $divs['blog/hello/body.md']['names']);
         self::assertSame(['note'], $divs['blog/pagination/body.md']['names']);
         // a value field is a markdown field like the others: the div cache keeps it too
@@ -456,7 +467,7 @@ final class SiteBuildTest extends TestCase
         $afterSecond = json_decode($this->read('site/var/cache.json'), true);
 
         self::assertIsArray($afterSecond);
-        self::assertCount(29, $afterSecond['divs']);
+        self::assertCount(32, $afterSecond['divs']);
     }
 
     public function testIncrementalDemoRebuildsOnlyTheEditedPage(): void
@@ -471,6 +482,29 @@ final class SiteBuildTest extends TestCase
         self::assertSame(['/about/'], $report->written);
         self::assertSame(17, $report->reused);
         self::assertFileExists($this->path('site/var/cache.json'));
+    }
+
+    /**
+     * A site block is rendered on every page, so the field its "where" reads is material of
+     * every page key (docs/spec.md, section 32): editing "about/menu.md" rebuilds the site,
+     * while editing "about/title.md" above rebuilds the page of that title only.
+     */
+    public function testIncrementalDemoRebuildsEveryPageAfterEditingTheMenuField(): void
+    {
+        $this->demoConfig(incremental: true);
+        (new SiteGenerator($this->config()))->build();
+
+        $this->write('site/content/about/menu.md', "Про нас\n");
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertFalse($report->hasFailures());
+        self::assertCount(18, $report->written);
+        self::assertSame(0, $report->reused);
+        self::assertStringContainsString(
+            '<a href="/about/">Про нас</a>',
+            $this->read('site/build/index.html'),
+        );
     }
 
     public function testIncrementalDemoRebuildsTheListingOfAnEditedPost(): void

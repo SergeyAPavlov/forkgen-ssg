@@ -5,6 +5,37 @@ All notable changes to ForkGen are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-15
+
+### Added
+
+- Site blocks (`docs/spec.md`, section 32): the optional top-level `blocks` map of
+  `routes.yaml` defines named blocks that render once per page before the blocks of the route
+  and are inserted as `{{ block.<name> }}` in every template, `include`, wrapper and repeater
+  item. A site block takes the block keys without `name` (the map key is the name) and
+  `collection`; `repeat: page` is rejected because a site block has no route. A block sees
+  only the blocks defined above it.
+- The `where` filter of repeaters (`where: { field: <field> }`): an item stays in the list
+  only when its directory has the field in the language of the page with a non-empty plain
+  text (a fenced div counts as a field). The filter runs before `sort` and `range`, so a
+  skipped directory takes no slot; virtual directories of a collection have no fields and are
+  skipped too. `where` works in route blocks as well.
+- `block.<name>` built-in value; `block` joins the reserved names (`site`, `dir`, `env`,
+  `now`, `item`, `page`).
+- `path: "/"` addresses the content root, distinct from `""` (the page directory), so a site
+  block with `path: "/[]"` lists the root directories from any page.
+- The demo site builds its navigation from `menu.md` fields of `about`, `blog` and `tags`
+  through the `menu` site block; the nav partial is now one `{{ block.menu }}` line.
+
+### Changed
+
+- The incremental fingerprint (version 7) covers site blocks: their templates and the fields
+  they can read (`where.field`, the sort key, the fields named by the item template, or the
+  block's field) of every candidate directory, so editing `menu.md` rebuilds the whole site
+  while editing `title.md` of a menu directory rebuilds only the page of that title.
+- The schema debug record names the site blocks: `schema: N route(s), M collection(s), K site
+  block(s) from "<routes.yaml>"`.
+
 ## [1.4.0] - 2026-12-15
 
 ### Added

@@ -11,6 +11,18 @@ collections:
     field: date
     group: month
 
+# Site blocks (docs/spec.md, section 32): the menu of the site is rendered once per page
+# and available as {{ block.menu }} in every template. The items are the directories of
+# the content root that have a "menu" field: a directory without it is not in the menu.
+blocks:
+  menu:
+    path: "/[]"
+    repeat: all
+    where: { field: menu }
+    template: menu-item
+    wrap: site-menu
+    separator: "\n"
+
 routes:
   - path: /
     blocks:

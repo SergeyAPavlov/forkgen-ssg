@@ -228,7 +228,8 @@ final class PageFingerprintTest extends TestCase
         self::assertTrue($php['cacheable']);
         self::assertSame($php, $this->fingerprintOf('tags/php'));
         self::assertNotSame($php['key'], $tools['key']);
-        self::assertSame(6, PageFingerprint::VERSION);
+        // 7 since section 32 (site blocks) is part of the material of every page
+        self::assertSame(7, PageFingerprint::VERSION);
     }
 
     /**
@@ -290,6 +291,85 @@ final class PageFingerprintTest extends TestCase
     }
 
     /**
+     * A site block is rendered on every page (section 32), so the field its "where" reads is
+     * material of every page: editing the "menu" field of one directory rebuilds the site.
+     */
+    public function testEditingTheMenuFieldRebuildsEveryPage(): void
+    {
+        $this->writeMenuSite();
+
+        $before = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('content/about/menu.md', "# About us\n");
+
+        self::assertNotSame($before, $this->fingerprintOf('blog/hello')['key']);
+        self::assertNotSame($before, $this->fingerprintOf('about')['key']);
+    }
+
+    /**
+     * The material of a site block is the fields it can read, not the whole directory: editing
+     * the title of a menu directory rebuilds the page of that title only. A field the item
+     * template starts to name becomes material at once.
+     */
+    public function testKeyOfASiteBlockCoversOnlyTheFieldsItReads(): void
+    {
+        $this->writeMenuSite();
+
+        $before = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('content/about/title.md', "# About again\n");
+
+        self::assertSame($before, $this->fingerprintOf('blog/hello')['key']);
+
+        $this->write('templates/menu-item.html', '<a href="{{ dir.url }}">{{ title|text }}</a>');
+
+        $named = $this->fingerprintOf('blog/hello')['key'];
+
+        self::assertNotSame($before, $named);
+
+        $this->write('content/about/title.md', "# About third\n");
+
+        self::assertNotSame($named, $this->fingerprintOf('blog/hello')['key']);
+    }
+
+    /**
+     * A directory joins the candidates of a site block only when it has the filter field: a
+     * new directory without "menu.md" changes no key, adding "menu.md" to it changes every
+     * key. A markdown field of such a directory still counts, because the filter field may
+     * live in a fenced div of it (section 6.4) and the fingerprint does not parse markdown.
+     */
+    public function testKeyFollowsTheMenuDirectories(): void
+    {
+        $this->writeMenuSite();
+
+        $before = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('content/shop/title.html', 'Shop');
+
+        self::assertSame($before, $this->fingerprintOf('blog/hello')['key']);
+
+        $this->write('content/shop/details.md', "Details\n");
+
+        self::assertNotSame($before, $this->fingerprintOf('blog/hello')['key']);
+
+        $this->write('content/shop/menu.md', "# Shop\n");
+
+        self::assertNotSame($before, $this->fingerprintOf('blog/hello')['key']);
+    }
+
+    /**
+     * A site block template that renders the build moment cannot be predicted from content,
+     * like any other template (sections 19.3 and 32).
+     */
+    public function testSiteBlockThatRendersNowIsNotCacheable(): void
+    {
+        $this->writeMenuSite();
+        $this->write('templates/menu-item.html', '{{ now }}');
+
+        self::assertFalse($this->fingerprintOf('blog/hello')['cacheable']);
+    }
+
+    /**
      * @return array{key: string, cacheable: bool}
      */
     private function fingerprintOf(
@@ -319,7 +399,7 @@ final class PageFingerprintTest extends TestCase
 
         self::assertNotNull($route, sprintf('Page "%s" has no route.', $relative));
 
-        return (new PageFingerprint($config, $tree))->of($page, $route);
+        return (new PageFingerprint($config, $tree, $schema->blocks))->of($page, $route);
     }
 
     /**
@@ -411,6 +491,26 @@ final class PageFingerprintTest extends TestCase
         $this->write('content/blog/bye/title.md', "# Bye\n");
         $this->write('content/blog/bye/body.md', "Bye there\n");
         $this->write('content/blog/bye/tags.md', "php\n");
+    }
+
+    /**
+     * Site of the fingerprint tests with the menu site block of section 32: the directories
+     * of the content root that have a "menu" field are the items, the item template names the
+     * field it shows.
+     */
+    private function writeMenuSite(): void
+    {
+        $this->writeSite();
+        $this->write('templates/menu-item.html', '<a href="{{ dir.url }}{{ page.index }}">{{ menu|text }}</a>');
+        $this->write('content/about/menu.md', "# About\n");
+        $this->write('content/blog/menu.md', "# Blog\n");
+        $this->write('content/tags/menu.md', "# Tags\n");
+        $this->write('routes.yaml', str_replace(
+            "routes:\n",
+            "blocks:\n  menu:\n    path: \"/[]\"\n    repeat: all\n    where: { field: menu }\n"
+                . "    template: menu-item\n    separator: \"\\n\"\nroutes:\n",
+            $this->read('routes.yaml'),
+        ));
     }
 
     private function read(string $relative): string

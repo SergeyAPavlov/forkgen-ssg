@@ -146,7 +146,7 @@ abstract class RenderTestCase extends TestCase
 
     protected function pageRenderer(): PageRenderer
     {
-        return new PageRenderer($this->blockRenderer());
+        return new PageRenderer($this->blockRenderer(), $this->schema());
     }
 
     private function config(): SiteConfig

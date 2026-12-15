@@ -37,6 +37,15 @@ final class Page
     /** @var array<string, string> language code => URL of the same page in that language */
     public array $alternates = [];
 
+    /**
+     * Site blocks of the per-page render: name => rendered HTML (docs/spec.md, section 32).
+     * Filled by PageRenderer before the blocks of the route are rendered, in the order of
+     * the top-level "blocks" map, so "block.<name>" sees the blocks defined above it.
+     *
+     * @var array<string, string>
+     */
+    public array $blocks = [];
+
     public function __construct(
         public readonly string $path,
         public readonly string $relative,

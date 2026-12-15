@@ -11,6 +11,17 @@ collections:
     field: date
     group: month
 
+# Site blocks (docs/spec.md, section 32): the demo templates insert {{ block.menu }}, so the
+# overridden routes of this fixture keep the menu block of the demo site.
+blocks:
+  menu:
+    path: "/[]"
+    repeat: all
+    where: { field: menu }
+    template: menu-item
+    wrap: site-menu
+    separator: "\n"
+
 routes:
   - path: /
     blocks:

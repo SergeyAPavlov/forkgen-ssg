@@ -12,7 +12,7 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `1.4.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `1.5.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
@@ -34,6 +34,10 @@ names the block and the source file, and the CLI exits with code `1`.
 > `notice`, `warning`, `error`, `fail`, the stderr threshold is `log.level` or `--log=LEVEL`
 > (default `report`), and `log.files` routes levels into log files with a timestamp and a level
 > on every line (section 31).
+> 1.5 adds site blocks and the `where` filter: the top-level `blocks` map of `routes.yaml`
+> defines named blocks (a menu, a shared header) rendered once per page and inserted as
+> `{{ block.<name> }}`; `where: { field: menu }` keeps only the directories that carry the
+> field, so the menu is data of the content tree, not hardcoded markup (section 32).
 > The full specification is in [docs/spec.md](docs/spec.md) (Russian).
 
 ## Documentation

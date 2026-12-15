@@ -117,6 +117,7 @@ final class FieldResolver
             || str_starts_with($name, 'page.')
             || str_starts_with($name, 'item.')
             || str_starts_with($name, 'env.')
+            || str_starts_with($name, 'block.')
         ) {
             return true;
         }
@@ -207,7 +208,40 @@ final class FieldResolver
             return $this->environment(substr($name, 4));
         }
 
+        if (str_starts_with($name, 'block.')) {
+            return $this->siteBlockValue(substr($name, 6), $scope);
+        }
+
         return null;
+    }
+
+    /**
+     * "block.<name>": HTML of the site block already rendered for the page (docs/spec.md,
+     * section 32), as the scope carries it. A block that is defined in routes.yaml but not
+     * rendered yet is a reference to itself or to a block below it in the map: site blocks
+     * render in source order and see only the blocks above them.
+     */
+    private function siteBlockValue(string $key, FieldScope $scope): string
+    {
+        if (isset($scope->blocks[$key])) {
+            return $scope->blocks[$key];
+        }
+
+        if (isset($this->schema->blocks[$key])) {
+            throw new ForkGenException(sprintf(
+                'Site block "%s" is not available here: a site block sees only the ones defined above it.',
+                $key,
+            ));
+        }
+
+        $known = array_map(
+            static fn(string $name): string => 'block.' . $name,
+            array_keys($this->schema->blocks),
+        );
+
+        throw new ForkGenException($known === []
+            ? sprintf('Undefined site block "block.%s" (routes.yaml defines no site blocks).', $key)
+            : sprintf('Undefined site block "block.%s" (known: %s).', $key, implode(', ', $known)));
     }
 
     /**
@@ -580,6 +614,10 @@ final class FieldResolver
 
         if ($this->config->env !== []) {
             $known[] = 'env.*';
+        }
+
+        if ($this->schema->blocks !== []) {
+            $known[] = 'block.*';
         }
 
         $known[] = 'now';

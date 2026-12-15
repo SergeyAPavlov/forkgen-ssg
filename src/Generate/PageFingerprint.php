@@ -6,6 +6,7 @@ namespace ForkGen\Generate;
 
 use ForkGen\Config\SiteConfig;
 use ForkGen\Content\ContentDirectory;
+use ForkGen\Content\FieldFile;
 use ForkGen\Content\Page;
 use ForkGen\Content\SiteTree;
 use ForkGen\Content\SourcePath;
@@ -36,17 +37,25 @@ use ForkGen\Schema\Route;
  * A page whose render depends on the build moment — `now` or a directory mtime in a used
  * template, `sort: dir.mtime` in a repeater — gets no key: such HTML cannot be predicted
  * from content, so the page is rebuilt every time (reason "uses now" in the report).
+ *
+ * The site blocks of section 32 are material of every page: "block.<name>" can appear in
+ * any template, so their templates and the fields they can read belong to the key of every
+ * page. Only the named fields are hashed ("where", the sort key, the fields named by the
+ * item template), so editing the title of a menu directory rebuilds its own page, while
+ * editing the field the menu reads rebuilds the whole site — a site block is rendered on
+ * every page and the fingerprint does not analyse per-page usage.
  */
 final class PageFingerprint
 {
     /**
-     * Version of the material; raising it invalidates every cached key. 6 — the spelling
-     * of a collection value (section 26.4: a declared value has no records, so "page.value"
-     * needs its own material line); 5 — the language versions of section 27 (languages,
-     * translations, alternates); 4 — the records of a collection value (section 26.8);
-     * 3 — the "env" allowlist values of section 23.3; 2 — the link addressing of section 22.
+     * Version of the material; raising it invalidates every cached key. 7 — the site blocks
+     * of section 32; 6 — the spelling of a collection value (section 26.4: a declared value
+     * has no records, so "page.value" needs its own material line); 5 — the language
+     * versions of section 27 (languages, translations, alternates); 4 — the records of a
+     * collection value (section 26.8); 3 — the "env" allowlist values of section 23.3;
+     * 2 — the link addressing of section 22.
      */
-    public const VERSION = 6;
+    public const VERSION = 7;
 
     /**
      * Include nesting limit of section 19.2; a cycle stops at the same depth.
@@ -62,9 +71,13 @@ final class PageFingerprint
     /** @var array<string, array{key: string, cacheable: bool}> */
     private array $memo = [];
 
+    /**
+     * @param array<string, BlockDefinition> $siteBlocks site blocks of routes.yaml (section 32)
+     */
     public function __construct(
         private readonly SiteConfig $config,
         private readonly SiteTree $tree,
+        private readonly array $siteBlocks = [],
     ) {}
 
     /**
@@ -152,6 +165,10 @@ final class PageFingerprint
             }
         }
 
+        foreach ($this->siteBlocks as $siteBlock) {
+            $cacheable = $this->addSiteBlock($lines, $page, $siteBlock) && $cacheable;
+        }
+
         sort($lines, SORT_STRING);
 
         $this->memo[$url] = [
@@ -193,6 +210,10 @@ final class PageFingerprint
      * "collection" reads the records of the page value, which the page material already
      * covers, so it contributes nothing of its own.
      *
+     * The list is the superset of what the render reads: the "where" filter and the sort
+     * both look at fields of every item, including the items the filter then drops, so all
+     * items contribute their fields (section 32).
+     *
      * @return list<ContentDirectory>|null
      */
     private function directories(Page $page, BlockDefinition $block): ?array
@@ -209,6 +230,162 @@ final class PageFingerprint
         }
 
         return $block->repeats ? Subdirectories::of($this->tree, $base) : [$base];
+    }
+
+    /**
+     * Material of one site block (docs/spec.md, section 32). Unlike a route block, which
+     * hashes every field of its directory, a site block names the fields it can read: the
+     * "where" field and the sort key of every candidate item, plus the fields its item
+     * template names (a field block names its own field). So editing a title of a menu
+     * directory rebuilds only the page of that title, while editing its "menu" field
+     * rebuilds every page, because "block.<name>" can appear anywhere.
+     *
+     * @param list<string> $lines
+     *
+     * @return bool false when a used template reads the build moment
+     */
+    private function addSiteBlock(array &$lines, Page $page, BlockDefinition $block): bool
+    {
+        $relative = SourcePath::resolve($page->data, $block->path);
+        $base = $relative === null ? null : $this->tree->directory($relative);
+
+        if ($base === null) {
+            // The block fails at render; nothing to depend on.
+            return true;
+        }
+
+        $fields = $this->siteBlockFields($block);
+
+        if ($block->where !== null) {
+            $fields[] = $block->where;
+        }
+
+        if ($block->repeats && !str_starts_with($block->sort, 'dir.')) {
+            $fields[] = $block->sort;
+        }
+
+        $items = $block->repeats ? Subdirectories::of($this->tree, $base) : [$base];
+
+        foreach ($items as $item) {
+            $this->addValue($lines, $item);
+            $this->addNamedFields($lines, $item, array_values(array_unique($fields)), $page->lang);
+        }
+
+        $cacheable = !($block->repeats && $block->sort === 'dir.mtime');
+
+        foreach (self::blockTemplates($block) as $template) {
+            $cacheable = $this->addTemplate($lines, $template) && $cacheable;
+        }
+
+        return $cacheable;
+    }
+
+    /**
+     * Fields of the item directory a site block can read: the field of a field block, or the
+     * bare names of its item template. An include inside that template renders in the scope
+     * of the page directory (section 19.2), so its names belong to the page material, not
+     * to the item; names with a dot are built-ins ("dir.url", "item.index", "page.index",
+     * "block.menu"), "now" is the build moment.
+     *
+     * @return list<string>
+     */
+    private function siteBlockFields(BlockDefinition $block): array
+    {
+        if ($block->template === null) {
+            return [$block->name];
+        }
+
+        $source = $this->contents($this->config->templateFile($block->template));
+
+        if ($source === null) {
+            return [];
+        }
+
+        $names = [];
+
+        foreach (TemplateScanner::placeholders($source) as $body) {
+            $placeholder = TemplateScanner::parsePlaceholder($body);
+
+            if ($placeholder === null || $placeholder[0] === null) {
+                continue;
+            }
+
+            $name = $placeholder[0];
+
+            if ($name === 'now' || str_contains($name, '.')) {
+                continue;
+            }
+
+            $names[$name] = true;
+        }
+
+        return array_keys($names);
+    }
+
+    /**
+     * Material of the named fields of a directory in the language of the page: the field
+     * file and its translation, because the resolver falls back to the base field (section
+     * 27.6). A name without a field file can still be a fenced div of one of the markdown
+     * fields of the directory (section 6.4); the fingerprint does not parse markdown, so all
+     * markdown fields of the directory enter the material then.
+     *
+     * @param list<string> $lines
+     * @param list<string> $names
+     */
+    private function addNamedFields(array &$lines, ContentDirectory $directory, array $names, ?string $language): void
+    {
+        $lang = $directory->lang ?? $language;
+
+        foreach ($names as $name) {
+            $field = $directory->field($name);
+            $translation = $lang === null ? null : $directory->translation($name, $lang);
+
+            if ($field === null && $translation === null) {
+                $this->addMarkdownFields($lines, $directory->fields);
+
+                if ($lang !== null) {
+                    $this->addMarkdownFields($lines, $directory->translations[$lang] ?? [], true);
+                }
+
+                continue;
+            }
+
+            if ($field !== null) {
+                $lines[] = sprintf(
+                    'content %s %s',
+                    $this->display($field->file),
+                    $this->hash($field->file) ?? 'missing',
+                );
+            }
+
+            if ($translation !== null) {
+                $lines[] = sprintf(
+                    'translation %s %s',
+                    $this->display($translation->file),
+                    $this->hash($translation->file) ?? 'missing',
+                );
+            }
+        }
+    }
+
+    /**
+     * @param array<string, FieldFile> $fields
+     * @param list<string>             $lines
+     */
+    private function addMarkdownFields(array &$lines, array $fields, bool $translation = false): void
+    {
+        foreach ($fields as $field) {
+            if (!$field->isMarkdown()) {
+                continue;
+            }
+
+            $lines[] = sprintf(
+                '%s %s %s',
+                $translation ? 'translation' : 'content',
+                $this->display($field->file),
+                $this->hash($field->file) ?? 'missing',
+            );
+        }
     }
 
     /**

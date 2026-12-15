@@ -210,6 +210,7 @@ final class TemplateRenderer
             $scope->pagination,
             $scope->pageUrl,
             $scope->page,
+            blocks: $scope->blocks,
         );
     }
 

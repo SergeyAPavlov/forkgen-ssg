@@ -13,6 +13,10 @@ namespace ForkGen\Schema;
  * A "paginated" repeater renders the items of the current pagination page only
  * (section 19.1). A repeater with "collection" takes its items from the records of the
  * collection value the page belongs to, so it has no path (section 26.6).
+ *
+ * "where" is the field name of the filter of section 32: a repeater keeps only the items
+ * whose directory has that field with a non-empty value. The same definition type
+ * describes a route block and a site block (the top-level "blocks" map of routes.yaml).
  */
 final class BlockDefinition
 {
@@ -26,6 +30,7 @@ final class BlockDefinition
      * @param bool                       $paginated "repeat: page": the items of the current page
      * @param string|null                $collection name of the collection whose records are the
      *                                               items; mutually exclusive with the path
+     * @param string|null                $where    field name of the "where" filter (section 32)
      */
     public function __construct(
         public readonly string $name,
@@ -41,5 +46,6 @@ final class BlockDefinition
         public readonly string $separator = "\n",
         public readonly bool $paginated = false,
         public readonly ?string $collection = null,
+        public readonly ?string $where = null,
     ) {}
 }

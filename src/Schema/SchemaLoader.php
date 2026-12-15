@@ -16,7 +16,7 @@ use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * Reads and validates routes.yaml (docs/spec.md, sections 4 and 5).
+ * Reads and validates routes.yaml (docs/spec.md, sections 4, 5 and 32).
  *
  * Every problem is collected and thrown as one ForkGenException with one message per
  * line, so a broken schema is fixed in a single pass. Templates are checked here too:
@@ -26,7 +26,7 @@ use Symfony\Component\Yaml\Yaml;
  */
 final class SchemaLoader
 {
-    private const TOP_LEVEL_KEYS = ['vars', 'collections', 'routes'];
+    private const TOP_LEVEL_KEYS = ['vars', 'collections', 'blocks', 'routes'];
 
     private const ROUTE_KEYS = ['path', 'paginate', 'blocks', 'page_file', 'collection'];
 
@@ -75,6 +75,7 @@ final class SchemaLoader
         $vars = [];
         $routes = [];
         $collections = [];
+        $blocks = [];
 
         if ($data === null) {
             $this->errors[] = sprintf('Schema "%s" requires a non-empty list "routes".', $file);
@@ -91,6 +92,9 @@ final class SchemaLoader
             $collections = array_key_exists('collections', $data)
                 ? $this->collections->collections($data['collections'], $file, $this->errors)
                 : [];
+            $blocks = array_key_exists('blocks', $data)
+                ? $this->blocks->siteBlocks($data['blocks'], $file, $this->errors)
+                : [];
             $routes = $this->routes($data['routes'] ?? null, $file, $collections);
         }
 
@@ -101,13 +105,14 @@ final class SchemaLoader
         }
 
         $this->logger?->debug(sprintf(
-            'schema: %d route(s), %d collection(s) from "%s"',
+            'schema: %d route(s), %d collection(s), %d site block(s) from "%s"',
             count($routes),
             count($collections),
+            count($blocks),
             $file,
         ));
 
-        return new Schema($vars, $routes, $this->warnings, $collections);
+        return new Schema($vars, $routes, $this->warnings, $collections, $blocks);
     }
 
     /**

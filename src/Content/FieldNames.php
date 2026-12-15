@@ -13,7 +13,7 @@ final class FieldNames
     /**
      * Names that built-in values own; files and fenced divs with these names are errors.
      */
-    public const RESERVED = ['site', 'dir', 'env', 'now', 'item', 'page'];
+    public const RESERVED = ['site', 'dir', 'env', 'now', 'item', 'page', 'block'];
 
     public static function isValid(string $name): bool
     {
