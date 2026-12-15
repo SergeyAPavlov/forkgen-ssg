@@ -1,7 +1,7 @@
 # ForkGen — спецификация: контент, маршруты, схема
 
-**Статус:** реализовано по `1.2.0` — разделы 1–29 (раздел 0 — принципы); раздел 30 —
-план версии `1.3.0`, раздел 31 — план версии `1.4.0`; оба не реализованы.
+**Статус:** реализовано по `1.4.0` — разделы 1–29 и 31 (раздел 0 — принципы); раздел 30 —
+план версии `1.3.0`, не реализован.
 **Область действия:** описывает модель контента, схему маршрутов, шаблоны, конфигурацию,
 CLI и сборку; заменяет модель контента 0.1 (`site/pages/*.php` и `ContentLoader`/`Page`),
 сохраняя форк-модель, CLI, коды выхода и формат отчёта.
@@ -71,6 +71,10 @@ return [
     'url_style'     => 'absolute',                 // опционально: absolute | relative | file (22.3)
     'sitemap'       => true,                       // опционально: писать sitemap.xml (24.3)
     'languages'     => ['ru', 'en'],               // опционально: языковые версии, первый код — язык по умолчанию (27.2)
+    'log'           => [                           // опционально: уровни логирования (31.3)
+        'level' => 'report',
+        'files' => ['var/log/build.log' => ['short', 'error']],
+    ],
 ];
 ```
 
@@ -90,6 +94,10 @@ base_path: /my-site/
 url_style: absolute
 sitemap: true
 languages: [ru, en]
+log:
+  level: report
+  files:
+    var/log/build.log: [short, error]
 ```
 
 | Ключ | Обяз. | Смысл |
@@ -108,6 +116,7 @@ languages: [ru, en]
 | `sitemap` | нет | писать `<output>/sitemap.xml`; строго `bool`, по умолчанию `false` (24.3) |
 | `languages` | нет | коды языковых версий; непустой список, первый код — язык по умолчанию (27.2) |
 | `mockups_dir` | нет | каталог мокапов для компилятора шаблонов (29.2); сборка его не читает |
+| `log` | нет | уровни логирования (1.4): порог stderr `level` (по умолчанию `report`) и лог-файлы `files` — map «путь => список уровней» (31.3) |
 
 Правила:
 
@@ -138,6 +147,12 @@ languages: [ru, en]
   (`routes_file`, `cache_dir`) считаются от каталога входного файла. Неизвестный ключ
   отвергается в каждом файле и называет файл, где он написан; ошибки значений называют
   входной файл.
+- `log` (1.4) — необязательный блок из двух ключей: `level` (имя уровня §31.2, по умолчанию
+  `report`) и `files` (map «путь к файлу => непустой список уровней»; это список, а не порог).
+  Пути резолвятся от каталога конфига, как все остальные; ребёнок в цепочке `extends` заменяет
+  блок `log` целиком, как и любой другой ключ. Неизвестный уровень, неизвестный ключ блока или
+  файл внутри `output_dir` — ошибка конфига (§12.3): `--clean` не должен удалять лог, а `serve` —
+  раздавать его (31.3).
 - Обязательные каталоги должны существовать: `content_dir`, `templates_dir`.
   `output_dir` и `cache_dir` создаются.
 - `incremental` должен быть настоящим `bool`: строка `"yes"` — ошибка
@@ -776,27 +791,40 @@ routes:
 
 ```
 Built 1 of 4 page(s) in 0.005 s (forks: 3, reused: 1).
-  failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
-  failed /blog/bye/ block #1 "posts" wrapper (templates/post-list.html): Template "post-list" was not found.
+failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
+failed /blog/bye/ block #1 "posts" wrapper (templates/post-list.html): Template "post-list" was not found.
+written:
+  / (content)
+  /blog/hello/ (content/blog/hello)
 skipped:
   /drafts/ (no route)
   /about/ (unchanged)
-warnings:
+notices:
   route "/shop/**" matched nothing
 ```
 
+- Отчёт состоит из записей с уровнями (§31.2): сводка `Built …` — `short`, каждая строка
+  `failed …` — отдельная запись `error`, блоки `written:` — `report`, `skipped:` — `info`,
+  `notices:` — `notice`. Весь отчёт идёт в stderr; stdout у `build` пуст (§13).
+- По умолчанию (порог `report`, §31.2) видны сводка, `failed …`, блок `written:` и блок
+  `notices:`. Блок `skipped:` появляется при `--log=info` (или `log.level: info`), отладочные
+  записи — при `debug` (§31.4), одна строка сводки с ошибками — при `short`.
+- `written:` — по строке `  <page> (<source>)` на каждую записанную страницу; источник — каталог
+  контента страницы, как у `failed`, и опускается, если неизвестен.
 - `block #N` — номер с 1 в порядке списка; имя блока в кавычках.
 - Для элемента повторителя добавляется `item "/blog/bye"`:
   `failed /blog/ block #3 "posts" item "/blog/bye" (content/blog/bye/body.md): …`
 - Для обёртки — `wrapper (templates/<name>.html)`, для пустого списка — `empty (...)`.
 - Источник — файл поля, файл шаблона или путь каталога; если источник неизвестен,
   скобки опускаются.
-- `reused: N` печатается в `summary()` только при `incremental: true` — это число страниц,
-  взятых из кэша (19.3); без инкрементальной сборки формат не меняется.
+- `reused: N` печатается в сводке только при `incremental: true` — это число страниц, взятых
+  из кэша (19.3); без инкрементальной сборки формат не меняется.
 - Причины в `skipped`: `no route` (каталог без роута), `unchanged` (страница из кэша),
   `uses now` (страница читает момент сборки и потому никогда не кэшируется).
-- `skipped` и `warnings` печатаются только при непустом списке.
-- Секции разделяются строками без отступа, как в примере.
+- `written`, `skipped` и `notices` печатаются только при непустом списке.
+- Секции разделяются строками без отступа, как в примере. `failed …` не имеет отступа: это
+  отдельная запись `error`, и в stderr перед её первой строкой стоит префикс `forkgen: `
+  (`forkgen: failed /blog/hello/ …`).
 - Путь страницы — URL с хвостовым `/` (`/blog/hello/`), номер блока — с 1.
 - Для ошибки без контекста блока источник — каталог страницы (`content/blog/hello`);
   для блока с шаблоном — файл шаблона, для блока-поля — файл поля.
@@ -858,7 +886,7 @@ warnings:
 | побег из корня | `Block "x" in route "/blog/**": path "../.." escapes the content root.` |
 | коллизия выхода | `Output collision: "<path>" is already written by a page.` |
 | неверный `--now` | `Invalid --now value "<value>", expected ISO-8601 like "2026-01-01T00:00:00Z".` |
-| неизвестная опция | `Unknown option "--verbose".` |
+| неизвестная опция | `Unknown option "--silent".` |
 | лишний аргумент | `Unexpected argument "build".` |
 | опция без значения | `Option "--config" requires a value.` |
 | флаг со значением | `Option "--clean" does not take a value.` |
@@ -868,6 +896,19 @@ warnings:
 | `page_file` с `paginate` | `Route "/blog": "page_file" cannot be combined with "paginate" (a paginated route writes one directory per page).` |
 | две страницы в одном файле | `Output collision: "404.html" is written by the pages of "/about" and "/not-found".` |
 | `sitemap` не bool | `Site config "<file>" requires a boolean "sitemap".` |
+| `log` не map | `Site config "<file>" requires a map "log".` |
+| неизвестный ключ блока `log` | `Unknown config key "log.levels" in "<file>".` |
+| `log.level` не строка | `Site config "<file>" requires a string "log.level".` |
+| неизвестный `log.level` | `Unknown "log.level" "verbos" (known: debug, info, report, short, notice, warning, error, fail).` |
+| `log.files` не map | `Site config "<file>" requires a map "log.files" with a list of levels per file.` |
+| пустой или не-список уровней файла | `Site config "<file>" requires a non-empty list of levels for "log.files" entry "logs/run.log".` |
+| неизвестный уровень лог-файла | `Unknown log level "verbos" for "logs/run.log" (known: debug, info, report, short, notice, warning, error, fail).` |
+| лог-файл внутри `output_dir` | `Log file "<path>" must not be inside output_dir.` |
+| лог-файл не открылся (`warning`) | `Cannot open log file "<path>".` |
+| каталог лог-файла не создался (`warning`) | `Cannot create the directory of log file "<path>".` |
+| неверный `--log` | `Invalid --log value "verbos", expected one of: debug, info, report, short, notice, warning, error, fail.` |
+| непойманное исключение (`fail`) | `Unhandled <Class>: <message> in "<file>" (line N).` |
+| фатальная ошибка PHP (`fail`) | `Fatal error: <message> in "<file>" (line N).` |
 | `sitemap` без `base_url` | `Config "sitemap" requires "base_url" in vars.` |
 | `page.url` без `base_url` | `Built-in value "page.url" requires "base_url" in vars.` |
 | `page.url` с относительным `base_url` | `Variable "base_url" must be an absolute URL (http:// or https://), "example.test" given.` |
@@ -933,18 +974,26 @@ warnings:
 ## 13. Команды CLI
 
 ```bash
-php bin/forkgen build [--config=site/config.php] [--clean] [--no-incremental]
+php bin/forkgen build [--config=site/config.php] [--clean] [--no-incremental] [--log=LEVEL]
                       [--output-dir=DIR] [--base-path=PATH] [--url-style=STYLE]
                       [--now=2026-01-01T00:00:00Z]
-php bin/forkgen serve [--config=site/config.php] [--port=8000] [--output-dir=DIR]
-                      [--url-style=STYLE] [--now=2026-01-01T00:00:00Z]
+php bin/forkgen serve [--config=site/config.php] [--port=8000] [--log=LEVEL]
+                      [--output-dir=DIR] [--url-style=STYLE] [--now=2026-01-01T00:00:00Z]
 php bin/forkgen mockups [--config=site/config.php] [--check] [--dry-run] [--force]
-                        [--mockups-dir=DIR]
+                        [--log=LEVEL] [--mockups-dir=DIR]
 php bin/forkgen help
 php bin/forkgen --version
 ```
 
-- Отчёт печатается в stdout; ошибки валидации и CLI — в stderr с префиксом `forkgen: `.
+- Весь вывод `build`, `serve` и `mockups` — отчёты и ошибки — идёт в stderr; stdout несут
+  только `help` и `--version`. Отчёт состоит из записей с уровнями, ошибки — записи `error`
+  с префиксом `forkgen: ` перед первой строкой (§31.2).
+- `--log=LEVEL` (1.4) — порог stderr: `debug`, `info`, `report`, `short`, `notice`, `warning`,
+  `error` или `fail`. Опция общая для трёх команд и переопределяет только `log.level` конфига;
+  списки лог-файлов `log.files` она не трогает. Значение проверяется до чтения конфига: иное —
+  код 2, `Invalid --log value "verbos", expected one of: debug, info, report, short, notice, warning, error, fail.`
+  Опций `--quiet` и `--verbose` нет: порог задаёт `--log=LEVEL`. Порог не меняет код выхода:
+  `--log=fail` на упавшей сборке возвращает `1` с пустым stderr.
 - Коды выхода: `0` — всё собрано, `1` — ошибка конфига/схемы/сборки или расхождение мокапов
   (§29.6), `2` — ошибка CLI (неизвестная команда или опция, неожиданный аргумент).
 - `--now` принимает только ISO-8601 (`Y-m-d\TH:i:sZ` или с `+hh:mm`); иное — код 2.
@@ -959,12 +1008,14 @@ php bin/forkgen --version
   (код 1): `--base-path=/docs/` при `url_style: relative` даёт
   `"base_path" requires "url_style: absolute"`. Набор закрытый: общего `--set` нет, иначе
   опечатка дошла бы до конфига молча, а «правильно разобранное» значение могло бы не пройти
-  проверку.
+  проверку. `--log` (1.4) — не переопределение конфига, а порог вывода: он не подставляется в
+  данные и разрешён во всех трёх командах (§31.3).
 - `--output-dir` считается от текущего каталога, а не от каталога конфига (тот считается
   от файла, §2): значение делается абсолютным до подстановки, иначе один и тот же запуск
   означал бы разные деревья из разных каталогов.
 - `--base-path` и `--no-incremental` — только у `build`, `--output-dir` и `--url-style` — у
-  `build` и `serve` (они меняют то, что раздаётся); чужая для команды опция — код 2.
+  `build` и `serve` (они меняют то, что раздаётся), `--log` — у всех трёх команд; чужая для
+  команды опция — код 2.
 - Синтаксис значения — CLI-ошибка (код 2), а не ошибка конфига: `Invalid --base-path value
   "/a//b/": "//" is not allowed.` (то же правило и текст, что у `basePathProblem` из §2) и
   `Invalid --url-style value "deep", expected absolute, relative or file.`
@@ -989,7 +1040,7 @@ php bin/forkgen --version
 | `symfony/yaml` | `^6.4 \|\| ^7.0` | чтение схемы (6.4 — для PHP 8.1) |
 | `sergeyapavlov/php-fork-join` | `^0.1` | Packagist, форки страниц и партиалов |
 
-- Версия проекта — `1.2.0`. Источники: `Application::VERSION`, `version` в `composer.json`,
+- Версия проекта — `1.4.0`. Источники: `Application::VERSION`, `version` в `composer.json`,
   README и шапки гайдов; совпадение `Application::VERSION` с `composer.json` проверяет тест
   `ApplicationTest::testVersionMatchesComposerJson`, поэтому при релизе правятся все места.
 - Новые зависимости ставятся через Composer, версии фиксируются в `composer.lock`.
@@ -1414,7 +1465,7 @@ routes:
 5. **Поля.** `FieldResolver`: встроенные, файлы, div-ы, кэш, сообщения об ошибках.
 6. **Рендер.** `TemplateRenderer` (плейсхолдеры, `|text`, `\{{`), рендер блока,
    повторителя, `wrap`/`empty`/`separator`.
-7. **Сборка.** Форки по страницам, отчёт с `skipped`/`warnings`, копирование ассетов,
+7. **Сборка.** Форки по страницам, отчёт с `skipped`/`notices`, копирование ассетов,
    `--now`.
 8. **Демо и документация.** Новый `site/`, README на английском, этот документ
    поддерживается в актуальном состоянии.
@@ -1558,8 +1609,9 @@ routes:
   ключ записи — путь файла от `content_dir` с `/`, значение — размер, mtime и имена.
   Это кэш диагностики: ключи страниц он не заменяет и не меняет, без `incremental` файла
   по-прежнему нет, а `--clean` удаляет его вместе со страницами.
-- Отчёт: `(reused: N)` в `summary()`, причины пропуска — в секции `skipped`
-  (`unchanged`, `uses now`).
+- Отчёт: `(reused: N)` в сводке, причины пропуска — в блоке `skipped`
+  (`unchanged`, `uses now`); блок — уровня `info` (§31.2), поэтому в обычном выводе видны
+  только счётчик и `written:`.
 - Тесты: повторная сборка без изменений (0 записей, `reused: N`), правка одного
   `title.md` пересобирает только его страницу, правка шаблона — все страницы с ним,
   правка `routes.yaml`, `--clean`, правка `tags.md` записи (страницы двух значений
@@ -1784,7 +1836,8 @@ CSS. README, §15 и демо обновлены; версия `0.4.0`.
 ### 23.1 Команда
 
 ```bash
-php bin/forkgen serve [--config=site/config.php] [--port=8000] [--now=2026-01-01T00:00:00Z]
+php bin/forkgen serve [--config=site/config.php] [--port=8000] [--log=LEVEL]
+                      [--output-dir=DIR] [--url-style=STYLE] [--now=2026-01-01T00:00:00Z]
 ```
 
 - `serve` собирает сайт, запускает `php -S 127.0.0.1:<port> -t <output_dir>` дочерним
@@ -1798,8 +1851,10 @@ php bin/forkgen serve [--config=site/config.php] [--port=8000] [--now=2026-01-01
   иначе страницы с `now` менялись бы на каждой пересборке.
 - `--config` по умолчанию `site/config.php`; сервер слушает только `127.0.0.1`.
 - Логи запросов `php -S` не печатаются: они пишутся во временный файл и показываются хвостом,
-  только если сервер неожиданно завершился. Отчёт пересборки идёт в stdout с меткой времени
-  `[HH:MM:SS]`, ошибки — в stderr с префиксом `forkgen: `.
+  только если сервер неожиданно завершился (хвост — отдельная запись `error`, §31.4). Отчёт и
+  ошибки идут в stderr: не-ошибочные записи (`serving …`, `changed: …`, записи отчёта) получают
+  метку времени `[HH:MM:SS] ` перед первой строкой, ошибки — префикс `forkgen: ` без метки;
+  порог и лог-файлы — те же, что у `build` (`--log`, `log.level`, `log.files`, §31.2–31.3).
 
 ### 23.2 Что наблюдается
 
@@ -1834,7 +1889,8 @@ php bin/forkgen serve [--config=site/config.php] [--port=8000] [--now=2026-01-01
   поэтому `serve` создаёт `var/cache.json`, даже если в конфиге `incremental: false`.
 - Отдельных правил у `serve` нет: правится одна страница — пересобираются она и страницы,
   которые её читают (повторители, include); отчёт печатает `changed: <путь>` и
-  `Built 5 of 12 page(s) … (reused: 7)`.
+  `Built 5 of 12 page(s) … (reused: 7)`. Отчёт пересборки подчиняется порогу так же, как отчёт
+  `build`: по умолчанию в нём нет блока `skipped:` с `(unchanged)` (§31.2).
 - `PageFingerprint::VERSION` поднят до 3: в ключ вошли значения `env`-allowlist. Значения
   попадают в материал хэшами (токен не утечёт через дамп ключа), незаданная переменная
   помечается `unset`; переменные вне allowlist в ключ не входят.
@@ -1843,7 +1899,9 @@ php bin/forkgen serve [--config=site/config.php] [--port=8000] [--now=2026-01-01
 
 - Ошибка конфига при старте — код 1: `output_dir` неизвестен, сервер поднимать некуда.
 - Ошибка валидации или падение страниц после старта сервер не останавливает: ошибка печатается
-  (`forkgen: …` в stderr, `failed …` в отчёте), цикл ждёт следующего изменения.
+  записью `error` в stderr (`forkgen: …` и `forkgen: failed …`), цикл ждёт следующего изменения.
+- Хвост лога `php -S` — отдельная запись `error`, после неё идёт запись `error` с текстом
+  `The PHP built-in server stopped.`; обе не зависят от порога, кроме порога `fail` (§31.4).
 - Упавшая сборка не портит кэш: `BuildCache` обновляется только после страниц (19.3),
   следующая правка пересоберёт те же страницы.
 
@@ -1864,8 +1922,9 @@ php bin/forkgen serve [--config=site/config.php] [--port=8000] [--now=2026-01-01
 - `Serve\TreeWatcherTest`: пустой снимок, правка, появление, удаление файла и каталога,
   сортировка нескольких изменений, отсутствующий и появившийся файл-опция.
 - `Serve\DevServerTest`: первая сборка инкрементальна при `incremental: false`, `tick()` после
-  правки `title.md` печатает `changed:` и `reused: 7` на демо, повторный `tick()` без изменений
-  ничего не делает, сломанная схема не останавливает цикл.
+  правки `title.md` печатает `changed:` и `reused: 10` на демо, повторный `tick()` без изменений
+  ничего не делает, сломанная схема не останавливает цикл, порог применяется к отчёту
+  пересборки, метка `[HH:MM:SS] ` и префикс `forkgen: ` не сломаны.
 - `ApplicationTest`: границы `--port`, `serve --clean`, `build --port`, отсутствующий конфиг,
   help; `SiteGeneratorTest` — переопределение `incremental`; `PageFingerprintTest` — env в ключе.
 - Сам `php -S` в тестах не поднимается: процесс и порт — среда, а не логика. Сквозная проверка
@@ -2842,8 +2901,9 @@ routes:
 | перевода записи значения | версия значения есть, если переведена другая запись |
 | кода языка в файле или в `page.alternate` | ошибка (§27.3, §27.7) |
 
-- Warning `language "de" has no pages` — из `SiteTree::$warnings` (§12.2): забытый код в
-  конфиге чаще, чем намерение, но сайт при этом валиден, поэтому это не ошибка.
+- Замечание `language "de" has no pages` — из `SiteTree::$warnings`, блок `notices:`
+  (§12.2, §31.2): забытый код в конфиге чаще, чем намерение, но сайт при этом валиден,
+  поэтому это не ошибка.
 - Пустая строка вместо ссылки — единственный способ сказать «версии нет» без условных
   директив в шаблоне (движок их не имеет, §7). Переключатель, который рендерит все коды,
   даст `href=""` на непереведённой странице — это цена «полного» переключателя; сайт,
@@ -3258,7 +3318,7 @@ php bin/forkgen mockups [--config=site/config.php] [--check] [--dry-run] [--forc
   файлами, в `--check` перестаёт считать их расхождением.
 - Неизвестная опция, лишний аргумент, `--mockups-dir` без значения, а также `--clean`,
   `--port`, `--base-path`, `--url-style`, `--now`, `--no-incremental` и прочие опции других
-  команд — код 2.
+  команд — код 2; `--log=LEVEL` (1.4) разрешён, как и у `build`/`serve` (§31.3).
 - `--config` — как у всех команд: конфиг читается целиком (§2), но от `mockups_dir`
   проверяются только тип и инварианты расположения (§29.2).
 - Нет ни ключа `mockups_dir`, ни `--mockups-dir` — код 2:
@@ -3271,26 +3331,33 @@ php bin/forkgen mockups [--config=site/config.php] [--check] [--dry-run] [--forc
   мокапе. Поэтому отчёт, порядок строк в `--check` и порядок записи воспроизводимы, а тесты
   не зависят от порядка файлов в каталоге.
 
-Отчёт — в stdout, по-английски, как у сборки (§12.2):
+Отчёт — в stderr, по-английски, как у сборки (§12.2), и с теми же уровнями (§31.2). Сводка —
+`short`, блоки `created:` и `updated:` — `report`, `unchanged:` — `info`, `notices:` — `notice`,
+каждое расхождение `--check` — отдельная запись `error`:
 
 ```
 Compiled 6 region(s) from 2 mockup(s) into "/site/templates" (created: 3, updated: 2, unchanged: 1).
 Would compile 6 region(s) from 2 mockup(s) into "/site/templates" (created: 3, updated: 2, unchanged: 1).
 Checked 6 region(s) from 2 mockup(s) in "/site/templates": no differences.
 Checked 6 region(s) from 2 mockup(s) in "/site/templates": 2 difference(s).
+created:
+  /site/templates/home/hero.html
+updated:
+  /site/templates/home/posts.html
 ```
 
-Расхождения — строками с отступом в два пробела, как `skipped:` и `warnings:` у сборки;
-предупреждения — блоком `warnings:`:
+По умолчанию (порог `report`) видны сводка, `created:`/`updated:` и `notices:`; `unchanged:`
+появляется при `--log=info`. Расхождения `--check` — записи `error`, поэтому в stderr они идут
+с префиксом `forkgen: ` и остаются видимыми при любом пороге, кроме `fail`:
 
 ```
-  missing "/site/templates/home/hero.html" (region "hero" of "/site/mockups/home.html")
-  differs "/site/templates/home/posts.html" (region "posts" of "/site/mockups/home.html")
-  unexpected "/site/templates/home/old.html" (no region of "/site/mockups/home.html" produces it)
+forkgen: missing "/site/templates/home/hero.html" (region "hero" of "/site/mockups/home.html")
+forkgen: differs "/site/templates/home/posts.html" (region "posts" of "/site/mockups/home.html")
+forkgen: unexpected "/site/templates/home/old.html" (no region of "/site/mockups/home.html" produces it)
 ```
 
-Ошибки разметки — в stderr с префиксом `forkgen: `, по одной на строку, как ошибки конфига и
-схемы (§12.2). Номера строк считаются по исходному файлу мокапа, поэтому «(line 12)»
+Ошибки разметки — тоже записи `error` с префиксом `forkgen: `, по одной на строку, как ошибки
+конфига и схемы (§12.2). Номера строк считаются по исходному файлу мокапа, поэтому «(line 12)»
 совпадает с редактором и не съезжает от отступов.
 
 ### 29.7 Что проверяет `--check`
@@ -3301,11 +3368,11 @@ Checked 6 region(s) from 2 mockup(s) in "/site/templates": 2 difference(s).
    дубль, незакрытый или лишний маркер, вложенность, битая строка маркера.
 2. **Ожидаемый набор** — для каждого региона вычисляется путь
    `<templates_dir>/<mockup>/<region>.html` и сравнивается побайтово с телом региона после
-   нормализации переводов строк (§29.4). Нет файла — строка `missing "<file>" (region
+   нормализации переводов строк (§29.4). Нет файла — запись `missing "<file>" (region
    "<region>" of "<mockup>")` отчёта (§29.6); содержимое иное — `differs "<file>" (region
    "<region>" of "<mockup>")`.
 3. **Лишние файлы** — `*.html` в `<templates_dir>/<mockup>/`, которых не породил ни один
-   регион: строка `unexpected "<file>" (no region of "<mockup>" produces it)`. Без `--force`
+   регион: запись `unexpected "<file>" (no region of "<mockup>" produces it)`. Без `--force`
    это расхождение: файл выглядит рабочим шаблоном, но исчезнет при первой компиляции и
    мокапу не соответствует.
 4. **Синтаксис плейсхолдеров** в существующих файлах — тот же разбор, что у рендера, но без
@@ -3618,212 +3685,221 @@ Checked 6 region(s) from 2 mockup(s) in "/site/templates": 2 difference(s).
 плейсхолдеров идёт через `TemplateScanner`), `UrlConverter` (конверсия уже умеет всё нужное),
 `routes.yaml` и контент сайта — новых ключей схемы 1.3 не вводит.
 
-## 31. Уровни логирования и краткий отчёт сборки (1.4)
+## 31. Уровни логирования и отчёт сборки (1.4)
 
-**Состояние:** задача, не реализована. Спека написана 14.12.2026; версия реализации —
-`1.4.0` (после §30, версия `1.3.0`).
+**Состояние:** реализовано в `1.4.0`. Строки §2, §12.2, §12.3, §13, §14, §23, §29.6 и §29.7
+описывают то же самое с точки зрения конфига, отчёта, команд и dev-режима.
 
-### 31.1 Проблема и границы
+### 31.1 Задача и границы
 
-При `incremental: true` повторная сборка без изменений печатает в `skipped:` по строке на
-каждую переиспользованную страницу: `  /about/ (unchanged)`. На сайте из ~570 страниц это
-567 строк `(unchanged)` в ответ на запуск `php bin/forkgen build`; полезной информации в
-выводе — одна строка сводки `Built … (reused: …)`. Это не ошибка контента и не требует
-внимания: страницы просто взяты из кэша (§28).
+**Проблема.** При `incremental: true` повторная сборка без изменений печатала по строке на
+каждую переиспользованную страницу: на сайте из ~570 страниц — 567 строк `(unchanged)` в ответ
+на `php bin/forkgen build`. Полезной информации — одна строка сводки `Built … (reused: …)`.
+Причина была в том, что отчёт и его вывод не знали уровней: `BuildReport::summary()` собирал
+весь отчёт целиком, `Application` печатал его без фильтра, а внешняя обёртка над stdout лечила
+симптом только одного скрипта и зависела от текста строк.
 
-Причина в том, что отчёт и его вывод не знают уровней логирования. `BuildReport::summary()`
-всегда собирает весь отчёт целиком, включая каждую строку `skipped`; `Application::build()`
-печатает `summary()` без фильтра, `DevServer::build()` при каждой пересборке также печатает
-`$report->summary()` целиком, а `MockupReport::summary()` устроен так же. Ни в CLI, ни в
-функциях вывода нет порога/уровня: `--verbose` в §12.3 и в
-`ApplicationTest::testUnknownOptionReturnsTwo` до сих пор приведён как пример неизвестной
-опции, а `--quiet` не существует. Внешняя обёртка (фильтр stdout) решает симптом только
-для одного скрипта: она хрупко зависит от текста строк, не помогает при прямом вызове
-`bin/forkgen`, `serve` и `mockups` и не является частью ForkGen.
+**Задача.** Ввести уровни сообщений и печатать по порогу: по умолчанию не засорять вывод
+строками `(unchanged)`, подробности оставлять для более низкого порога; порог задаётся конфигом
+и переопределяется опцией CLI; те же записи по уровням пишутся в лог-файлы.
 
-**Задача.** Решить это в ForkGen на уровне функций логирования/вывода: ввести уровень
-сообщений и печатать отчёт по порогу; по умолчанию не засорять вывод строками
-`(unchanged)`, а полный список оставлять для подробного режима.
+**Границы.** Содержимое отчёта, кэш и выходные файлы не меняются: уровни меняют только то,
+какие записи видны в stderr и какие попадают в лог-файлы. Слой логирования — часть ForkGen,
+без внешних зависимостей и внешних обёрток над потоками.
 
-**Границы.** Содержимое отчёта, кэш и выходные файлы не меняются; меняется только то, какие
-строки попадают в stdout при каком уровне. Новых ключей конфигурации, переменных окружения
-и разделов отчёта нет. Сводка уже содержит объём (`Built X of Y page(s)`) и длительность
-(`in … s`), поэтому добавлять в неё новые поля не требуется.
+### 31.2 Уровни, порог и записи
 
-### 31.2 Уровни и состав вывода
+Восемь уровней по возрастанию важности: `debug`, `info`, `report`, `short`, `notice`,
+`warning`, `error`, `fail` (`Log\LogLevel`, `rank()` 0–7). Запись печатается, если её уровень
+не ниже порога (`LogLevel::atLeast()`). Порог по умолчанию — `report`: видны сводка, ошибки,
+обычные блоки отчёта и замечания; `info` и `debug` прячутся, `short` и выше — печатаются.
 
-Вводится четыре уровня сообщений по возрастанию важности: `error`, `warning`, `info`,
-`debug`. Функция вывода печатает сообщение, если его уровень не ниже порога. Порог по
-умолчанию — `info`; `--verbose` снижает его до `debug`, `--quiet` поднимает до `error`.
-
-| Часть вывода | Уровень | обычный | `--verbose` | `--quiet` |
-| --- | --- | --- | --- | --- |
-| ошибки CLI, конфигурации, схемы (stderr) | error | да | да | да |
-| строки `failed …` отчёта | error | да | да | да |
-| расхождения `mockups --check` (`missing`/`differs`/`unexpected`) | error | да | да | да |
-| блок `warnings:` | warning | да | да | нет |
-| строка сводки `Built …` | info | да | да | нет |
-| `skipped:` с причинами `no route` и `uses now` | info | да | да | нет |
-| `skipped:` с причиной `unchanged` | debug | нет | да | нет |
-| ход `serve`: `serving …`, `changed: …` | info | да | да | нет |
+| Часть вывода | Уровень |
+| --- | --- |
+| ошибки CLI, конфига, схемы (`forkgen: …` в stderr) | `error` |
+| `failed <path> …` — по записи `error` на страницу | `error` |
+| `missing`/`differs`/`unexpected` у `mockups --check` — по записи на расхождение | `error` |
+| блок `written:` (`  <page> (<source>)`), `created:`, `updated:` | `report` |
+| `serving …`, `changed: …` у `serve` (§23.1) | `report` |
+| строка сводки `Built …`, `Compiled …`, `Would compile …`, `Checked …` | `short` |
+| блок `skipped:` (`  <path> (<reason>)`), блок `unchanged:` у `mockups` | `info` |
+| блок `notices:` | `notice` |
+| лог-файл не открылся (§31.3), битый или чужой кэш (§19.3), чужой файл под `--force` (§29.5), не удалился временный лог `serve` | `warning` |
+| непойманное исключение, фатальная ошибка PHP (`bin/forkgen`) | `fail` |
+| записи `debug` (§31.4) | `debug` |
 
 Правила:
 
-1. Обычный вывод `build` — это прежний отчёт §12.2 без строк `(unchanged)`; если после
-   фильтрации в `skipped` ничего не осталось, заголовок `skipped:` не печатается. Количество
-   переиспользованных страниц остаётся в сводке (`reused: N`).
-2. Причины `no route` и `uses now` остаются на уровне `info`: они немногочисленны и
-   сигнализируют о маршруте или зависимости от времени, а не о нормальной работе кэша.
-   Массовый `unchanged` — отладочная подробность уровня `debug`.
-3. `--verbose` печатает отчёт побайтно как версия `1.2.0` (все строки `skipped` в прежнем
-   порядке). `--quiet` оставляет только ошибки: строки `failed …` и расхождения
-   `mockups --check`; сводка, `skipped`, `warnings:` и информационные сообщения `serve`
-   скрываются. Код выхода при этом не меняется.
-4. Формат строк, их порядок и формат отметки времени в `serve` не меняются; меняется только
-   состав строк по уровню. `failed …` остаются в stdout (как часть отчёта §12.2), ошибки
-   CLI/конфигурации/схемы — в stderr с префиксом `forkgen: `.
-5. Уровень логирования не влияет на кэш, отпечатки, содержимое страниц и файлы вывода.
+1. **Запись** — один уровень и текст из одной или нескольких строк. Порог применяется к записи
+   целиком: блок отчёта (`written:`, `skipped:`, `notices:`) либо печатается весь, либо не
+   печатается; посередине он не обрезается. Записи идут в порядке отчёта (§12.2).
+2. **Формат stderr.** У `debug`, `info`, `report`, `short`, `notice` — текст как есть; у
+   `warning`, `error`, `fail` — `forkgen: ` перед первой строкой, продолжения без отступа
+   (запись не переписывается). В `serve` перед первой строкой не-ошибочной записи стоит метка
+   `[HH:MM:SS] `; ошибки сохраняют `forkgen: ` без метки.
+3. **Потоки.** У `build`, `serve` и `mockups` весь вывод — отчёты и ошибки — идёт в stderr;
+   stdout несут только `help` и `--version` (§13).
+4. **Порог и код выхода.** Порог не меняет код выхода: `--log=fail` на упавшей сборке
+   возвращает `1` с пустым stderr. Порог `fail` скрывает и ошибки сборки — единственным
+   сигналом остаётся код выхода.
+5. **Отчёт и уровни.** `BuildReport` и `MockupReport` отдают `messages()` — список пар
+   `level`/`message`; `summary(LogLevel $threshold = LogLevel::Report)` — совместимую обёртку
+   для тестов. Вызывающий код (`Application`, `DevServer`) передаёт записи в `Logger::records()`.
+6. **Что видно по умолчанию.** `build`: сводка, `failed …`, `written:`, `notices:`. Повторная
+   инкрементальная сборка без изменений — одна строка `Built 0 of 18 page(s) … (reused: 18)`;
+   число переиспользованных страниц и так есть в сводке. `mockups`: сводка, `created:`/`updated:`,
+   `notices:`; при `--check` — сводка и расхождения.
+7. **`debug`.** Отладочные записи не меняют сборку и включаются порогом `debug`: конфиг и
+   `extends`, опции запуска, схема, обход дерева, решение кэша и форк-ключ каждой страницы,
+   запись файлов и копирование ассетов, include-цепочки, разбор мокапов (§31.4). Хэши
+   отпечатков (`PageFingerprint`) не печатаются.
 
-### 31.3 Опции CLI
 
-Обе опции — общие для команд `build`, `serve` и `mockups`; значения не берут:
+### 31.3 Конфиг `log` и опция `--log`
 
-- `--verbose` — порог `debug`, полный отчёт (включая `unchanged`);
-- `--quiet` — порог `error`, только ошибки (и код выхода).
+Ключ конфига `log` (§2) — map из двух необязательных ключей:
 
-Одновременная передача обеих опций — ошибка CLI с кодом `2` и сообщением
-`Options "--quiet" and "--verbose" cannot be used together.` (тот же шаблон, что у
-сообщения о несовместимости `--check` и `--dry-run`). Передача значения
-(`--verbose=yes`, `--quiet=yes`)
-отклоняется существующими сообщениями `Option "--verbose" does not take a value.` и
-`Option "--quiet" does not take a value.`
+```php
+'log' => [
+    'level' => 'report',                           // порог stderr, по умолчанию report
+    'files' => [
+        'var/log/build.log' => ['short', 'error'], // путь => список уровней файла
+        'var/log/debug.log' => ['debug'],
+    ],
+],
+```
 
-`forkgen help` перечисляет обе опции (в общих опциях и/или в опциях каждой из трёх команд).
-Коды выхода `0`/`1`/`2` не меняются: `--quiet` не скрывает ошибки в stderr и не превращает
-упавшую сборку в успешную, `--verbose` не влияет на код выхода. Пример неизвестной опции в
-§12.3 и тест `testUnknownOptionReturnsTwo` переводятся с `--verbose` на другое имя
-(например, `--silent`), чтобы документация не называла новую опцию неизвестной.
+- `level` — имя уровня §31.2, по умолчанию `report`; не строка —
+  `Site config "<file>" requires a string "log.level".`, неизвестное имя —
+  `Unknown "log.level" "<name>" (known: debug, info, report, short, notice, warning, error, fail).`
+- `files` — map «путь к файлу => непустой список уровней». Это именно список, а не порог:
+  файл получает ровно перечисленные уровни, поэтому `error` и `warning` могут идти в один
+  файл, а `debug` — в другой. Пути резолвятся от каталога конфига (§2), каталоги файлов
+  создаются, как каталог кэша (§19.3).
+- Файл не может лежать внутри `output_dir`: `Log file "<path>" must not be inside output_dir.`
+  `--clean` не должен удалять лог, а `serve` — раздавать его. Прочие расположения — выбор
+  автора.
+- Неизвестный ключ блока — `Unknown config key "log.<key>" in "<file>".`; не-map — `Site
+  config "<file>" requires a map "log".`; список вместо map у `files` — `Site config "<file>"
+  requires a map "log.files" with a list of levels per file.`; ребёнок в `extends` заменяет
+  блок `log` целиком, как и любой другой ключ (§2).
+- Файл, который не открылся, — запись `warning` в stderr (`Cannot open log file "<path>".`
+  или `Cannot create the directory of log file "<path>".`), сборка продолжается без него.
+  Открытие проверяется один раз при создании логгера, до сборки.
+- `--log=LEVEL` у `build`, `serve` и `mockups` переопределяет только порог stderr
+  (`log.level`); списки `log.files` не меняются. Значение проверяется до чтения конфига:
+  `Invalid --log value "<value>", expected one of: debug, info, report, short, notice, warning, error, fail.`
+  и код 2.
+- Отдельного ключа конфигурации для порога запуска нет: порог — свойство запуска, а не сайта,
+  и в ключ отпечатков не входит. `--quiet` и `--verbose` не вводятся: порог задаёт `--log`.
 
-### 31.4 Функции логирования и отчёты
+### 31.4 Лог-файлы и отладочные записи
 
-Фильтрация должна жить внутри ForkGen, а не во внешней обёртке и не в регулярных выражениях
-по готовому тексту отчёта.
+Формат лог-файла — префикс на **каждой** строке записи (вариант A):
 
-- Вводится тип уровня (`LogLevel`/`Verbosity`, имя — решение реализации) и единый helper
-  вывода (logger/printer) с методами `error`, `warning`, `info`, `debug` и порогом.
-- Каждая строка/секция отчёта имеет уровень по таблице 31.2. `BuildReport` и `MockupReport`
-  отдают секции/строки с уровнем (или принимают уровень в `render()`/`summary()`), не
-  решая сами, какие CLI-флаги включены; вызывающий код (`Application`, `DevServer`)
-  применяет порог из опций.
-- `DevServer` использует тот же механизм для `serving …`, `changed: …` и сводки пересборки;
-  ошибки сервера и `reportServerLog()` всегда идут в stderr независимо от уровня.
-- `BuildReport::summary()` можно сохранить как совместимую обёртку рендера с уровнем по
-  умолчанию (`info`), но поведение по умолчанию меняется по §31.2: без `unchanged`.
-  Конкретный API (аргумент `LogLevel` или отдельный `ReportPrinter`) — решение реализации
-  (§31.8).
-- Никакой зависимости ForkGen от внешних обёрток, фильтрующих stdout, нет: уровень и
-  фильтрация принадлежат самому генератору.
+```
+2026-12-15 09:31:26 [short] Built 18 of 18 page(s) in 0.218 s (forks: 72).
+2026-12-15 09:31:26 [error] failed /broken/: boom
+```
+
+- Время местное — то же, что у метки `[HH:MM:SS] ` в `serve`; уровень — имя из §31.2 в
+  квадратных скобках: `YYYY-MM-DD HH:MM:SS [level] <строка>`.
+- Файлы дописываются между запусками (append), пустых строк между записями нет.
+- Блок отчёта пишется одной записью: каждая его строка получает собственный префикс, а
+  отступы блока (`  `) остаются частью текста. Поэтому `grep '\[error\]'` находит любую строку
+  блока, а не только заголовок, и сообщение логгером не переписывается.
+- Файл открывается на запись и закрывается снова: сборка не держит блокировку лог-файла.
+  Ошибка записи не прерывает сборку.
+- Вариант B (префикс только у первой строки, продолжения с отступом) отвергнут: он требует
+  переписывать текст записи и прячет строки блока от поиска по уровню.
+
+Отладочные записи (`debug`, раздел включается только порогом `debug`):
+
+- конфиг: `config: read "<file>"`, `config: extends "<name>"`;
+- опции запуска: `options: config=site/config.php, log=debug` (имена отсортированы);
+- схема: `schema: 9 route(s), 2 collection(s) from "<routes_file>"`;
+- обход дерева: `dir /about/: route "/about"`, `dir /notes/: no route`;
+- страницы: `page /blog/hello/: fork blog-hello`, `…: unchanged, reused`,
+  `…: cache miss, rebuild`, `…: uses now, rebuild`;
+- запись файлов: `write index.html (1234 bytes)`, `copy static/css/site.css`;
+- кэш и очистка: `cache: saved 18 page(s) to "<cache_dir>/cache.json"`, `clean <output_dir>`;
+- include: `include "partials/site-head" (page → partials/site-head)`;
+- мокапы: `mockup <file>: 2 region(s)`, `write <file>`.
+
+Хэши отпечатков (`PageFingerprint`) в лог не пишутся: отладочный вывод большого сайта остаётся
+читаемым, а ключ и так виден по решению кэша. Записи `debug` не меняют ни кэш, ни выходные
+файлы.
+
+Хвост лога `php -S` при неожиданной остановке сервера (§23.4) — отдельная запись `error`:
+первая строка получает `forkgen: `, остальные идут как написаны; следующей записью идёт
+`The PHP built-in server stopped.`. В лог-файл при этом попадают обе записи (если в файле есть
+уровень `error`), и каждая строка хвоста получает свой префикс.
+
 
 ### 31.5 Сообщения (§12.3)
 
-В каталог §12.3 добавляется строка:
-
-| случай | сообщение |
-| --- | --- |
-| `--quiet` и `--verbose` вместе | `Options "--quiet" and "--verbose" cannot be used together.` |
-
-Пример неизвестной опции `Unknown option "--verbose".` в таблице §12.3 заменяется на
-`Unknown option "--silent".`; шаблоны `Option "<name>" does not take a value.` и
-`Option "<name>" requires a value.` уже покрывают обе новые опции и не меняются.
-Остальные сообщения §12.3 остаются прежними: уровни меняют только то, какие строки
-печатаются, а не их текст.
+Строки каталога §12.3, добавленные в 1.4: `Site config "<file>" requires a map "log".`,
+`Unknown config key "log.levels" in "<file>".`, `Site config "<file>" requires a string
+"log.level".`, `Unknown "log.level" "verbos" (known: …).`, `Site config "<file>" requires a map
+"log.files" with a list of levels per file.`, `Site config "<file>" requires a non-empty list of
+levels for "log.files" entry "logs/run.log".`, `Unknown log level "verbos" for "logs/run.log"
+(known: …).`, `Log file "<path>" must not be inside output_dir.`, `Cannot open log file "<path>".`,
+`Cannot create the directory of log file "<path>".`, `Invalid --log value "verbos", expected one
+of: debug, info, report, short, notice, warning, error, fail.`, `Unhandled <Class>: <message> in
+"<file>" (line N).`, `Fatal error: <message> in "<file>" (line N).`, `Ignoring cache "<file>": it
+is not valid JSON.` / `unknown version.` / `it has no page list.`, `Stray file "<file>" in "<dir>"
+is kept by --force: no region of "<mockup>" produces it.`, `Cannot remove the temporary log file
+"<path>".`. Пример неизвестной опции — `Unknown option "--silent".` (бывший `--verbose`).
 
 ### 31.6 Тесты
 
-- `BuildReportTest` — обычный `summary()` скрывает строки `(unchanged)`, но сохраняет
-  сводку с `reused`, строки `failed`, `warnings:` и `skipped` с `no route`/`uses now`;
-  пустой после фильтрации `skipped:` не печатается; `--verbose` (уровень `debug`) даёт
-  побайтно прежний отчёт §12.2 со всеми причинами; `--quiet` (уровень `error`) оставляет
-  только строки `failed`, а без падений возвращает пустую строку; порядок строк не меняется.
-- `ApplicationTest` — повторная инкрементальная сборка без изменений: обычный stdout не
-  содержит `(unchanged)` и `skipped:` (если других причин нет), но содержит `reused: N`;
-  с `--verbose` содержит `(unchanged)`; `--quiet` на упавшей странице возвращает код `1`,
-  печатает `failed …` и не печатает `Built …`; `--quiet --verbose` возвращает код `2` с
-  сообщением 31.5; `--verbose=yes` и `--quiet=yes` — код `2`; `help` содержит обе опции;
-  `testUnknownOptionReturnsTwo` использует другое неизвестное имя (`--silent`).
-- `DevServerTest` — пересборка через `DevServer` уважает порог: по умолчанию без
-  `(unchanged)`, с `--verbose` — с ними; `serving …`, `changed: …`, отметка времени и
-  ошибки в stderr не ломаются; `reportServerLog()` печатается при любом уровне.
-- `MockupCompilerTest` — сводка `mockups` подчиняется уровням; при `--check` строки
-  `missing`/`differs`/`unexpected` и код `1` сохраняются даже с `--quiet`, а сводка
-  скрывается.
-- `SiteBuildTest` (интеграционный сценарий) — две сборки одного дерева: файлы вывода
-  побайтно те же, обычный вывод краткий, `--verbose` возвращает полный список `skipped`.
-- `tests/Docs/MarkdownLinksTest.php` — ссылки и якоря нового раздела §31 корректны
-  (запускается штатным набором тестов).
+- `Log\LogLevelTest` — шкала, `rank()`, `atLeast()`, имена уровней.
+- `Log\LoggerTest` — порог фильтрует записи, префикс `forkgen: ` у `warning`/`error`/`fail`,
+  метка `[HH:MM:SS] ` у `serve`, запись из нескольких строк не режется и не переписывается,
+  лог-файл получает только перечисленные уровни и префикс на каждой строке, append между
+  запусками, создание каталога, неоткрывшийся файл — `warning` и stderr продолжает работать.
+- `BuildReportTest` — уровни частей отчёта, пороги `debug`/`info`/`report`/`short`/`notice`,
+  пустые блоки не печатаются.
+- `MockupCompilerTest` — сводка, блоки `created:`/`updated:`/`unchanged:`, расхождения `--check`
+  как отдельные записи `error`, `debug`-записи компилятора, `warning` при `--force` с чужим
+  файлом.
+- `ApplicationTest` — `--log` у трёх команд, неверное значение (код 2), порог не меняет код
+  выхода (`--log=fail`), `log.level` конфига и переопределение опцией, лог-файл из конфига,
+  лог-файл внутри `output_dir` — ошибка конфига, `--silent` как пример неизвестной опции.
+- `SiteConfigTest` — ключ `log`: значения по умолчанию, `level`, `files`, ошибки типов и имён,
+  расположение, `extends`, YAML.
+- `BuildCacheTest` — битый и чужой кэш — `warning`, отсутствующий — молчание.
+- `SiteBuildTest` — две сборки демо: файлы побайтно те же, обычный вывод краток, `--log=info` и
+  `--log=debug` возвращают подробности.
+- `DevServerTest` — порог применяется к отчёту пересборки, метка времени и `forkgen: ` не
+  сломаны.
+- `Docs\MarkdownLinksTest` — ссылки и якоря раздела.
 
-### 31.7 Документация и релиз
+### 31.7 Файлы, которые меняются
 
-- `docs/spec.md`: статус в шапке (§30 — 1.3.0, §31 — 1.4.0); §12.2 (обычный/`--verbose`/
-  `--quiet` и таблица уровней); §12.3 (строка 31.5 и новый пример неизвестной опции); §13
-  (синтаксис команд с общими `--quiet`/`--verbose` и текст о закрытом наборе опций: для
-  `mockups` они разрешены, остальные опции `build`/`serve` по-прежнему ошибка); §23 (вывод
-  `serve` по уровням); §29.6/§29.7 (расхождения `mockups --check` остаются ошибками при
-  `--quiet`).
-- `docs/user-guide.md`, `docs/user-guide.ru.md`: раздел о выводе сборки и опциях команд —
-  примеры обычного отчёта (без `unchanged`), `--verbose` и `--quiet`.
-- `docs/developer-guide.md`, `docs/developer-guide.ru.md`: где живут уровни, функции вывода
-  и как отчёты отдают строки с уровнем.
-- `README.md`, `README.ru.md`: примеры вывода `forkgen build` и упоминание опций
-  `--quiet`/`--verbose`; `CHANGELOG.md` — запись релиза; `composer.json` и
-  `Application::VERSION` — `1.4.0`.
+`src/Log/LogLevel.php`, `src/Log/Logger.php`, `src/Log/LogFile.php` — новый слой;
+`src/Config/SiteConfig.php` — ключ `log` и отладочный колбэк чтения конфига;
+`src/Console/Application.php` — `--log`, логгер, перенос отчётов в stderr; `bin/forkgen` —
+обработчик `fail`; `src/Serve/DevServer.php` — логгер вместо потоков; `src/Generate/BuildReport.php`,
+`src/Generate/MockupReport.php` — записи с уровнями и `notices:`; `src/Generate/SiteGenerator.php`,
+`MockupCompiler.php`, `BuildCache.php`, `src/Schema/SchemaLoader.php`,
+`src/Content/SiteTreeLoader.php`, `src/Render/TemplateRenderer.php` — отладочные записи и
+предупреждения; тесты, `docs/spec.md`, гайды, README, `CHANGELOG.md`, `composer.json` (версия
+`1.4.0`).
 
 ### 31.8 Решения, которые можно поменять без последствий
 
-- Имена и API: `LogLevel`/`Verbosity` + logger или аргумент `render(LogLevel)` у отчётов;
-  важно лишь, чтобы уровень применялся внутри ForkGen к структурированным полям отчёта.
-- Порог `--quiet`: `error` (предложение, только падения) или `warning` (оставить
-  предупреждения); на формат строк это не влияет.
-- Судьба `no route` и `uses now`: `info` (предложение, они полезны для диагностики) или
-  `debug` вместе с `unchanged` (тогда в обычном выводе `skipped` исчезает совсем).
-- Область опций: общие для `build`/`serve`/`mockups` (предложение) или только для `build`;
-  общие опции требуют меньше исключений в §13 и помогают `serve` с его пересборками.
-- Место `failed …` при `--quiet`: оставить в stdout как часть отчёта (предложение) или
-  переносить в stderr; перенос изменил бы контракт §12/§13 о двух потоках.
-- Источник уровня: только опции CLI (предложение). Ключ конфигурации или переменная
-  окружения не нужны: уровень — свойство запуска, а не сайта, и не должен влиять на
-  воспроизводимость сборки.
-- Поля сводки не меняются: `Built X of Y`, `forks`, `reused` и время уже дают объём и
-  длительность; отдельный счётчик пропусков не обязателен.
-
-### 31.9 Этапы
-
-1. **Слой отчётов.** Тип уровня и общий helper вывода; `BuildReport` и `MockupReport`
-   отдают строки/секции с уровнем; по умолчанию `info` скрывает `(unchanged)`;
-   `BuildReport::summary()` сохраняет совместимый вход для тестов и `DevServer`; обычный
-   вывод без `unchanged`, `--verbose` побайтно равен отчёту 1.2. Тесты `BuildReportTest`.
-2. **CLI и команды.** `Application` разбирает общие `--quiet`/`--verbose`, проверяет их
-   несовместимость и значение, передаёт порог в `build`/`serve`/`mockups` и `DevServer`;
-   обновляются help, `testUnknownOptionReturnsTwo`, `ApplicationTest`, `DevServerTest`,
-   `MockupCompilerTest`, интеграционный сценарий `SiteBuildTest`. Внешние обёртки не
-   используются даже в тестах.
-3. **Документация и релиз.** Правки §12.2, §12.3, §13, §23, §29.6/§29.7 и шапки спеки;
-   оба гайда, оба README, `CHANGELOG.md`; версия `1.4.0` в `composer.json` и
-   `Application::VERSION`; прогон всего набора тестов, включая `MarkdownLinksTest`.
-
-### 31.10 Файлы, которые меняются
-
-`src/Generate/BuildReport.php`, `src/Generate/MockupReport.php`,
-`src/Console/Application.php`, `src/Serve/DevServer.php`, новый файл(ы) в `src/Console/`
-(уровень и функции вывода), `tests/Generate/BuildReportTest.php`,
-`tests/Generate/MockupCompilerTest.php`, `tests/Console/ApplicationTest.php`,
-`tests/Serve/DevServerTest.php`, `tests/Integration/SiteBuildTest.php`, `docs/spec.md`,
-`docs/user-guide.md`, `docs/user-guide.ru.md`, `docs/developer-guide.md`,
-`docs/developer-guide.ru.md`, `README.md`, `README.ru.md`, `CHANGELOG.md`, `composer.json`.
-
-**Что не трогается:** `SiteGenerator`, кэш и отпечатки (`BuildCache`, `PageFingerprint`),
-рендеринг страниц и блоков, `TemplateScanner`/`TemplateRenderer`, схема маршрутов, формат
-конфигурации и содержимое выходных HTML; новых ключей конфигурации, опций рендеринга и
-разделов отчёта нет. Внешние обёртки и `composer`-скрипты в репозиторий ForkGen не
-входят и его поведение не определяют.
+- Формат лог-файла: префикс на каждой строке (выбранный вариант A) или префикс только у первой
+  строки с отступом продолжений (вариант B).
+- Имена уровней и порядок шкалы: `debug … fail`; важно лишь то, что `report` — порог по
+  умолчанию, а `short` — одна строка.
+- Ключи конфига: `log.level` + `log.files` вместо одного `log` со строкой уровня или порога у
+  файла.
+- Оформление `failed …` и расхождений `--check`: записи `error` без общего заголовка блока и
+  без отступа.
+- Хвост `php -S`: отдельная запись `error` (выбрано) или склейка с
+  `The PHP built-in server stopped.`.
+- Порог `fail` скрывает и ошибки: единственным сигналом остаётся код выхода.
+- Состав и тексты отладочных записей; `debug` включается только порогом, на результат сборки он
+  не влияет.
 

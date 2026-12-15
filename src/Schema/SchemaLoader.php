@@ -6,6 +6,7 @@ namespace ForkGen\Schema;
 
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Log\Logger;
 use ForkGen\Render\TemplateScanner;
 use FilesystemIterator;
 use RecursiveDirectoryIterator;
@@ -45,8 +46,10 @@ final class SchemaLoader
 
     private readonly BlockLoader $blocks;
 
-    public function __construct(private readonly SiteConfig $config)
-    {
+    public function __construct(
+        private readonly SiteConfig $config,
+        private readonly ?Logger $logger = null,
+    ) {
         $this->collections = new CollectionLoader();
         $this->blocks = new BlockLoader($config);
     }
@@ -96,6 +99,13 @@ final class SchemaLoader
         if ($this->errors !== []) {
             throw new ForkGenException(implode(PHP_EOL, $this->errors));
         }
+
+        $this->logger?->debug(sprintf(
+            'schema: %d route(s), %d collection(s) from "%s"',
+            count($routes),
+            count($collections),
+            $file,
+        ));
 
         return new Schema($vars, $routes, $this->warnings, $collections);
     }

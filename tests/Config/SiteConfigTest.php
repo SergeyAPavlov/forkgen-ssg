@@ -7,6 +7,7 @@ namespace ForkGen\Tests\Config;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Config\UrlStyle;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Log\LogLevel;
 use ForkGen\Tests\Support\TempDirectory;
 use PHPUnit\Framework\TestCase;
 
@@ -1137,6 +1138,235 @@ final class SiteConfigTest extends TestCase
         $this->expectExceptionMessage('content_dir and mockups_dir must not be nested.');
 
         SiteConfig::fromFile($file);
+    }
+
+    /**
+     * "log" of docs/spec.md, section 31.3: the threshold "level" is optional and defaults to
+     * "report"; "files" maps a path to an explicit list of the levels the file receives.
+     */
+    public function testLogDefaultsToReportWithoutFiles(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $config = SiteConfig::fromFile($this->writeConfig('content', 'templates', 'build'));
+
+        self::assertSame(LogLevel::Report, $config->logLevel);
+        self::assertSame([], $config->logFiles);
+    }
+
+    public function testReadsLogLevelAndResolvesLogFiles(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'log' => [",
+            "    'level' => 'info',",
+            "    'files' => [",
+            "        'var/log/build.log' => ['short', 'error'],",
+            "        'logs/all.log' => ['debug'],",
+            '    ],',
+            '],',
+        ]);
+
+        $config = SiteConfig::fromFile($file);
+        $base = dirname((string) realpath($file));
+
+        self::assertSame(LogLevel::Info, $config->logLevel);
+        self::assertSame(
+            [
+                $base . DIRECTORY_SEPARATOR . 'var' . DIRECTORY_SEPARATOR . 'log' . DIRECTORY_SEPARATOR . 'build.log' => [
+                    LogLevel::Short,
+                    LogLevel::Error,
+                ],
+                $base . DIRECTORY_SEPARATOR . 'logs' . DIRECTORY_SEPARATOR . 'all.log' => [LogLevel::Debug],
+            ],
+            $config->logFiles,
+        );
+    }
+
+    public function testLogFileInsideOutputDirIsRejected(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'log' => ['files' => ['build/run.log' => ['short']]],",
+        ]);
+        $base = dirname((string) realpath($file));
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf(
+            'Log file "%s" must not be inside output_dir.',
+            $base . DIRECTORY_SEPARATOR . 'build' . DIRECTORY_SEPARATOR . 'run.log',
+        ));
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testUnknownLogLevelIsRejected(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'log' => ['level' => 'verbos'],",
+        ]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Unknown "log.level" "verbos" (known: debug, info, report, short, notice, warning, error, fail).',
+        );
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testUnknownLogFileLevelIsRejected(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'log' => ['files' => ['logs/run.log' => ['short', 'verbos']]],",
+        ]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Unknown log level "verbos" for "logs/run.log" (known: debug, info, report, short, notice, warning, error, fail).',
+        );
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testUnknownLogKeyIsRejected(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'log' => ['levels' => 'info'],",
+        ]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf('Unknown config key "log.levels" in "%s".', $file));
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testLogMustBeAMap(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'log' => 'debug',"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf('Site config "%s" requires a map "log".', $file));
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testLogLevelMustBeAString(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'log' => ['level' => true],",
+        ]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf('Site config "%s" requires a string "log.level".', $file));
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testLogFileLevelsMustBeANonEmptyList(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        foreach (['[]', "'short'", "['short' => true]"] as $levels) {
+            $file = $this->writeConfig('content', 'templates', 'build', [
+                "'log' => ['files' => ['logs/run.log' => " . $levels . ']],',
+            ]);
+
+            try {
+                SiteConfig::fromFile($file);
+                self::fail('The levels of a log file must be a non-empty list: ' . $levels);
+            } catch (ForkGenException $error) {
+                self::assertSame(
+                    sprintf(
+                        'Site config "%s" requires a non-empty list of levels for "log.files" entry "logs/run.log".',
+                        $file,
+                    ),
+                    $error->getMessage(),
+                );
+            }
+        }
+    }
+
+    public function testLogFilesMustBeAMap(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'log' => ['files' => ['short']],",
+        ]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            sprintf('Site config "%s" requires a map "log.files" with a list of levels per file.', $file),
+        );
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testTheLogBlockOfAChildReplacesTheOneOfTheParent(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $this->write('config.common.php', "<?php\n\nreturn " . var_export([
+            'log' => ['level' => 'info', 'files' => ['var/parent.log' => ['short']]],
+        ], true) . ";\n");
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'extends' => 'config.common.php',",
+            "'log' => ['level' => 'debug'],",
+        ]);
+
+        $config = SiteConfig::fromFile($file);
+
+        self::assertSame(LogLevel::Debug, $config->logLevel);
+        self::assertSame([], $config->logFiles);
+    }
+
+    public function testYamlLogIsRead(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->write('config.yaml', implode("\n", [
+            'content_dir: content',
+            'templates_dir: templates',
+            'output_dir: build',
+            'log:',
+            '  level: notice',
+            '  files:',
+            '    logs/run.log: [short, error]',
+        ]) . "\n");
+
+        $config = SiteConfig::fromFile($file);
+        $base = dirname((string) realpath($file));
+
+        self::assertSame(LogLevel::Notice, $config->logLevel);
+        self::assertSame(
+            [$base . DIRECTORY_SEPARATOR . 'logs' . DIRECTORY_SEPARATOR . 'run.log' => [LogLevel::Short, LogLevel::Error]],
+            $config->logFiles,
+        );
     }
 
     /**

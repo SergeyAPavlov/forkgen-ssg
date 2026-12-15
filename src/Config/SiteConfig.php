@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ForkGen\Config;
 
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Log\LogLevel;
 use ForkGen\Support\Path;
 use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
@@ -39,6 +40,12 @@ use Symfony\Component\Yaml\Yaml;
  * checked here: "build" never reads the mockups, so a missing or forgotten mockups
  * directory must not break it. Only the type and the location invariants are checked, so
  * the failure belongs to the "mockups" command.
+ *
+ * The 1.4 logging adds "log" (section 31.3): the stderr threshold "level" (default
+ * "report") and the files of "files", each with an explicit list of the levels it receives.
+ * A log file may not be inside output_dir: --clean must never delete a log and the site
+ * must never serve one. A child config that sets "log" replaces the whole key of its
+ * parent, like every other key of the chain (section 2).
  */
 final class SiteConfig
 {
@@ -65,6 +72,7 @@ final class SiteConfig
         'url_style',
         'sitemap',
         'languages',
+        'log',
     ];
 
     /**
@@ -81,6 +89,10 @@ final class SiteConfig
      * @param string|null  $mockupsDir directory of the mockups of "forkgen mockups"
      *                                 (section 29.2); null when the key is absent, so a site
      *                                 that does not use mockups keeps its config unchanged
+     * @param LogLevel     $logLevel   stderr threshold of section 31.3, "report" by default
+     * @param array<string, list<LogLevel>> $logFiles log file path => levels it receives
+     *                                 ("log.files" of section 31.3), resolved against the
+     *                                 config directory
      */
     public function __construct(
         public readonly string $contentDir,
@@ -96,6 +108,8 @@ final class SiteConfig
         public readonly bool $sitemap = false,
         public readonly array $languages = [],
         public readonly ?string $mockupsDir = null,
+        public readonly LogLevel $logLevel = LogLevel::Report,
+        public readonly array $logFiles = [],
     ) {}
 
     /**
@@ -135,12 +149,17 @@ final class SiteConfig
     }
 
     /**
-     * @param array<string, string> $overrides settings of the CLI that win over the whole
-     *                                         chain of "extends" (section 13); they are
-     *                                         applied before the validation, so every rule
-     *                                         is checked once, on the merged data
+     * @param array<string, string>      $overrides settings of the CLI that win over the whole
+     *                                              chain of "extends" (section 13); they are
+     *                                              applied before the validation, so every rule
+     *                                              is checked once, on the merged data
+     * @param (callable(string): void)|null $debug receives the debug records of section 31.2
+     *                                              about the files of the chain: the config is
+     *                                              read before the logger knows its threshold,
+     *                                              so the caller collects the lines and writes
+     *                                              them once the logger is built
      */
-    public static function fromFile(string $file, array $overrides = []): self
+    public static function fromFile(string $file, array $overrides = [], ?callable $debug = null): self
     {
         if (!is_file($file)) {
             throw new ForkGenException(sprintf('Site config file "%s" was not found.', $file));
@@ -151,7 +170,7 @@ final class SiteConfig
         /** @var list<string> $errors */
         $errors = [];
 
-        $data = self::loadFile($file, $baseDir, [self::fileName($file)], $errors);
+        $data = self::loadFile($file, $baseDir, [self::fileName($file)], $errors, $debug);
 
         if ($overrides !== []) {
             $data = array_replace($data, $overrides);
@@ -178,6 +197,7 @@ final class SiteConfig
         $urlStyle = self::urlStyle($data, $file, $errors);
         $sitemap = self::flag($data, 'sitemap', $file, $errors);
         $languages = self::languages($data, $file, $errors);
+        [$logLevel, $logFiles] = self::log($data, $file, $baseDir, $errors);
 
         if ($urlStyle !== UrlStyle::Absolute && $basePath !== '/') {
             $errors[] = '"base_path" requires "url_style: absolute" ("relative" and "file" build links from the current page).';
@@ -188,7 +208,7 @@ final class SiteConfig
         self::requireDirectory($assetsDir, $errors);
 
         if ($contentDir !== null && $templatesDir !== null && $outputDir !== null) {
-            self::checkLocations($contentDir, $templatesDir, $assetsDir, $mockupsDir, $outputDir, $cacheDir, $errors);
+            self::checkLocations($contentDir, $templatesDir, $assetsDir, $mockupsDir, $outputDir, $cacheDir, $logFiles, $errors);
         }
 
         if ($errors !== []) {
@@ -209,6 +229,8 @@ final class SiteConfig
             sitemap: $sitemap,
             languages: $languages,
             mockupsDir: $mockupsDir,
+            logLevel: $logLevel,
+            logFiles: $logFiles,
         );
     }
 
@@ -222,12 +244,22 @@ final class SiteConfig
      *
      * @param list<string> $visited file names of the chain above this file, for the cycle message
      * @param list<string> $errors
+     * @param (callable(string): void)|null $debug
      *
      * @return array<mixed>
      */
-    private static function loadFile(string $file, string $baseDir, array $visited, array &$errors): array
-    {
+    private static function loadFile(
+        string $file,
+        string $baseDir,
+        array $visited,
+        array &$errors,
+        ?callable $debug = null,
+    ): array {
         $data = self::readFile($file);
+
+        if ($debug !== null) {
+            $debug(sprintf('config: read "%s"', $file));
+        }
 
         foreach (array_keys($data) as $key) {
             if (!in_array($key, self::KEYS, true)) {
@@ -246,6 +278,10 @@ final class SiteConfig
             return $data;
         }
 
+        if ($debug !== null) {
+            $debug(sprintf('config: extends "%s"', $name));
+        }
+
         $parentFile = $baseDir . DIRECTORY_SEPARATOR . $name;
 
         if (!is_file($parentFile)) {
@@ -262,7 +298,7 @@ final class SiteConfig
             return $data;
         }
 
-        $parent = self::loadFile($parentFile, $baseDir, [...$visited, $parentName], $errors);
+        $parent = self::loadFile($parentFile, $baseDir, [...$visited, $parentName], $errors, $debug);
 
         return array_replace($parent, $data);
     }
@@ -503,6 +539,174 @@ final class SiteConfig
     }
 
     /**
+     * "log" of docs/spec.md, section 31.3: the stderr threshold "level" and the files of
+     * "files", path => explicit list of the levels the file receives. The block is
+     * optional; the threshold of a config without it is "report". An unknown level or an
+     * unknown key of the block is an error, not a silent fallback: a typo in a log level
+     * must not switch the thresholds unnoticed. Paths are resolved against the config
+     * directory like every other path of section 2.
+     *
+     * @param array<mixed> $data
+     * @param list<string> $errors
+     *
+     * @return array{LogLevel, array<string, list<LogLevel>>}
+     */
+    private static function log(array $data, string $file, string $baseDir, array &$errors): array
+    {
+        if (!array_key_exists('log', $data)) {
+            return [LogLevel::Report, []];
+        }
+
+        $value = $data['log'];
+
+        if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+            $errors[] = sprintf('Site config "%s" requires a map "log".', $file);
+
+            return [LogLevel::Report, []];
+        }
+
+        foreach (array_keys($value) as $key) {
+            if (!in_array($key, ['level', 'files'], true)) {
+                $errors[] = sprintf('Unknown config key "log.%s" in "%s".', $key, $file);
+            }
+        }
+
+        return [self::logLevel($value, $file, $errors), self::logFiles($value, $file, $baseDir, $errors)];
+    }
+
+    /**
+     * @param array<mixed> $log
+     * @param list<string> $errors
+     */
+    private static function logLevel(array $log, string $file, array &$errors): LogLevel
+    {
+        if (!array_key_exists('level', $log)) {
+            return LogLevel::Report;
+        }
+
+        $value = $log['level'];
+
+        if (!is_string($value)) {
+            $errors[] = sprintf('Site config "%s" requires a string "log.level".', $file);
+
+            return LogLevel::Report;
+        }
+
+        $level = LogLevel::tryFrom($value);
+
+        if ($level === null) {
+            $errors[] = sprintf('Unknown "log.level" "%s" (known: %s).', $value, LogLevel::known());
+
+            return LogLevel::Report;
+        }
+
+        return $level;
+    }
+
+    /**
+     * Files of "log.files": a map of path => list of levels. The levels are explicit, not a
+     * threshold: "error" and "warning" in one file is a list of two names. A file listed
+     * twice under two spellings of one path gets the union of their levels.
+     *
+     * @param array<mixed> $log
+     * @param list<string> $errors
+     *
+     * @return array<string, list<LogLevel>>
+     */
+    private static function logFiles(array $log, string $file, string $baseDir, array &$errors): array
+    {
+        if (!array_key_exists('files', $log)) {
+            return [];
+        }
+
+        $value = $log['files'];
+
+        if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+            $errors[] = sprintf('Site config "%s" requires a map "log.files" with a list of levels per file.', $file);
+
+            return [];
+        }
+
+        $files = [];
+
+        foreach ($value as $path => $levels) {
+            if (!is_string($path) || trim($path) === '') {
+                $errors[] = sprintf('Site config "%s" requires a non-empty string path in "log.files".', $file);
+
+                continue;
+            }
+
+            $parsed = self::logFileLevels($levels, $path, $file, $errors);
+
+            if ($parsed === []) {
+                continue;
+            }
+
+            $resolved = self::resolve($baseDir, trim($path));
+            $files[$resolved] ??= [];
+
+            foreach ($parsed as $level) {
+                if (!in_array($level, $files[$resolved], true)) {
+                    $files[$resolved][] = $level;
+                }
+            }
+        }
+
+        return $files;
+    }
+
+    /**
+     * @param list<string> $errors
+     *
+     * @return list<LogLevel>
+     */
+    private static function logFileLevels(mixed $levels, string $path, string $file, array &$errors): array
+    {
+        if (!is_array($levels) || !array_is_list($levels) || $levels === []) {
+            $errors[] = sprintf(
+                'Site config "%s" requires a non-empty list of levels for "log.files" entry "%s".',
+                $file,
+                $path,
+            );
+
+            return [];
+        }
+
+        $parsed = [];
+
+        foreach ($levels as $level) {
+            if (!is_string($level)) {
+                $errors[] = sprintf(
+                    'Site config "%s" requires a string level in "log.files" entry "%s".',
+                    $file,
+                    $path,
+                );
+
+                continue;
+            }
+
+            $parsedLevel = LogLevel::tryFrom($level);
+
+            if ($parsedLevel === null) {
+                $errors[] = sprintf(
+                    'Unknown log level "%s" for "%s" (known: %s).',
+                    $level,
+                    $path,
+                    LogLevel::known(),
+                );
+
+                continue;
+            }
+
+            if (!in_array($parsedLevel, $parsed, true)) {
+                $parsed[] = $parsedLevel;
+            }
+        }
+
+        return $parsed;
+    }
+
+    /**
      * Strict boolean flag: a value like "true" or 1 must not enable the cache silently.
      *
      * @param array<mixed> $data
@@ -701,7 +905,12 @@ final class SiteConfig
      *
      * The checks are textual, so they hold for a directory that does not exist yet.
      *
-     * @param list<string> $errors
+     * A log file of section 31.3 must not be inside output_dir for the same reason: --clean
+     * deletes that directory and "serve" serves it, so a log there would be deleted with the
+     * build or published with the site. Any other location is the author's choice.
+     *
+     * @param array<string, list<LogLevel>> $logFiles
+     * @param list<string>                  $errors
      */
     private static function checkLocations(
         string $contentDir,
@@ -710,6 +919,7 @@ final class SiteConfig
         ?string $mockupsDir,
         string $outputDir,
         ?string $cacheDir,
+        array $logFiles,
         array &$errors,
     ): void {
         /** @var array<string, string> $sources */
@@ -746,6 +956,12 @@ final class SiteConfig
                 ) {
                     $errors[] = sprintf('%s and %s must not be nested.', $first, $second);
                 }
+            }
+        }
+
+        foreach (array_keys($logFiles) as $logFile) {
+            if (Path::isInside($outputDir, $logFile)) {
+                $errors[] = sprintf('Log file "%s" must not be inside output_dir.', $logFile);
             }
         }
 

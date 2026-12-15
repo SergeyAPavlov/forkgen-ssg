@@ -1,7 +1,7 @@
 # ForkGen — инструкция пользователя
 
 Как собрать статический сайт **без изменения кода**: модель контента, схема маршрутов,
-шаблоны, конфигурация и команды. Версия 1.2.0. Это пользовательский документ — полная
+шаблоны, конфигурация и команды. Версия 1.4.0. Это пользовательский документ — полная
 нормативная спецификация лежит в [`spec.md`](spec.md).
 
 ## 1. Что это и что нужно
@@ -22,11 +22,11 @@ composer install
 ## 2. Команды
 
 ```bash
-php bin/forkgen build [--config=site/config.php] [--clean] [--no-incremental]
+php bin/forkgen build [--config=site/config.php] [--clean] [--no-incremental] [--log=LEVEL]
         [--output-dir=DIR] [--base-path=PATH] [--url-style=STYLE] [--now=ISO-8601]
-php bin/forkgen serve [--config=site/config.php] [--port=8000] [--output-dir=DIR]
+php bin/forkgen serve [--config=site/config.php] [--port=8000] [--log=LEVEL] [--output-dir=DIR]
         [--url-style=STYLE] [--now=ISO-8601]
-php bin/forkgen mockups [--config=site/config.php] [--check] [--dry-run] [--force]
+php bin/forkgen mockups [--config=site/config.php] [--check] [--dry-run] [--force] [--log=LEVEL]
         [--mockups-dir=DIR]
 php bin/forkgen help
 php bin/forkgen --version
@@ -44,16 +44,18 @@ php bin/forkgen --version
 | `--base-path=PATH` | URL-префикс сайта, переопределяет `base_path` (только `build`) |
 | `--url-style=STYLE` | `absolute`, `relative` или `file`, переопределяет `url_style` (`build` и `serve`) |
 | `--now=VALUE` | зафиксировать «сейчас», ISO-8601, для воспроизводимой сборки |
+| `--log=LEVEL` | порог stderr: `debug`, `info`, `report`, `short`, `notice`, `warning`, `error` или `fail`, переопределяет `log.level` (`build`, `serve` и `mockups`) |
 | `--port=N` | порт dev-сервера, 1–65535, по умолчанию 8000 (только `serve`) |
 | `--mockups-dir=DIR` | каталог мокапов вместо `mockups_dir`, от текущего каталога (только `mockups`) |
 | `--check` | сверить `templates_dir` с мокапами, ничего не записывая (только `mockups`) |
 | `--dry-run` | напечатать план компиляции, ничего не записывая (только `mockups`) |
 | `--force` | писать рядом с файлами, которых не породил ни один регион (только `mockups`) |
 
-Отчёт печатается в stdout, ошибки — в stderr с префиксом `forkgen: `. Коды выхода: `0` —
-всё собрано, `1` — ошибка конфига/схемы/сборки (и расхождение мокапов для `mockups
---check`), `2` — ошибка CLI (неизвестная команда или опция, неверный `--now`/`--port`,
-незаданный каталог мокапов).
+Весь вывод `build`, `serve` и `mockups` — отчёт и ошибки — идёт в stderr; stdout несут
+только `help` и `--version`. Отчёт — набор записей с уровнями (раздел 14); ошибка — запись
+с префиксом `forkgen: `. Коды выхода: `0` — всё собрано, `1` — ошибка конфига/схемы/сборки
+(и расхождение мокапов для `mockups --check`), `2` — ошибка CLI (неизвестная команда или
+опция, неверный `--now`/`--port`/`--log`, незаданный каталог мокапов).
 
 Переопределения заменяют одноимённые ключи конфига до его валидации, поэтому к ним
 применяются обычные правила: сочетание, которое конфиг отверг бы (`--base-path` вместе с
@@ -139,6 +141,7 @@ php bin/forkgen build --config=site/config.php
 | `sitemap` | нет | писать `<output>/sitemap.xml`; строго `bool`, по умолчанию `false` |
 | `languages` | нет | коды языковых версий; непустой список, первый — язык по умолчанию |
 | `mockups_dir` | нет | каталог мокапов команды `mockups`; сборка его не читает |
+| `log` | нет | логирование: порог stderr `level` (по умолчанию `report`) и файлы `files` (путь => список уровней), раздел 14 |
 
 Пример (из демо):
 
@@ -202,6 +205,10 @@ incremental: true
 - `mockups_dir` — путь, как остальные каталоги; его существование при загрузке конфига не
   проверяется (`build` мокапы не читает), но лежать внутри `output_dir`, `content_dir`,
   `templates_dir` или `assets_dir` и содержать их он не может.
+- `log` — map из `level` (одно из имён уровней, по умолчанию `report`) и `files` (map «путь
+  => непустой список уровней»). Ребёнок в цепочке `extends` заменяет блок `log` целиком.
+  Лог-файл не может лежать внутри `output_dir`; неизвестные ключи и уровни — ошибки.
+  Лог-файлы дописываются между запусками, их каталоги создаются.
 
 ## 5. Модель контента
 
@@ -569,15 +576,61 @@ collections:
 
 ```
 Built 1 of 4 page(s) in 0.005 s (forks: 3, reused: 1).
-  failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
+failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
+written:
+  / (content)
+  /blog/hello/ (content/blog/hello)
 skipped:
   /drafts/ (no route)
   /about/ (unchanged)
-warnings:
+notices:
   route "/shop/**" matched nothing
 ```
 
+Записи имеют уровни, от младшего к старшему: `debug`, `info`, `report`, `short`, `notice`,
+`warning`, `error`, `fail`. Запись видна, если её уровень не ниже порога; порог —
+`report`, если `log.level` или `--log=LEVEL` не задаёт иной. Поэтому обычная сборка видит
+сводку (`short`), упавшие страницы (`error`), блок `written:` (`report`) и замечания
+(`notice`). Блок `skipped:` — уровня `info`, поэтому пересборка без изменений печатает одну
+строку, а список — по `--log=info`:
+
+```
+$ php bin/forkgen build --log=info
+Built 0 of 18 page(s) in 0.086 s (forks: 0, reused: 18).
+skipped:
+  / (unchanged)
+  ...
+```
+
+`--log=short` оставляет строку сводки и ошибки, `--log=debug` добавляет записи хода сборки
+(`options: …`, `config: read …`, `page /blog/hello/: unchanged, reused`, `write …`,
+`include …`), `--log=fail` оставляет только падение. Порог не меняет код выхода: упавшая
+сборка возвращает `1`, даже если `--log=fail` скрыл ошибку.
+
+Ошибки — записи уровня `error`, в stderr они начинаются с `forkgen: `: `failed …` — по
+записи на страницу, каждое расхождение `mockups --check` — отдельная запись `error`.
+Записи `warning` — редкие сбои, не остановившие работу (лог-файл не открылся, битый или
+чужой кэш, чужой шаблон, оставленный `--force`); `fail` — непойманное исключение или
+фатальная ошибка PHP.
+
+Лог-файлы задаются в конфиге и дописываются между запусками:
+
+```php
+'log' => [
+    'level' => 'report',
+    'files' => [
+        'var/log/build.log' => ['short', 'error'],
+        'var/log/debug.log' => ['debug'],
+    ],
+],
+```
+
+Файл получает ровно перечисленные уровни — это список, а не порог. Каждая строка несёт свой
+префикс `YYYY-MM-DD HH:MM:SS [level] `, поэтому `grep '\[error\]' var/log/build.log` находит
+любую строку многострочного блока, а не только заголовок. Каталоги файлов создаются; файл,
+который не открылся, — запись `warning` в stderr, сборка продолжается.
+
 Валидация собирает **все** ошибки и печатает их до сборки (код 1); ошибки рендера относятся
 к странице — она попадает в `failed`, остальные пишутся (код 1). `skipped` перечисляет
-причины (`no route`, `unchanged`, `uses now`), `warnings` — нефатальные предупреждения.
-Полный каталог сообщений — §12.3 спеки.
+причины (`no route`, `unchanged`, `uses now`), `notices` — нефатальные замечания. Полный
+каталог сообщений — §12.3 спеки.

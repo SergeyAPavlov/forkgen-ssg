@@ -1,7 +1,7 @@
 # ForkGen — developer guide
 
 How the code is organized, why the specification makes the decisions it makes, what the
-limitations are, and how to add functionality. Version 1.2.0. The normative source is
+limitations are, and how to add functionality. Version 1.4.0. The normative source is
 [`spec.md`](spec.md) (in Russian); [`../CHANGELOG.md`](../CHANGELOG.md) lists the releases.
 
 ## 1. Architecture overview
@@ -23,6 +23,7 @@ src/Render/                  TemplateRenderer, TemplateScanner, BlockRenderer, P
                              BlockRenderException, IncludeRenderException
 src/Generate/                SiteGenerator, PageFingerprint, BuildCache, BuildReport, Sitemap,
                              MockupCompiler, MockupReport
+src/Log/                     LogLevel (8 levels), Logger (threshold + stderr), LogFile (file sink)
 src/Serve/                   DevServer, TreeWatcher
 src/Support/                 Path (path containment via realpath), Transliteration
 src/Exceptions/              ForkGenException (base exception)
@@ -50,7 +51,11 @@ real work.
 5. **Write** — successful pages are written to `output_dir`, then the cache is updated
    atomically.
 6. **Assets** — content files and `assets_dir` are copied after the pages.
-7. **Report** — `BuildReport` prints the summary, `failed`, `skipped`, `warnings`.
+7. **Report and output** — `BuildReport` returns records with levels (`messages()`): the summary
+   (`short`), `failed` (`error`), `written:` (`report`), `skipped:` (`info`), `notices:`
+   (`notice`). `Logger` shows the records that pass the threshold on stderr and writes the
+   records of `log.files` to their files. `debug` records of the phases above go through the
+   same logger; without a logger the generator is silent.
 
 ## 3. Responsibilities of key classes
 
@@ -76,6 +81,14 @@ real work.
 - **`MockupCompiler`/`MockupReport`** — the `mockups` command: cuts the regions of
   `mockups/<name>.html` into `templates/<name>/<region>.html`, compares the tree for `--check`
   and prints the plan for `--dry-run`.
+- **`LogLevel`/`Logger`/`LogFile`** — the logging model of spec section 31: the eight-level
+  scale (`debug`, `info`, `report`, `short`, `notice`, `warning`, `error`, `fail`), the
+  threshold over one record (a record is a level plus one or more lines and is never cut in the
+  middle), the stderr format (`forkgen: ` for `warning`/`error`/`fail`, `[HH:MM:SS] ` in
+  `serve`) and the file sinks (`YYYY-MM-DD HH:MM:SS [level] ` on every line, opened per write).
+  Reports return `list<array{level: LogLevel, message: string}>` from `messages()`;
+  `Application` and `DevServer` call `Logger::records()`. Every other class takes an optional
+  `?Logger $logger = null`, so tests and unit calls stay silent.
 
 ## 4. Code conventions
 
@@ -116,6 +129,12 @@ real work.
 - **A mockup is a design reference, not a layout**: `forkgen mockups` is a separate command
   that writes into `templates_dir`, and `build` never reads the mockups, so a compiled
   template is seen by the next build only.
+- **One output stream with levels**: everything a command has to say, reports included, goes
+  to stderr; stdout carries only `help` and `--version`. The threshold is `report` by default,
+  so an incremental rebuild without changes prints one line, while the `skipped:` block and the
+  debug records wait for `--log=info`/`--log=debug`. A record is one level plus whole lines, so
+  a block of the report is never cut by the threshold. The threshold never changes an exit
+  code, and log files receive an explicit list of levels rather than a second threshold.
 
 ## 6. Limitations (deliberate)
 

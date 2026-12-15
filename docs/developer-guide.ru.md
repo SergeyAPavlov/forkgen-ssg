@@ -1,7 +1,7 @@
 # ForkGen — инструкция разработчика
 
 Как устроен код, почему приняты те или иные решения в спеке, какие есть ограничения и как
-добавлять функциональность. Версия 1.2.0. Нормативный источник — [`spec.md`](spec.md);
+добавлять функциональность. Версия 1.4.0. Нормативный источник — [`spec.md`](spec.md);
 история релизов — [`../CHANGELOG.md`](../CHANGELOG.md).
 
 ## 1. Обзор архитектуры
@@ -23,6 +23,7 @@ src/Render/                  TemplateRenderer, TemplateScanner, BlockRenderer, P
                              BlockRenderException, IncludeRenderException
 src/Generate/                SiteGenerator, PageFingerprint, BuildCache, BuildReport, Sitemap,
                              MockupCompiler, MockupReport
+src/Log/                     LogLevel (8 уровней), Logger (порог + stderr), LogFile (файл)
 src/Serve/                   DevServer, TreeWatcher
 src/Support/                 Path (вложенность путей через realpath), Transliteration
 src/Exceptions/              ForkGenException (базовое исключение)
@@ -49,7 +50,11 @@ Include-партиалы рендерятся **дочерними** форка�
 4. **Форки** — `ForkJoin::all()` рендерит оставшиеся страницы параллельно.
 5. **Запись** — успешные страницы пишутся в `output_dir`, затем атомарно обновляется кэш.
 6. **Ассеты** — файлы контента и `assets_dir` копируются после страниц.
-7. **Отчёт** — `BuildReport` печатает сводку, `failed`, `skipped`, `warnings`.
+7. **Отчёт и вывод** — `BuildReport` отдаёт записи с уровнями (`messages()`): сводку
+   (`short`), `failed` (`error`), `written:` (`report`), `skipped:` (`info`), `notices:`
+   (`notice`). `Logger` печатает в stderr записи, прошедшие порог, и пишет записи
+   `log.files` в их файлы. Отладочные записи фаз выше идут через тот же логгер; без логгера
+   генератор молчит.
 
 ## 3. Ответственность ключевых классов
 
@@ -74,6 +79,14 @@ Include-партиалы рендерятся **дочерними** форка�
 - **`MockupCompiler`/`MockupReport`** — команда `mockups`: режет регионы `mockups/<имя>.html`
   на `templates/<имя>/<регион>.html`, сверяет дерево для `--check` и печатает план для
   `--dry-run`.
+- **`LogLevel`/`Logger`/`LogFile`** — модель логирования §31 спеки: шкала из восьми уровней
+  (`debug`, `info`, `report`, `short`, `notice`, `warning`, `error`, `fail`), порог над записью
+  (запись — уровень и одна или несколько строк, посередине она не режется), формат stderr
+  (`forkgen: ` у `warning`/`error`/`fail`, `[HH:MM:SS] ` в `serve`) и файловые приёмники
+  (`YYYY-MM-DD HH:MM:SS [level] ` на каждой строке, файл открывается на запись). Отчёты
+  возвращают `list<array{level: LogLevel, message: string}>` из `messages()`; `Application` и
+  `DevServer` вызывают `Logger::records()`. Остальные классы принимают необязательный
+  `?Logger $logger = null`, поэтому тесты и прямые вызовы молчат.
 
 ## 4. Конвенции кода
 
@@ -111,6 +124,12 @@ Include-партиалы рендерятся **дочерними** форка�
 - **Мокап — дизайн-референс, а не макет страницы**: `forkgen mockups` — отдельная команда,
   которая пишет в `templates_dir`, а `build` мокапы не читает, поэтому скомпилированный
   шаблон виден только следующей сборке.
+- **Один поток с уровнями**: всё, что команда говорит, включая отчёты, идёт в stderr; stdout
+  несут только `help` и `--version`. Порог по умолчанию — `report`, поэтому инкрементальная
+  пересборка без изменений печатает одну строку, а блок `skipped:` и отладочные записи ждут
+  `--log=info`/`--log=debug`. Запись — уровень плюс целые строки, поэтому блок отчёта не
+  режется порогом. Порог не меняет код выхода, а лог-файлы получают явный список уровней, а
+  не второй порог.
 
 ## 6. Ограничения (сознательные)
 

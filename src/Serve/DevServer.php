@@ -7,6 +7,7 @@ namespace ForkGen\Serve;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Generate\BuildReport;
 use ForkGen\Generate\SiteGenerator;
+use ForkGen\Log\Logger;
 use Throwable;
 
 /**
@@ -26,9 +27,14 @@ use Throwable;
  * be read without blocking on Windows (stream_set_blocking() has no effect there), and the
  * log is interesting only when the server dies — then its tail is printed.
  *
- * A failing build never stops the server: the report goes to stdout, the error to stderr,
- * and the loop waits for the next change. Only a broken config at start (the output
- * directory is unknown then) and an unusable port end the process.
+ * A failing build never stops the server: the report goes through the logger (stderr), the
+ * error as an "error" record, and the loop waits for the next change. Only a broken config
+ * at start (the output directory is unknown then) and an unusable port end the process.
+ *
+ * The logger of section 31.2 is the one of the CLI: it already carries the threshold and
+ * the log files of the run, and its "[HH:MM:SS] " mark before the records of the server.
+ * The server errors and the tail of the server log are "error" records of their own: the
+ * tail keeps its lines, the "stopped" message follows it as a separate record.
  */
 final class DevServer
 {
@@ -45,12 +51,6 @@ final class DevServer
     /** How many changed paths a single report line names before "and N more". */
     private const MAX_REPORTED_PATHS = 3;
 
-    /** @var resource */
-    private $stdout;
-
-    /** @var resource */
-    private $stderr;
-
     /** @var resource|null */
     private $process = null;
 
@@ -58,22 +58,17 @@ final class DevServer
     private ?string $logFile = null;
 
     /**
-     * @param int           $port   port of the built-in server
-     * @param string|null   $now    build moment of every rebuild (the "--now" option)
-     * @param resource|null $stdout
-     * @param resource|null $stderr
+     * @param Logger      $logger output of the run: threshold, log files and the "[HH:MM:SS]" mark
+     * @param int         $port   port of the built-in server
+     * @param string|null $now    build moment of every rebuild (the "--now" option)
      */
     public function __construct(
         private readonly SiteConfig $config,
         private readonly TreeWatcher $watcher,
+        private readonly Logger $logger,
         private readonly int $port = self::DEFAULT_PORT,
         private readonly ?string $now = null,
-        $stdout = null,
-        $stderr = null,
-    ) {
-        $this->stdout = $stdout ?? STDOUT;
-        $this->stderr = $stderr ?? STDERR;
-    }
+    ) {}
 
     public function __destruct()
     {
@@ -88,7 +83,7 @@ final class DevServer
     public function run(): int
     {
         if (!$this->portAvailable()) {
-            $this->error(sprintf(
+            $this->logger->error(sprintf(
                 'Port %d is already in use; pass another one with --port.',
                 $this->port,
             ));
@@ -110,7 +105,7 @@ final class DevServer
 
         $this->installInterruptHandler();
 
-        $this->report(sprintf(
+        $this->logger->report(sprintf(
             'serving %s at http://%s:%d/ (Ctrl+C to stop)',
             $this->config->outputDir,
             self::HOST,
@@ -120,7 +115,7 @@ final class DevServer
         while (true) {
             if ($this->serverStopped()) {
                 $this->reportServerLog();
-                $this->error('The PHP built-in server stopped.');
+                $this->logger->error('The PHP built-in server stopped.');
 
                 return 1;
             }
@@ -143,7 +138,7 @@ final class DevServer
             return false;
         }
 
-        $this->report('changed: ' . $this->changedPaths($changed));
+        $this->logger->report('changed: ' . $this->changedPaths($changed));
         $this->build();
 
         return true;
@@ -151,25 +146,29 @@ final class DevServer
 
     /**
      * Incremental build of the whole site. A broken config, schema or route throws, and a
-     * failed page lands in the report; both are printed and neither ends the loop.
+     * failed page lands in the report; both are printed and neither ends the loop. The
+     * records of the report go through the logger, so the threshold of section 31.2 applies
+     * to a rebuild exactly as to a single build.
      */
     public function build(): ?BuildReport
     {
         try {
-            $report = (new SiteGenerator($this->config))->build(incremental: true, now: $this->now);
+            $report = (new SiteGenerator($this->config, logger: $this->logger))->build(incremental: true, now: $this->now);
         } catch (Throwable $error) {
-            $this->error($error->getMessage());
+            $this->logger->error($error->getMessage());
 
             return null;
         }
 
-        $this->report($report->summary());
+        $this->logger->records($report->messages());
 
         return $report;
     }
 
     /**
-     * Stops the built-in server and removes its log.
+     * Stops the built-in server and removes its log. A log that cannot be removed is a
+     * "warning" record (section 31.2): the server is stopped anyway, the file is just left
+     * in the temporary directory.
      */
     public function stop(): void
     {
@@ -180,7 +179,10 @@ final class DevServer
         }
 
         if ($this->logFile !== null) {
-            @unlink($this->logFile);
+            if (is_file($this->logFile) && !@unlink($this->logFile)) {
+                $this->logger->warning(sprintf('Cannot remove the temporary log file "%s".', $this->logFile));
+            }
+
             $this->logFile = null;
         }
     }
@@ -190,7 +192,7 @@ final class DevServer
         $logFile = tempnam(sys_get_temp_dir(), 'forkgen-serve-');
 
         if ($logFile === false) {
-            $this->error('Cannot create a log file for the PHP built-in server.');
+            $this->logger->error('Cannot create a log file for the PHP built-in server.');
 
             return false;
         }
@@ -212,7 +214,7 @@ final class DevServer
         $process = proc_open($command, $descriptors, $pipes);
 
         if (!is_resource($process)) {
-            $this->error('Cannot start the PHP built-in server.');
+            $this->logger->error('Cannot start the PHP built-in server.');
 
             return false;
         }
@@ -235,7 +237,7 @@ final class DevServer
         }
 
         if (!mkdir($directory, 0777, true) && !is_dir($directory)) {
-            $this->error(sprintf('Cannot create directory "%s".', $directory));
+            $this->logger->error(sprintf('Cannot create directory "%s".', $directory));
 
             return false;
         }
@@ -250,7 +252,9 @@ final class DevServer
 
     /**
      * Last lines of the server log, printed when the server ends unexpectedly: the request
-     * log itself stays out of the rebuild report.
+     * log itself stays out of the rebuild report. The tail is one "error" record of its
+     * own, and the "stopped" message of the caller is the next one; the first line gets the
+     * "forkgen: " prefix of every error, the rest of the tail follows as written.
      */
     private function reportServerLog(): void
     {
@@ -262,13 +266,11 @@ final class DevServer
             ? file($this->logFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES)
             : false;
 
-        if ($lines === false) {
+        if ($lines === false || $lines === []) {
             return;
         }
 
-        foreach (array_slice($lines, -10) as $line) {
-            fwrite($this->stderr, '  ' . $line . PHP_EOL);
-        }
+        $this->logger->error(implode(PHP_EOL, array_slice($lines, -10)));
     }
 
     private function serverStopped(): bool
@@ -336,15 +338,5 @@ final class DevServer
         return $root !== '' && str_starts_with($normalized, $root . '/')
             ? substr($normalized, strlen($root) + 1)
             : $normalized;
-    }
-
-    private function report(string $message): void
-    {
-        fwrite($this->stdout, '[' . date('H:i:s') . '] ' . $message . PHP_EOL);
-    }
-
-    private function error(string $message): void
-    {
-        fwrite($this->stderr, 'forkgen: ' . $message . PHP_EOL);
     }
 }

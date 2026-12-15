@@ -12,7 +12,7 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `1.2.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `1.4.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
@@ -30,6 +30,10 @@ names the block and the source file, and the CLI exits with code `1`.
 > `mockups/<name>.html` into `templates/<name>/<region>.html`, `--check` compares the tree
 > with the mockups and `--dry-run` prints the plan (section 29). The build model does not
 > change — a mockup is a design reference, not a page layout.
+> 1.4 adds logging levels: every record has one of `debug`, `info`, `report`, `short`,
+> `notice`, `warning`, `error`, `fail`, the stderr threshold is `log.level` or `--log=LEVEL`
+> (default `report`), and `log.files` routes levels into log files with a timestamp and a level
+> on every line (section 31).
 > The full specification is in [docs/spec.md](docs/spec.md) (Russian).
 
 ## Documentation
@@ -91,6 +95,7 @@ php bin/forkgen build --output-dir=preview       # another output directory (rel
 php bin/forkgen build --base-path=/docs/         # deploy the same site below /docs/
 php bin/forkgen build --url-style=relative       # links relative to the current page
 php bin/forkgen build --no-incremental           # rebuild every page, keep the cache file
+php bin/forkgen build --log=info                 # stderr threshold: debug … fail (section 31)
 php bin/forkgen serve                            # dev server: rebuilds on change, serves build/
 php bin/forkgen mockups                          # compile mockups into templates/ (section 29)
 php bin/forkgen mockups --check                  # verify templates/ against the mockups
@@ -103,10 +108,15 @@ composer demo                                    # build --config=site/config.ph
 Run the plain build twice: the second run prints `Built 0 of 18 page(s) in … s (forks: 0,
 reused: 18)` and writes nothing.
 
-The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes:
-`0` — everything is built, `1` — config, schema or build error (and mockup drift for
-`mockups --check`), `2` — CLI error (unknown command or option, unexpected argument, an
-invalid `--now` or `--port` value, an unconfigured mockups directory).
+All output of `build`, `serve` and `mockups` — the report and the errors — goes to stderr;
+stdout carries only `help` and `--version`. Records have levels (`--log=LEVEL`, `log.level`):
+the default `report` shows the summary, the failed pages, the `written:` block and notices,
+while `--log=info` adds the `skipped:` block and `--log=debug` the records of the run. Errors
+are `error` records with the `forkgen: ` prefix. Log files of `log.files` get
+`YYYY-MM-DD HH:MM:SS [level] ` on every line. Exit codes: `0` — everything is built, `1` —
+config, schema or build error (and mockup drift for `mockups --check`), `2` — CLI error
+(unknown command or option, unexpected argument, an invalid `--now`, `--port` or `--log`
+value, an unconfigured mockups directory).
 
 `--output-dir`, `--base-path` and `--url-style` replace the config keys of the same name
 before the config is validated, so the usual rules apply to them: a combination the config
@@ -494,6 +504,7 @@ pages that render them — or sort a repeater by `dir.mtime` — are always rebu
 listed as `uses now`:
 
 ```
+$ php bin/forkgen build --log=info
 Built 1 of 1 page(s) in 0.003 s (forks: 1, reused: 0).
 skipped:
   / (uses now)
@@ -557,22 +568,38 @@ build/
 
 ```
 Built 1 of 4 page(s) in 0.005 s (forks: 3, reused: 1).
-  failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
-  failed /blog/bye/ block #1 "post" include "post → partials/site-head → partials/site-nav" (templates/partials/site-nav.html): Unknown placeholder "menu" ...
+failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
+failed /blog/bye/ block #1 "post" include "post → partials/site-head → partials/site-nav" (templates/partials/site-nav.html): Unknown placeholder "menu" ...
+written:
+  / (content)
+  /blog/hello/ (content/blog/hello)
 skipped:
   /drafts/ (no route)
   /about/ (unchanged)
-warnings:
+notices:
   route "/shop/**" matched nothing
 ```
+
+The records have levels: the summary is `short`, `failed …` is one `error` record per page,
+`written:` is `report`, `skipped:` is `info`, `notices:` is `notice`; the default threshold
+`report` shows everything except the `skipped:` block, which needs `--log=info`.
 
 A failed page does not stop the build: the report names the page, the block number and
 name, the repeater item (`item "/blog/bye"`), the role of a list template (`wrapper` /
 `empty`), the include chain down to the failing partial and the source file or directory.
 Directories no route matched are listed under `skipped` together with the pages the
 incremental build did not render (`unchanged`) or could not cache (`uses now`); non-fatal
-schema warnings go under `warnings`. The `reused: N` part appears only when
-`incremental` is on.
+schema gaps go under `notices`. The `reused: N` part appears only when `incremental` is on.
+
+Log files are configured in the config and receive an explicit list of levels, not a
+threshold; every line of a record carries its own timestamp and level:
+
+```php
+'log' => [
+    'level' => 'report',
+    'files' => ['var/log/build.log' => ['short', 'error']],
+],
+```
 
 ## Project layout
 
@@ -590,6 +617,7 @@ src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, Pa
 src/Generate/               SiteGenerator (forks, assets, sitemap, cache, --clean),
                             PageFingerprint, BuildCache, BuildReport, Sitemap,
                             MockupCompiler, MockupReport
+src/Log/                    LogLevel, Logger (threshold + stderr), LogFile (file sink)
 src/Serve/                  DevServer (php -S + rebuild loop), TreeWatcher (polling snapshot)
 src/Support/                Path (realpath containment), Transliteration
 src/Exceptions/             ForkGenException (base exception)

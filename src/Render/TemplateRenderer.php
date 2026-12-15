@@ -8,6 +8,7 @@ use ForkGen\Config\SiteConfig;
 use ForkGen\Content\FieldResolver;
 use ForkGen\Content\FieldScope;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Log\Logger;
 use SergeyAPavlov\PhpForkJoin\ForkJoin;
 use SergeyAPavlov\PhpForkJoin\Repository\InMemoryResultRepository;
 use SergeyAPavlov\PhpForkJoin\Result\ForkKey;
@@ -44,6 +45,7 @@ final class TemplateRenderer
         private readonly SiteConfig $config,
         private readonly FieldResolver $resolver,
         ?ForkJoin $forks = null,
+        private readonly ?Logger $logger = null,
     ) {
         $this->forks = $forks ?? new ForkJoin(new InMemoryResultRepository());
     }
@@ -142,6 +144,8 @@ final class TemplateRenderer
 
         $chain[] = $name;
         $child = $this->childKey($fork, $name);
+
+        $this->logger?->debug(sprintf('include "%s" (%s)', $name, implode(' → ', $chain)));
 
         $result = $this->forks->fork(
             fn(): string => $this->renderTemplate($name, self::includeScope($scope), [], $child, $chain, $depth + 1),

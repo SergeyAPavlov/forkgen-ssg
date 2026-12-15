@@ -13,6 +13,7 @@ use ForkGen\Content\Page;
 use ForkGen\Content\SiteTree;
 use ForkGen\Content\SiteTreeLoader;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Log\Logger;
 use ForkGen\Render\BlockRenderer;
 use ForkGen\Render\PageRenderer;
 use ForkGen\Render\TemplateRenderer;
@@ -56,6 +57,12 @@ use Throwable;
  * The SEO release (section 24) adds two output files that are not content directories: a
  * page may name its file with "page_file" ("404.html", "feed.xml"), and "sitemap: true"
  * writes "sitemap.xml" after the pages, before the assets, so an asset cannot overwrite it.
+ *
+ * The 1.4 logging (section 31.2) gives the generator an optional logger that receives
+ * "debug" records only: the cache decision and the fork key of every page, every written
+ * file and every copied asset, and the include chains of the renderer. The fingerprint
+ * hashes stay out of the log, so a debug run of a large site stays readable; the records
+ * never change what is built.
  */
 final class SiteGenerator
 {
@@ -69,6 +76,7 @@ final class SiteGenerator
     public function __construct(
         private readonly SiteConfig $config,
         ?ResultRepository $repository = null,
+        private readonly ?Logger $logger = null,
     ) {
         $this->forkJoin = new ForkJoin($repository ?? new InMemoryResultRepository());
     }
@@ -121,10 +129,10 @@ final class SiteGenerator
         // The div cache of section 25.2 is read before validation, because validation is the
         // phase it speeds up. --clean deletes the file further down, so a cleaning build
         // starts from an empty cache instead of reading entries it is about to drop.
-        $cache = $incremental && !$clean ? BuildCache::load($this->config->cacheDirectory()) : null;
+        $cache = $incremental && !$clean ? BuildCache::load($this->config->cacheDirectory(), $this->logger) : null;
 
-        $schema = (new SchemaLoader($this->config))->load();
-        $tree = (new SiteTreeLoader($this->config, $cache))->load($schema);
+        $schema = (new SchemaLoader($this->config, $this->logger))->load();
+        $tree = (new SiteTreeLoader($this->config, $cache, $this->logger))->load($schema);
 
         // The origin of the sitemap is part of validation: a build without "base_url" must
         // stop before anything is cleaned, written or cached (sections 12.1 and 24.3).
@@ -141,7 +149,7 @@ final class SiteGenerator
             $this->config,
             $tree,
             $resolver,
-            new TemplateRenderer($this->config, $resolver, $this->forkJoin),
+            new TemplateRenderer($this->config, $resolver, $this->forkJoin, $this->logger),
         ));
 
         $this->prepareDirectory($this->config->outputDir);
@@ -149,7 +157,7 @@ final class SiteGenerator
         // A cleaning build has no cache yet: the file was removed, so this is an empty one. It
         // collects the page keys of the build that started over; the div section of a cleaning
         // build stays empty and fills on the next one, because validation ran before it.
-        $cache ??= $incremental ? BuildCache::load($this->config->cacheDirectory()) : null;
+        $cache ??= $incremental ? BuildCache::load($this->config->cacheDirectory(), $this->logger) : null;
         $fingerprints = new PageFingerprint($this->config, $tree);
 
         /** @var array<string, string> $skipped path => reason */
@@ -207,18 +215,23 @@ final class SiteGenerator
                     $skipped[$page->url()] = BuildReport::SKIP_UNCHANGED;
                     $reused[$page->url()] = true;
                     $keys[$page->url()] = $fingerprint['key'];
+                    $this->logger?->debug(sprintf('page %s: unchanged, reused', $page->url()));
 
                     continue;
                 }
 
                 if (!$fingerprint['cacheable']) {
                     $skipped[$page->url()] = BuildReport::SKIP_USES_NOW;
+                    $this->logger?->debug(sprintf('page %s: uses now, rebuild', $page->url()));
                 } else {
                     $pageKeys[$page->url()] = $fingerprint['key'];
+                    $this->logger?->debug(sprintf('page %s: cache miss, rebuild', $page->url()));
                 }
             }
 
             $key = ForkKey::of($page->forkKey());
+
+            $this->logger?->debug(sprintf('page %s: fork %s', $page->url(), $page->forkKey()));
 
             $tasks[$page->forkKey()] = static fn(): string => $renderer->render($route, $page, $key);
         }
@@ -271,6 +284,11 @@ final class SiteGenerator
             $cache->keepDivs();
             $cache->keep($keys);
             $cache->save();
+            $this->logger?->debug(sprintf(
+                'cache: saved %d page(s) to "%s"',
+                count($keys),
+                $this->config->cacheDirectory() . DIRECTORY_SEPARATOR . BuildCache::FILE,
+            ));
         }
 
         if ($sitemapBase !== null) {
@@ -287,7 +305,7 @@ final class SiteGenerator
             forkCount: $this->forkJoin->repository()->count(),
             sources: $sources,
             skipped: $skipped,
-            warnings: $tree->warnings,
+            notices: $tree->warnings,
             reused: $cache === null ? null : count($reused),
         );
     }
@@ -328,6 +346,8 @@ final class SiteGenerator
         if (file_put_contents($file, $html, LOCK_EX) === false) {
             throw new ForkGenException(sprintf('Cannot write "%s".', $file));
         }
+
+        $this->logger?->debug(sprintf('write %s (%d bytes)', $this->displayOutputFile($file), strlen($html)));
     }
 
     /**
@@ -474,6 +494,8 @@ final class SiteGenerator
                 $destination,
             ));
         }
+
+        $this->logger?->debug(sprintf('copy %s', $display));
     }
 
     /**
@@ -484,6 +506,8 @@ final class SiteGenerator
     private function clean(): void
     {
         $target = $this->config->outputDir;
+
+        $this->logger?->debug(sprintf('clean %s', $target));
 
         if (is_dir($target)) {
             $this->cleanOutput($target);

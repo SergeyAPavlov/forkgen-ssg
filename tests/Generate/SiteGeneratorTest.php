@@ -8,6 +8,8 @@ use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Generate\BuildReport;
 use ForkGen\Generate\SiteGenerator;
+use ForkGen\Log\LogLevel;
+use ForkGen\Log\Logger;
 use ForkGen\Render\BlockRenderException;
 use ForkGen\Tests\Support\TempDirectory;
 use PHPUnit\Framework\TestCase;
@@ -233,12 +235,12 @@ final class SiteGeneratorTest extends TestCase
             YAML);
 
         $report = $this->generator()->build();
-        $summary = $report->summary();
+        $summary = $report->summary(LogLevel::Info);
 
         self::assertSame(['/notes/' => BuildReport::SKIP_NO_ROUTE], $report->skipped);
-        self::assertSame(['route "/promo/**" matched nothing'], $report->warnings);
+        self::assertSame(['route "/promo/**" matched nothing'], $report->notices);
         self::assertStringContainsString('skipped:' . PHP_EOL . '  /notes/ (no route)', $summary);
-        self::assertStringContainsString('warnings:' . PHP_EOL . '  route "/promo/**" matched nothing', $summary);
+        self::assertStringContainsString('notices:' . PHP_EOL . '  route "/promo/**" matched nothing', $summary);
         self::assertFileDoesNotExist($this->path('build/notes/index.html'));
     }
 
@@ -454,7 +456,48 @@ final class SiteGeneratorTest extends TestCase
         );
         self::assertSame('jpeg', $this->read('build/about/cover.jpg'));
         self::assertSame('jpeg', $this->read('build/de/about/cover.jpg'));
-        self::assertSame([], $report->warnings);
+        self::assertSame([], $report->notices);
+    }
+
+    /**
+     * Debug records of section 31.2: the cache decision and the fork key of every page, the
+     * written files, the copied assets and the include chain; the fingerprint hashes stay out.
+     */
+    public function testDebugRecordsReportTheCacheTheForkKeysAndTheWrittenFiles(): void
+    {
+        $this->writeIncrementalSite();
+
+        $stream = fopen('php://memory', 'w+');
+        self::assertIsResource($stream);
+
+        $logger = new Logger($stream, LogLevel::Debug);
+
+        $this->generator(incremental: true, logger: $logger)->build();
+        $first = $this->contents($stream);
+
+        self::assertStringContainsString('dir /: route "/**"', $first);
+        self::assertStringContainsString('page /about/: cache miss, rebuild', $first);
+        self::assertStringContainsString('page /about/: fork about', $first);
+        self::assertStringContainsString('include "partials/site-nav" (page → partials/site-nav)', $first);
+        self::assertStringContainsString('write index.html (', $first);
+        self::assertStringContainsString('write about/index.html (', $first);
+        self::assertStringContainsString('cache: saved 2 page(s) to "' . $this->path('var/cache.json') . '"', $first);
+        self::assertDoesNotMatchRegularExpression('/[0-9a-f]{64}/', $first, 'fingerprint hashes are not printed');
+
+        $this->generator(incremental: true, logger: $logger)->build();
+        $all = $this->contents($stream);
+
+        self::assertStringContainsString('page /about/: unchanged, reused', $all);
+    }
+
+    /**
+     * @param resource $stream
+     */
+    private function contents($stream): string
+    {
+        rewind($stream);
+
+        return (string) stream_get_contents($stream);
     }
 
     /**
@@ -563,18 +606,22 @@ final class SiteGeneratorTest extends TestCase
         ?string $outputDir = null,
         bool $incremental = false,
         array $languages = [],
+        ?Logger $logger = null,
     ): SiteGenerator {
         $this->writeDefaultSite();
 
-        return new SiteGenerator(new SiteConfig(
-            contentDir: $this->path('content'),
-            templatesDir: $this->path('templates'),
-            outputDir: $outputDir ?? $this->path('build'),
-            routesFile: $this->path('routes.yaml'),
-            assetsDir: $assetsDir,
-            incremental: $incremental,
-            languages: $languages,
-        ));
+        return new SiteGenerator(
+            new SiteConfig(
+                contentDir: $this->path('content'),
+                templatesDir: $this->path('templates'),
+                outputDir: $outputDir ?? $this->path('build'),
+                routesFile: $this->path('routes.yaml'),
+                assetsDir: $assetsDir,
+                incremental: $incremental,
+                languages: $languages,
+            ),
+            logger: $logger,
+        );
     }
 
     /**

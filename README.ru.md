@@ -14,7 +14,7 @@
 Сломанный шаблон ломает только свою страницу: остальные страницы всё равно записываются,
 отчёт называет блок и файл-источник, а CLI завершается с кодом `1`.
 
-> Статус: `1.2.0`. Модель контента — дерево каталогов `content/` плюс YAML-схема маршрутов
+> Статус: `1.4.0`. Модель контента — дерево каталогов `content/` плюс YAML-схема маршрутов
 > (`routes.yaml`); адресация ссылок записывает URL модели как пути от корня сайта,
 > ссылки относительно страницы или ссылки, готовые для `file://` (раздел 22);
 > `forkgen serve` пересобирает сайт при изменениях и раздаёт его встроенным PHP-сервером
@@ -33,6 +33,10 @@
 > `mockups/<имя>.html` на `templates/<имя>/<регион>.html`, `--check` сверяет дерево с
 > мокапами, а `--dry-run` печатает план (раздел 29). Модель сборки не меняется: мокап —
 > дизайн-референс, а не макет страницы.
+> 1.4 добавляет уровни логирования: у каждой записи один из уровней `debug`, `info`,
+> `report`, `short`, `notice`, `warning`, `error`, `fail`, порог stderr задаёт `log.level`
+> или `--log=LEVEL` (по умолчанию `report`), а `log.files` разводит уровни по лог-файлам с
+> меткой времени и уровнем на каждой строке (раздел 31).
 > Полная спецификация — в [docs/spec.md](docs/spec.md) (на русском).
 
 ## Документация
@@ -94,6 +98,7 @@ php bin/forkgen build --output-dir=preview       # другой каталог �
 php bin/forkgen build --base-path=/docs/         # выложить тот же сайт ниже /docs/
 php bin/forkgen build --url-style=relative       # ссылки относительно текущей страницы
 php bin/forkgen build --no-incremental           # пересобрать всё, кэш сохранить
+php bin/forkgen build --log=info                 # порог stderr: debug … fail (раздел 31)
 php bin/forkgen serve                            # dev-сервер: пересборка по изменениям, раздаёт build/
 php bin/forkgen mockups                          # собрать шаблоны из мокапов (раздел 29)
 php bin/forkgen mockups --check                  # сверить templates/ с мокапами
@@ -106,10 +111,15 @@ composer demo                                    # build --config=site/config.ph
 Запустите обычную сборку дважды: второй прогон напечатает `Built 0 of 18 page(s) in … s
 (forks: 0, reused: 18)` и ничего не запишет.
 
-Отчёт идёт в stdout, ошибки — в stderr с префиксом `forkgen: `. Коды выхода: `0` — всё
-собрано, `1` — ошибка конфига, схемы или сборки (и расхождение мокапов для `mockups
---check`), `2` — ошибка CLI (неизвестная команда или опция, неожиданный аргумент, неверное
-значение `--now` или `--port`, незаданный каталог мокапов).
+Весь вывод `build`, `serve` и `mockups` — отчёт и ошибки — идёт в stderr; stdout несут
+только `help` и `--version`. Записи отчёта имеют уровни (`--log=LEVEL`, `log.level`):
+обычный порог `report` показывает сводку, упавшие страницы, блок `written:` и замечания,
+`--log=info` добавляет блок `skipped:`, `--log=debug` — записи хода сборки. Ошибки — записи
+`error` с префиксом `forkgen: `. Лог-файлы `log.files` получают `YYYY-MM-DD HH:MM:SS [level] `
+на каждой строке. Коды выхода: `0` — всё собрано, `1` — ошибка конфига, схемы или сборки (и
+расхождение мокапов для `mockups --check`), `2` — ошибка CLI (неизвестная команда или опция,
+неожиданный аргумент, неверное значение `--now`, `--port` или `--log`, незаданный каталог
+мокапов).
 
 `--output-dir`, `--base-path` и `--url-style` заменяют одноимённые ключи конфига до его
 валидации, поэтому к ним применяются обычные правила: сочетание, которое конфиг отверг бы
@@ -489,6 +499,7 @@ UTC, переопределяется `--now`). При `url_style: absolute` (п
 пересобираются и попадают в `uses now`:
 
 ```
+$ php bin/forkgen build --log=info
 Built 1 of 1 page(s) in 0.003 s (forks: 1, reused: 0).
 skipped:
   / (uses now)
@@ -550,21 +561,38 @@ build/
 
 ```
 Built 1 of 4 page(s) in 0.005 s (forks: 3, reused: 1).
-  failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
-  failed /blog/bye/ block #1 "post" include "post → partials/site-head → partials/site-nav" (templates/partials/site-nav.html): Unknown placeholder "menu" ...
+failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
+failed /blog/bye/ block #1 "post" include "post → partials/site-head → partials/site-nav" (templates/partials/site-nav.html): Unknown placeholder "menu" ...
+written:
+  / (content)
+  /blog/hello/ (content/blog/hello)
 skipped:
   /drafts/ (no route)
   /about/ (unchanged)
-warnings:
+notices:
   route "/shop/**" matched nothing
 ```
+
+У записей есть уровни: сводка — `short`, `failed …` — по записи `error` на страницу,
+`written:` — `report`, `skipped:` — `info`, `notices:` — `notice`; порог по умолчанию
+`report` показывает всё, кроме блока `skipped:`, которому нужен `--log=info`.
 
 Упавшая страница не останавливает сборку: отчёт называет страницу, номер и имя блока, элемент
 повторителя (`item "/blog/bye"`), роль шаблона списка (`wrapper` / `empty`), цепочку include до
 упавшего партиала и файл или каталог-источник. Каталоги без совпавшего роута попадают в
 `skipped` вместе со страницами, которые инкрементальная сборка не рендерила (`unchanged`) или
-не смогла закэшировать (`uses now`); нефатальные предупреждения схемы — в `warnings`. Часть
-`reused: N` появляется только при включённом `incremental`.
+не смогла закэшировать (`uses now`); нефатальные пробелы схемы — в `notices`. Часть `reused: N`
+появляется только при включённом `incremental`.
+
+Лог-файлы задаются в конфиге и получают явный список уровней, а не порог; каждая строка
+записи несёт собственную метку времени и уровень:
+
+```php
+'log' => [
+    'level' => 'report',
+    'files' => ['var/log/build.log' => ['short', 'error']],
+],
+```
 
 ## Структура проекта
 
@@ -582,6 +610,7 @@ src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, Pa
 src/Generate/               SiteGenerator (форки, ассеты, sitemap, кэш, --clean),
                             PageFingerprint, BuildCache, BuildReport, Sitemap,
                             MockupCompiler, MockupReport
+src/Log/                    LogLevel, Logger (порог + stderr), LogFile (файловый приёмник)
 src/Serve/                  DevServer (php -S + цикл пересборки), TreeWatcher (опрос снимка)
 src/Support/                Path (вложенность путей через realpath), Transliteration
 src/Exceptions/             ForkGenException (базовое исключение)

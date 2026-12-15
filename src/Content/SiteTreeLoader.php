@@ -6,6 +6,7 @@ namespace ForkGen\Content;
 
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Log\Logger;
 use ForkGen\Support\Transliteration;
 use ForkGen\Schema\Route;
 use ForkGen\Schema\Schema;
@@ -40,6 +41,7 @@ final class SiteTreeLoader
     public function __construct(
         private readonly SiteConfig $config,
         private readonly ?DivCache $divCache = null,
+        private readonly ?Logger $logger = null,
     ) {
         $this->mirrors = new LanguageMirror($config);
     }
@@ -432,6 +434,8 @@ final class SiteTreeLoader
             $route = $schema->routeFor($directory->routePath());
 
             if ($route === null) {
+                $this->logger?->debug(sprintf('dir %s: no route', $directory->url()));
+
                 // A version without a route of its own is no loss: the directory it mirrors
                 // is reported once, under its own URL.
                 if ($directory->lang === null) {
@@ -440,6 +444,8 @@ final class SiteTreeLoader
 
                 continue;
             }
+
+            $this->logger?->debug(sprintf('dir %s: route "%s"', $directory->url(), $route->path));
 
             // "page_file" routes write an artifact of the site ("/feed", "/not-found"), not
             // a page a language could translate (section 27.7).

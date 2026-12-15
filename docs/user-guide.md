@@ -1,7 +1,7 @@
 # ForkGen — user guide
 
 How to build a static site **without changing any code**: the content model, the routing
-schema, templates, configuration and commands. Version 1.2.0. This is a user-facing document;
+schema, templates, configuration and commands. Version 1.4.0. This is a user-facing document;
 the full normative specification is [`spec.md`](spec.md) (in Russian).
 
 ## 1. What it is and what you need
@@ -22,11 +22,11 @@ composer install
 ## 2. Commands
 
 ```bash
-php bin/forkgen build [--config=site/config.php] [--clean] [--no-incremental]
+php bin/forkgen build [--config=site/config.php] [--clean] [--no-incremental] [--log=LEVEL]
         [--output-dir=DIR] [--base-path=PATH] [--url-style=STYLE] [--now=ISO-8601]
-php bin/forkgen serve [--config=site/config.php] [--port=8000] [--output-dir=DIR]
+php bin/forkgen serve [--config=site/config.php] [--port=8000] [--log=LEVEL] [--output-dir=DIR]
         [--url-style=STYLE] [--now=ISO-8601]
-php bin/forkgen mockups [--config=site/config.php] [--check] [--dry-run] [--force]
+php bin/forkgen mockups [--config=site/config.php] [--check] [--dry-run] [--force] [--log=LEVEL]
         [--mockups-dir=DIR]
 php bin/forkgen help
 php bin/forkgen --version
@@ -44,16 +44,19 @@ php bin/forkgen --version
 | `--base-path=PATH` | URL prefix of the site, overrides `base_path` (build only) |
 | `--url-style=STYLE` | `absolute`, `relative` or `file`, overrides `url_style` (build and serve) |
 | `--now=VALUE` | freeze "now", ISO-8601, for a reproducible build |
+| `--log=LEVEL` | stderr threshold: `debug`, `info`, `report`, `short`, `notice`, `warning`, `error` or `fail`, overrides `log.level` (build, serve and mockups) |
 | `--port=N` | dev-server port, 1–65535, default 8000 (serve only) |
 | `--mockups-dir=DIR` | mockups directory instead of `mockups_dir`, relative to cwd (mockups only) |
 | `--check` | compare `templates_dir` with the mockups, write nothing (mockups only) |
 | `--dry-run` | print the plan, write nothing (mockups only) |
 | `--force` | write next to files no region produces (mockups only) |
 
-The report goes to stdout, errors go to stderr with the `forkgen: ` prefix. Exit codes: `0` —
-everything built, `1` — config/schema/build error (and mockup drift for `mockups --check`),
-`2` — CLI error (unknown command or option, an invalid `--now`/`--port`, an unconfigured
-mockups directory).
+All output of `build`, `serve` and `mockups` — the report and the errors — goes to stderr;
+stdout carries only `help` and `--version`. The report is a set of records with levels
+(section 14): an error is a record with the `forkgen: ` prefix. Exit codes: `0` — everything
+built, `1` — config/schema/build error (and mockup drift for `mockups --check`), `2` — CLI
+error (unknown command or option, an invalid `--now`/`--port`/`--log`, an unconfigured mockups
+directory).
 
 The overrides replace the config keys of the same name before the config is validated, so the
 usual rules apply to them: a combination the config would reject (`--base-path` together with
@@ -139,6 +142,7 @@ The file returns an array. Relative paths are resolved against the directory of 
 | `sitemap` | no | write `<output>/sitemap.xml`; strict `bool`, default `false` |
 | `languages` | no | language codes; non-empty list, first is the default language |
 | `mockups_dir` | no | mockups directory of the `mockups` command; the build never reads it |
+| `log` | no | logging: stderr threshold `level` (default `report`) and files `files` (path => list of levels), section 14 |
 
 Example (from the demo):
 
@@ -201,6 +205,10 @@ Rules and invariants:
 - `mockups_dir` is a path like the other directories; its existence is not checked when the
   config is loaded (`build` never reads the mockups), but it must not sit inside
   `output_dir`, `content_dir`, `templates_dir` or `assets_dir`, nor contain them.
+- `log` is a map of `level` (one of the level names, default `report`) and `files` (a map of
+  path => non-empty list of levels). A child config replaces the whole `log` block. A log file
+  must not be inside `output_dir`; unknown keys and unknown levels are errors. Log files from
+  the config are appended to and their directories are created.
 
 ## 5. Content model
 
@@ -571,15 +579,61 @@ page manually. A failing build is printed and the server keeps running.
 
 ```
 Built 1 of 4 page(s) in 0.005 s (forks: 3, reused: 1).
-  failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
+failed /blog/hello/ block #2 "body" (content/blog/hello/body.md): Undefined field "body" ...
+written:
+  / (content)
+  /blog/hello/ (content/blog/hello)
 skipped:
   /drafts/ (no route)
   /about/ (unchanged)
-warnings:
+notices:
   route "/shop/**" matched nothing
 ```
 
+Records have levels, from the least to the most important: `debug`, `info`, `report`, `short`,
+`notice`, `warning`, `error`, `fail`. A record is shown when its level is the threshold or a
+more important one; the threshold is `report` unless `log.level` or `--log=LEVEL` says
+otherwise. So the default build shows the summary (`short`), the failed pages (`error`), the
+`written:` block (`report`) and the notices (`notice`). The `skipped:` block is `info`, so a
+rebuild that reused every page prints one line and needs `--log=info` for the list:
+
+```
+$ php bin/forkgen build --log=info
+Built 0 of 18 page(s) in 0.086 s (forks: 0, reused: 18).
+skipped:
+  / (unchanged)
+  ...
+```
+
+`--log=short` leaves the summary line and the errors, `--log=debug` adds the records of the run
+(`options: …`, `config: read …`, `page /blog/hello/: unchanged, reused`, `write …`,
+`include …`), `--log=fail` leaves only a crash. The threshold never changes the exit code: a
+failed build returns `1` even when `--log=fail` hid its error.
+
+Errors are records of level `error` and start with `forkgen: ` in stderr: `failed …` is one
+record per page, and every difference of `mockups --check` is an `error` record of its own.
+`warning` records are rare failures that do not stop the work (a log file that cannot be
+opened, a broken or foreign cache, a stray template kept by `--force`); `fail` is an unhandled
+exception or a fatal error of PHP.
+
+Log files come from the config and are appended to between runs:
+
+```php
+'log' => [
+    'level' => 'report',
+    'files' => [
+        'var/log/build.log' => ['short', 'error'],
+        'var/log/debug.log' => ['debug'],
+    ],
+],
+```
+
+A file receives exactly the levels it lists — a list, not a threshold. Every line carries its
+own `YYYY-MM-DD HH:MM:SS [level] ` prefix, so `grep '\[error\]' var/log/build.log` finds any
+line of a multi-line block, not only its header. The directories of the files are created; a
+file that cannot be opened is a `warning` on stderr and the build goes on.
+
 Validation collects **all** errors and prints them before the build (code 1); render errors
 belong to the page — it goes into `failed`, the others are written (code 1). `skipped` lists
-the reasons (`no route`, `unchanged`, `uses now`), `warnings` are non-fatal. The full message
+the reasons (`no route`, `unchanged`, `uses now`), `notices` are non-fatal. The full message
 catalog is section 12.3 of the spec.

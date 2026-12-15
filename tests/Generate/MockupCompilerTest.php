@@ -7,6 +7,8 @@ namespace ForkGen\Tests\Generate;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Generate\MockupCompiler;
+use ForkGen\Log\LogLevel;
+use ForkGen\Log\Logger;
 use ForkGen\Tests\Support\TempDirectory;
 use PHPUnit\Framework\TestCase;
 
@@ -47,12 +49,22 @@ final class MockupCompilerTest extends TestCase
         self::assertSame(['hero', 'posts'], $this->names($report->created));
         self::assertSame([], $report->updated);
         self::assertSame([], $report->unchanged);
-        self::assertSame([], $report->warnings);
+        self::assertSame([], $report->notices);
         self::assertFalse($report->hasDifferences());
         self::assertSame(
             'Compiled 2 region(s) from 1 mockup(s) into "' . $this->path('site/templates')
                 . '" (created: 2, updated: 0, unchanged: 0).',
-            $report->summary(),
+            $report->summary(LogLevel::Short),
+        );
+
+        $messages = $report->messages();
+
+        self::assertSame([LogLevel::Short, LogLevel::Report], array_column($messages, 'level'));
+        self::assertSame(
+            'created:' . PHP_EOL
+                . '  ' . $this->path('site/templates/home/hero.html') . PHP_EOL
+                . '  ' . $this->path('site/templates/home/posts.html'),
+            $messages[1]['message'],
         );
 
         // the markers go away with their lines, the indentation of the body stays
@@ -79,6 +91,15 @@ final class MockupCompilerTest extends TestCase
         self::assertSame([], $report->updated);
         self::assertSame([$this->path('site/templates/home/hero.html')], $report->unchanged);
         self::assertStringContainsString('(created: 0, updated: 0, unchanged: 1)', $report->summary());
+
+        // The "unchanged:" block of section 31.2 is "info": the default threshold shows only
+        // the summary line, "info" adds the block.
+        self::assertSame(
+            'Compiled 1 region(s) from 1 mockup(s) into "' . $this->path('site/templates')
+                . '" (created: 0, updated: 0, unchanged: 1).' . PHP_EOL
+                . 'unchanged:' . PHP_EOL . '  ' . $this->path('site/templates/home/hero.html'),
+            $report->summary(LogLevel::Info),
+        );
     }
 
     public function testChangedRegionIsUpdated(): void
@@ -172,8 +193,8 @@ final class MockupCompilerTest extends TestCase
 
         self::assertSame(0, $report->mockupCount);
         self::assertSame(0, $report->regionCount);
-        self::assertSame(['no mockups in "' . $this->path('site/mockups') . '"'], $report->warnings);
-        self::assertStringContainsString('warnings:' . PHP_EOL . '  no mockups in', $report->summary());
+        self::assertSame(['no mockups in "' . $this->path('site/mockups') . '"'], $report->notices);
+        self::assertStringContainsString('notices:' . PHP_EOL . '  no mockups in', $report->summary());
     }
 
     /**
@@ -227,7 +248,7 @@ final class MockupCompilerTest extends TestCase
 
         $report = $this->compiler()->compile($this->path('site/mockups'));
 
-        self::assertSame(['region "hero" of "home" is empty'], $report->warnings);
+        self::assertSame(['region "hero" of "home" is empty'], $report->notices);
         self::assertSame('', $this->read('site/templates/home/hero.html'));
     }
 
@@ -312,7 +333,7 @@ final class MockupCompilerTest extends TestCase
         );
         self::assertStringContainsString(
             sprintf(
-                '  missing "%s" (region "hero" of "%s")',
+                'missing "%s" (region "hero" of "%s")',
                 $this->path('site/templates/home/hero.html'),
                 $this->path('site/mockups/home.html'),
             ),
@@ -320,11 +341,29 @@ final class MockupCompilerTest extends TestCase
         );
         self::assertStringContainsString(
             sprintf(
-                '  differs "%s" (region "posts" of "%s")',
+                'differs "%s" (region "posts" of "%s")',
                 $this->path('site/templates/home/posts.html'),
                 $this->path('site/mockups/home.html'),
             ),
             $summary,
+        );
+
+        // Every difference is its own "error" record: the summary line is "short", so an
+        // "error" threshold already drops it and keeps the differences.
+        self::assertSame(
+            implode(PHP_EOL, [
+                sprintf(
+                    'missing "%s" (region "hero" of "%s")',
+                    $this->path('site/templates/home/hero.html'),
+                    $this->path('site/mockups/home.html'),
+                ),
+                sprintf(
+                    'differs "%s" (region "posts" of "%s")',
+                    $this->path('site/templates/home/posts.html'),
+                    $this->path('site/mockups/home.html'),
+                ),
+            ]),
+            $report->summary(LogLevel::Error),
         );
     }
 
@@ -344,7 +383,7 @@ final class MockupCompilerTest extends TestCase
         self::assertTrue($report->hasDifferences());
         self::assertStringContainsString(
             sprintf(
-                '  unexpected "%s" (no region of "%s" produces it)',
+                'unexpected "%s" (no region of "%s" produces it)',
                 $this->path('site/templates/home/old.html'),
                 $this->path('site/mockups/home.html'),
             ),
@@ -407,15 +446,99 @@ final class MockupCompilerTest extends TestCase
         self::assertFalse($report->hasDifferences());
     }
 
-    private function compiler(): MockupCompiler
+    /**
+     * Debug records of section 31.2: a parsed mockup names its regions, a written template
+     * names its file; the records of the compiler never pass a threshold above "debug".
+     */
+    public function testTheLoggerReceivesTheDebugRecordsOfTheCompile(): void
     {
-        return new MockupCompiler(new SiteConfig(
+        $this->mockupsDir();
+        $this->directory('site/templates');
+        $this->write('site/mockups/home.html', "<!-- #region hero -->\n<h1>A</h1>\n<!-- #endregion hero -->\n");
+
+        $debug = $this->stream();
+        $report = $this->compiler(new Logger($debug, LogLevel::Debug))->compile($this->path('site/mockups'));
+
+        self::assertSame(['hero'], $this->names($report->created));
+        self::assertStringContainsString(
+            'mockup ' . $this->path('site/mockups/home.html') . ': 1 region(s)',
+            $this->contents($debug),
+        );
+        self::assertStringContainsString(
+            'write ' . $this->path('site/templates/home/hero.html'),
+            $this->contents($debug),
+        );
+
+        $default = $this->stream();
+        $this->write('site/mockups/home.html', "<!-- #region hero -->\n<h1>B</h1>\n<!-- #endregion hero -->\n");
+        $this->compiler(new Logger($default, LogLevel::Report))->compile($this->path('site/mockups'));
+
+        self::assertSame('', $this->contents($default));
+    }
+
+    /**
+     * "--force" writes next to a stray file and never deletes it (section 29.5); the kept
+     * file is a "warning" record of section 31.2, so the author sees what stays in
+     * "templates_dir" without reading the directory.
+     */
+    public function testForceKeepsAStrayFileAndReportsAWarning(): void
+    {
+        $this->mockupsDir();
+        $this->directory('site/templates/home');
+        $this->write('site/mockups/home.html', "<!-- #region hero -->\n<h1>A</h1>\n<!-- #endregion hero -->\n");
+        $this->write('site/templates/home/old.html', 'old');
+
+        $stream = $this->stream();
+        $report = $this->compiler(new Logger($stream, LogLevel::Report))
+            ->compile($this->path('site/mockups'), force: true);
+
+        self::assertSame(['hero'], $this->names($report->created));
+        self::assertStringContainsString(
+            sprintf(
+                'forkgen: Stray file "%s" in "%s" is kept by --force: no region of "home" produces it.',
+                $this->path('site/templates/home/old.html'),
+                $this->path('site/templates/home'),
+            ),
+            $this->contents($stream),
+        );
+        self::assertSame('old', $this->read('site/templates/home/old.html'));
+    }
+
+    private function compiler(?Logger $logger = null): MockupCompiler
+    {
+        return new MockupCompiler($this->config(), $logger);
+    }
+
+    private function config(): SiteConfig
+    {
+        return new SiteConfig(
             contentDir: $this->path('site/content'),
             templatesDir: $this->path('site/templates'),
             outputDir: $this->path('site/build'),
             routesFile: $this->path('site/routes.yaml'),
             mockupsDir: $this->path('site/mockups'),
-        ));
+        );
+    }
+
+    /**
+     * @return resource
+     */
+    private function stream()
+    {
+        $stream = fopen('php://memory', 'w+');
+        self::assertIsResource($stream);
+
+        return $stream;
+    }
+
+    /**
+     * @param resource $stream
+     */
+    private function contents($stream): string
+    {
+        rewind($stream);
+
+        return (string) stream_get_contents($stream);
     }
 
     /**

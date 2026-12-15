@@ -6,6 +6,7 @@ namespace ForkGen\Generate;
 
 use ForkGen\Content\DivCache;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Log\Logger;
 
 /**
  * Cache of the incremental build (docs/spec.md, sections 19.3 and 25.2).
@@ -22,8 +23,10 @@ use ForkGen\Exceptions\ForkGenException;
  * reading: an older file without "divs" reads as an empty section, and page keys stay valid.
  *
  * A missing, unreadable or foreign cache is an empty cache, not an error — the build just
- * renders everything. Writing is atomic (a temporary file in the same directory, then a
- * rename), so an interrupted build cannot leave a truncated cache behind.
+ * renders everything. With the logger of section 31.2 a broken or foreign file is a
+ * "warning" record: the build goes on, but the author is not left wondering why every page
+ * was rebuilt. Writing is atomic (a temporary file in the same directory, then a rename),
+ * so an interrupted build cannot leave a truncated cache behind.
  */
 final class BuildCache implements DivCache
 {
@@ -51,7 +54,7 @@ final class BuildCache implements DivCache
         private readonly array $loadedDivs,
     ) {}
 
-    public static function load(string $directory): self
+    public static function load(string $directory, ?Logger $logger = null): self
     {
         $keys = [];
         $divs = [];
@@ -62,10 +65,13 @@ final class BuildCache implements DivCache
             /** @var mixed $data */
             $data = json_decode($json, true);
 
-            if (is_array($data)
-                && ($data['version'] ?? null) === self::VERSION
-                && is_array($data['pages'] ?? null)
-            ) {
+            if (!is_array($data)) {
+                $logger?->warning(sprintf('Ignoring cache "%s": it is not valid JSON.', $file));
+            } elseif (($data['version'] ?? null) !== self::VERSION) {
+                $logger?->warning(sprintf('Ignoring cache "%s": unknown version.', $file));
+            } elseif (!is_array($data['pages'] ?? null)) {
+                $logger?->warning(sprintf('Ignoring cache "%s": it has no page list.', $file));
+            } else {
                 foreach ($data['pages'] as $path => $key) {
                     if (is_string($path) && is_string($key)) {
                         $keys[$path] = $key;

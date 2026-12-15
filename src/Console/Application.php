@@ -9,6 +9,8 @@ use ForkGen\Config\UrlStyle;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Generate\MockupCompiler;
 use ForkGen\Generate\SiteGenerator;
+use ForkGen\Log\LogLevel;
+use ForkGen\Log\Logger;
 use ForkGen\Serve\DevServer;
 use ForkGen\Serve\TreeWatcher;
 use ForkGen\Support\Path;
@@ -20,19 +22,24 @@ use Throwable;
  *
  * Exit codes of docs/spec.md, section 13: 0 — everything is built, 1 — config, schema or
  * build error (and mockup drift for "mockups --check", section 29.6), 2 — CLI error
- * (unknown command or option, unexpected argument, a broken "--now" or "--port" value, an
- * unconfigured mockups directory). The report goes to stdout, errors go to stderr with the
- * "forkgen: " prefix.
+ * (unknown command or option, unexpected argument, a broken "--now", "--port" or "--log"
+ * value, an unconfigured mockups directory).
+ *
+ * The 1.4 logging (section 31) puts every record of the run, the reports included, on
+ * stderr through a Logger; stdout carries only "help" and "--version". The threshold is
+ * "log.level" of the config, overridden by "--log=LEVEL", and records above the threshold
+ * go to the log files of "log.files". The threshold never changes an exit code: a build
+ * that fails returns 1 even when a high threshold hid its error.
  */
 final class Application
 {
     public const NAME = 'forkgen';
 
-    public const VERSION = '1.2.0';
+    public const VERSION = '1.4.0';
 
     private const FLAGS = ['clean', 'no-incremental'];
 
-    private const VALUES = ['config', 'now', 'output-dir', 'base-path', 'url-style'];
+    private const VALUES = ['config', 'now', 'output-dir', 'base-path', 'url-style', 'log'];
 
     /**
      * @param list<string>  $argv
@@ -61,8 +68,13 @@ final class Application
      */
     private function build(array $arguments, $stdout, $stderr): int
     {
+        /** @var list<string> $debug records collected until the logger knows its threshold */
+        $debug = [];
+        $level = null;
+
         try {
             $options = $this->options($arguments);
+            $level = self::logLevel($options['log'] ?? null);
             $now = $options['now'] ?? null;
 
             if (is_string($now)) {
@@ -70,26 +82,48 @@ final class Application
             }
 
             $overrides = self::overrides($options);
+            $debug[] = 'options: ' . self::describeOptions($options);
         } catch (ForkGenException $error) {
-            fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
+            (new Logger($stderr, $level ?? LogLevel::Report))->error($error->getMessage());
 
             return 2;
         }
 
         try {
-            $config = SiteConfig::fromFile((string) ($options['config'] ?? 'site/config.php'), $overrides);
-            $report = (new SiteGenerator($config))->build(
+            // The config is read before the logger exists: the threshold and the log files
+            // live in the config itself, so the debug lines are collected and replayed.
+            $config = SiteConfig::fromFile(
+                (string) ($options['config'] ?? 'site/config.php'),
+                $overrides,
+                static function (string $line) use (&$debug): void {
+                    $debug[] = $line;
+                },
+            );
+        } catch (Throwable $error) {
+            (new Logger($stderr, $level ?? LogLevel::Report))->error($error->getMessage());
+
+            return 1;
+        }
+
+        $logger = new Logger($stderr, $level ?? $config->logLevel, $config->logFiles);
+
+        foreach ($debug as $line) {
+            $logger->debug($line);
+        }
+
+        try {
+            $report = (new SiteGenerator($config, logger: $logger))->build(
                 clean: ($options['clean'] ?? false) === true,
                 now: is_string($now) ? $now : null,
                 incremental: ($options['no-incremental'] ?? false) === true ? false : null,
             );
         } catch (Throwable $error) {
-            fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
+            $logger->error($error->getMessage());
 
             return 1;
         }
 
-        fwrite($stdout, $report->summary() . PHP_EOL);
+        $logger->records($report->messages());
 
         return $report->hasFailures() ? 1 : 0;
     }
@@ -105,6 +139,10 @@ final class Application
      */
     private function serve(array $arguments, $stdout, $stderr): int
     {
+        /** @var list<string> $debug records collected until the logger knows its threshold */
+        $debug = [];
+        $level = null;
+
         try {
             // "--clean" wipes the cache the dev server exists for, so it is not an option
             // of "serve" at all; "output-dir" and "url-style" change what is served, so they
@@ -112,8 +150,9 @@ final class Application
             $options = $this->options(
                 $arguments,
                 flags: [],
-                values: ['config', 'now', 'port', 'output-dir', 'url-style'],
+                values: ['config', 'now', 'port', 'output-dir', 'url-style', 'log'],
             );
+            $level = self::logLevel($options['log'] ?? null);
             $now = $options['now'] ?? null;
 
             if (is_string($now)) {
@@ -122,27 +161,40 @@ final class Application
 
             $port = self::port($options['port'] ?? null);
             $overrides = self::overrides($options);
+            $debug[] = 'options: ' . self::describeOptions($options);
         } catch (ForkGenException $error) {
-            fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
+            (new Logger($stderr, $level ?? LogLevel::Report))->error($error->getMessage());
 
             return 2;
         }
 
         try {
-            $config = SiteConfig::fromFile((string) ($options['config'] ?? 'site/config.php'), $overrides);
+            $config = SiteConfig::fromFile(
+                (string) ($options['config'] ?? 'site/config.php'),
+                $overrides,
+                static function (string $line) use (&$debug): void {
+                    $debug[] = $line;
+                },
+            );
         } catch (Throwable $error) {
-            fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
+            (new Logger($stderr, $level ?? LogLevel::Report))->error($error->getMessage());
 
             return 1;
+        }
+
+        // The clock of section 23.3: "[HH:MM:SS] " before every record that is not an error.
+        $logger = new Logger($stderr, $level ?? $config->logLevel, $config->logFiles, true);
+
+        foreach ($debug as $line) {
+            $logger->debug($line);
         }
 
         return (new DevServer(
             $config,
             new TreeWatcher(self::watchedPaths($config)),
+            $logger,
             $port,
             is_string($now) ? $now : null,
-            $stdout,
-            $stderr,
         ))->run();
     }
 
@@ -163,13 +215,18 @@ final class Application
      */
     private function mockups(array $arguments, $stdout, $stderr): int
     {
+        /** @var list<string> $debug records collected until the logger knows its threshold */
+        $debug = [];
+        $level = null;
+
         try {
             $options = $this->options(
                 $arguments,
                 flags: ['check', 'dry-run', 'force'],
-                values: ['config', 'mockups-dir'],
+                values: ['config', 'mockups-dir', 'log'],
             );
 
+            $level = self::logLevel($options['log'] ?? null);
             $check = ($options['check'] ?? false) === true;
             $dryRun = ($options['dry-run'] ?? false) === true;
 
@@ -182,31 +239,42 @@ final class Application
             $overrides = isset($options['mockups-dir']) && is_string($options['mockups-dir'])
                 ? ['mockups_dir' => self::fromWorkingDirectory($options['mockups-dir'])]
                 : [];
+            $debug[] = 'options: ' . self::describeOptions($options);
         } catch (ForkGenException $error) {
-            fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
+            (new Logger($stderr, $level ?? LogLevel::Report))->error($error->getMessage());
 
             return 2;
         }
 
         try {
-            $config = SiteConfig::fromFile((string) ($options['config'] ?? 'site/config.php'), $overrides);
+            $config = SiteConfig::fromFile(
+                (string) ($options['config'] ?? 'site/config.php'),
+                $overrides,
+                static function (string $line) use (&$debug): void {
+                    $debug[] = $line;
+                },
+            );
         } catch (Throwable $error) {
-            fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
+            (new Logger($stderr, $level ?? LogLevel::Report))->error($error->getMessage());
 
             return 1;
+        }
+
+        $logger = new Logger($stderr, $level ?? $config->logLevel, $config->logFiles);
+
+        foreach ($debug as $line) {
+            $logger->debug($line);
         }
 
         $directory = $config->mockupsDir;
 
         if ($directory === null) {
-            fwrite($stderr, self::NAME
-                . ': Mockups directory is not configured: set "mockups_dir" in the config or pass --mockups-dir.'
-                . PHP_EOL);
+            $logger->error('Mockups directory is not configured: set "mockups_dir" in the config or pass --mockups-dir.');
 
             return 2;
         }
 
-        $compiler = new MockupCompiler($config);
+        $compiler = new MockupCompiler($config, $logger);
         $force = ($options['force'] ?? false) === true;
 
         try {
@@ -214,12 +282,12 @@ final class Application
                 ? $compiler->check($directory, $force)
                 : $compiler->compile($directory, $dryRun, $force);
         } catch (Throwable $error) {
-            fwrite($stderr, self::NAME . ': ' . $error->getMessage() . PHP_EOL);
+            $logger->error($error->getMessage());
 
             return 1;
         }
 
-        fwrite($stdout, $report->summary() . PHP_EOL);
+        $logger->records($report->messages());
 
         return $report->hasDifferences() ? 1 : 0;
     }
@@ -233,11 +301,11 @@ final class Application
             self::NAME . ' ' . self::VERSION . ' — static site generator on top of fork-join',
             '',
             'Usage:',
-            '  ' . self::NAME . ' build [--config=site/config.php] [--clean] [--no-incremental]',
+            '  ' . self::NAME . ' build [--config=site/config.php] [--clean] [--no-incremental] [--log=LEVEL]',
             '          [--output-dir=DIR] [--base-path=PATH] [--url-style=STYLE] [--now=ISO-8601]',
-            '  ' . self::NAME . ' serve [--config=site/config.php] [--port=8000] [--output-dir=DIR]',
+            '  ' . self::NAME . ' serve [--config=site/config.php] [--port=8000] [--log=LEVEL] [--output-dir=DIR]',
             '          [--url-style=STYLE] [--now=ISO-8601]',
-            '  ' . self::NAME . ' mockups [--config=site/config.php] [--check] [--dry-run] [--force]',
+            '  ' . self::NAME . ' mockups [--config=site/config.php] [--check] [--dry-run] [--force] [--log=LEVEL]',
             '          [--mockups-dir=DIR]',
             '  ' . self::NAME . ' help',
             '  ' . self::NAME . ' --version',
@@ -259,6 +327,8 @@ final class Application
             '  --base-path=PATH   URL prefix of the site, overrides "base_path" (build only)',
             '  --url-style=STYLE  absolute | relative | file, overrides "url_style" (build and serve)',
             '  --now=VALUE        build moment for reproducible output, e.g. 2026-01-01T00:00:00Z',
+            '  --log=LEVEL        stderr threshold: debug, info, report, short, notice, warning, error',
+            '                     or fail; overrides "log.level" (build, serve and mockups)',
             '  --port=N           port of the development server, 1-65535 (default: 8000, serve only)',
             '  --mockups-dir=DIR  mockups directory, overrides "mockups_dir"; relative to the',
             '                     current directory (mockups only)',
@@ -288,7 +358,7 @@ final class Application
      */
     private function unknown(string $command, $stdout, $stderr): int
     {
-        fwrite($stderr, sprintf('%s: unknown command "%s".', self::NAME, $command) . PHP_EOL);
+        (new Logger($stderr))->error(sprintf('unknown command "%s".', $command));
         $this->help($stdout);
 
         return 2;
@@ -364,6 +434,56 @@ final class Application
         }
 
         return $port;
+    }
+
+    /**
+     * "--log" of docs/spec.md, section 31.3: the stderr threshold of the run. The value is
+     * checked before the config is loaded, so a typo in the option is a CLI error (code 2)
+     * rather than a config error; the option overrides "log.level" and nothing else, so the
+     * log files keep their explicit level lists.
+     *
+     * @throws ForkGenException when the value is not a known level
+     */
+    private static function logLevel(string|bool|null $value): ?LogLevel
+    {
+        if (!is_string($value)) {
+            return null;
+        }
+
+        $level = LogLevel::tryFrom($value);
+
+        if ($level === null) {
+            throw new ForkGenException(sprintf(
+                'Invalid --log value "%s", expected one of: %s.',
+                $value,
+                LogLevel::known(),
+            ));
+        }
+
+        return $level;
+    }
+
+    /**
+     * Options of the run as one debug record of section 31.2: "clean, config=site/config.php".
+     * Sorted by name, so the record does not depend on the order of the command line.
+     *
+     * @param array<string, string|bool> $options
+     */
+    private static function describeOptions(array $options): string
+    {
+        if ($options === []) {
+            return '(none)';
+        }
+
+        ksort($options, SORT_STRING);
+
+        $parts = [];
+
+        foreach ($options as $name => $value) {
+            $parts[] = is_string($value) ? sprintf('%s=%s', $name, $value) : $name;
+        }
+
+        return implode(', ', $parts);
     }
 
     /**

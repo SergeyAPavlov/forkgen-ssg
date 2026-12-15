@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace ForkGen\Tests\Generate;
 
 use ForkGen\Generate\BuildCache;
+use ForkGen\Log\LogLevel;
+use ForkGen\Log\Logger;
 use ForkGen\Tests\Support\TempDirectory;
 use PHPUnit\Framework\TestCase;
 
@@ -167,6 +169,50 @@ final class BuildCacheTest extends TestCase
         $next->save();
 
         self::assertSame($before, (string) file_get_contents($this->cacheFile()));
+    }
+
+    /**
+     * A broken or foreign cache is an empty cache, not an error (section 19.3); with the
+     * logger of section 31.2 the author gets a "warning" record instead of a silent rebuild.
+     */
+    public function testABrokenOrForeignCacheIsAWarningRecord(): void
+    {
+        $cases = [
+            'not json' => ['{broken', 'it is not valid JSON'],
+            'foreign version' => [$this->encode(['version' => 99, 'pages' => []]), 'unknown version'],
+            'no page list' => [$this->encode(['version' => BuildCache::VERSION]), 'it has no page list'],
+        ];
+
+        foreach ($cases as $case => [$contents, $reason]) {
+            $this->write('var/cache.json', $contents);
+
+            $stream = fopen('php://memory', 'w+');
+            self::assertIsResource($stream);
+
+            $cache = BuildCache::load($this->path('var'), new Logger($stream, LogLevel::Debug));
+
+            self::assertNull($cache->key('/'), $case);
+
+            rewind($stream);
+
+            self::assertStringContainsString(
+                sprintf('forkgen: Ignoring cache "%s": %s.', $this->cacheFile(), $reason),
+                (string) stream_get_contents($stream),
+                $case,
+            );
+        }
+    }
+
+    public function testAMissingCacheIsSilent(): void
+    {
+        $stream = fopen('php://memory', 'w+');
+        self::assertIsResource($stream);
+
+        BuildCache::load($this->path('var'), new Logger($stream, LogLevel::Debug));
+
+        rewind($stream);
+
+        self::assertSame('', (string) stream_get_contents($stream));
     }
 
     private function cacheFile(): string

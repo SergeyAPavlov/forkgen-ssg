@@ -7,6 +7,7 @@ namespace ForkGen\Generate;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Content\Mockup;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Log\Logger;
 use ForkGen\Render\TemplateScanner;
 
 /**
@@ -29,10 +30,17 @@ use ForkGen\Render\TemplateScanner;
  * copied as written, and whether a placeholder knows its field depends on the content and
  * the routes, so names are left to the build (section 29.7). A broken placeholder, though,
  * is a typo in the template and fails the check.
+ *
+ * The logger of section 31.2 is optional and only receives "debug" records: which mockup
+ * was parsed into how many regions and which template was written. It plays no part in the
+ * result, so a compiler without a logger is silent.
  */
 final class MockupCompiler
 {
-    public function __construct(private readonly SiteConfig $config) {}
+    public function __construct(
+        private readonly SiteConfig $config,
+        private readonly ?Logger $logger = null,
+    ) {}
 
     /**
      * Writes the templates of the mockups; with "--dry-run" only reports what it would do.
@@ -75,7 +83,7 @@ final class MockupCompiler
             created: $created,
             updated: $updated,
             unchanged: $unchanged,
-            warnings: $warnings,
+            notices: $warnings,
             dryRun: $dryRun,
         );
     }
@@ -145,7 +153,7 @@ final class MockupCompiler
             missing: $missing,
             differs: $differs,
             unexpected: $unexpected,
-            warnings: $warnings,
+            notices: $warnings,
             check: true,
         );
     }
@@ -193,6 +201,8 @@ final class MockupCompiler
             }
 
             $mockup = Mockup::fromFile($file);
+
+            $this->logger?->debug(sprintf('mockup %s: %d region(s)', $file, count($mockup->regions)));
 
             array_push($errors, ...$mockup->errors);
             array_push($warnings, ...$mockup->warnings);
@@ -328,11 +338,50 @@ final class MockupCompiler
      */
     private function refuseStrayFiles(array $mockups, bool $force): void
     {
+        $strays = $this->strayFiles($mockups);
+
         if ($force) {
+            foreach ($strays as $stray) {
+                $this->logger?->warning(sprintf(
+                    'Stray file "%s" in "%s" is kept by --force: no region of "%s" produces it.',
+                    $stray['file'],
+                    $stray['directory'],
+                    $stray['mockup'],
+                ));
+            }
+
             return;
         }
 
         $errors = [];
+
+        foreach ($strays as $stray) {
+            $errors[] = sprintf(
+                'Stray file "%s" in "%s": no region of "%s" produces it (pass --force to write anyway).',
+                $stray['file'],
+                $stray['directory'],
+                $stray['mockup'],
+            );
+        }
+
+        if ($errors !== []) {
+            throw new ForkGenException(implode(PHP_EOL, $errors));
+        }
+    }
+
+    /**
+     * Files of the directories of the mockups that no region produces (section 29.5): a
+     * partial that happens to sit in a directory of the same name is not a template of the
+     * mockup. The compiler never deletes them; without "--force" they stop the run, with it
+     * they are kept and reported as "warning" records of section 31.2.
+     *
+     * @param list<Mockup> $mockups
+     *
+     * @return list<array{file: string, directory: string, mockup: string}>
+     */
+    private function strayFiles(array $mockups): array
+    {
+        $strays = [];
 
         foreach ($mockups as $mockup) {
             $directory = $this->targetDir($mockup);
@@ -343,18 +392,11 @@ final class MockupCompiler
                     continue;
                 }
 
-                $errors[] = sprintf(
-                    'Stray file "%s" in "%s": no region of "%s" produces it (pass --force to write anyway).',
-                    $file,
-                    $directory,
-                    $mockup->name,
-                );
+                $strays[] = ['file' => $file, 'directory' => $directory, 'mockup' => $mockup->name];
             }
         }
 
-        if ($errors !== []) {
-            throw new ForkGenException(implode(PHP_EOL, $errors));
-        }
+        return $strays;
     }
 
     /**
@@ -386,5 +428,7 @@ final class MockupCompiler
         if (@file_put_contents($file, $body) === false) {
             throw new ForkGenException(sprintf('Cannot write template "%s".', $file));
         }
+
+        $this->logger?->debug(sprintf('write %s', $file));
     }
 }

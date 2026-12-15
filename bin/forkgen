@@ -4,6 +4,8 @@
 declare(strict_types=1);
 
 use ForkGen\Console\Application;
+use ForkGen\Log\Logger;
+use ForkGen\Log\LogLevel;
 
 $autoloaders = [
     __DIR__ . '/../vendor/autoload.php', // repository checkout
@@ -21,5 +23,37 @@ if (!class_exists(Application::class)) {
     fwrite(STDERR, 'forkgen: dependencies are not installed, run "composer install" first.' . PHP_EOL);
     exit(1);
 }
+
+// Top handler of docs/spec.md, section 31.2: an unhandled exception or a fatal error is the
+// last record the run can write, level "fail" — the only one above "error", so a threshold
+// below it never hides a crash.
+set_exception_handler(static function (Throwable $error): void {
+    (new Logger(STDERR, LogLevel::Fail))->fail(sprintf(
+        'Unhandled %s: %s in "%s" (line %d).',
+        $error::class,
+        $error->getMessage(),
+        $error->getFile(),
+        $error->getLine(),
+    ));
+
+    exit(1);
+});
+
+register_shutdown_function(static function (): void {
+    $error = error_get_last();
+
+    if ($error === null || ($error['type'] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR)) === 0) {
+        return;
+    }
+
+    (new Logger(STDERR, LogLevel::Fail))->fail(sprintf(
+        'Fatal error: %s in "%s" (line %d).',
+        $error['message'],
+        $error['file'],
+        $error['line'],
+    ));
+
+    exit(1);
+});
 
 exit((new Application())->run($_SERVER['argv']));

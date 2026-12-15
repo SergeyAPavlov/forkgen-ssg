@@ -9,8 +9,8 @@ use ForkGen\Tests\Support\TempDirectory;
 use PHPUnit\Framework\TestCase;
 
 /**
- * CLI of docs/spec.md, section 13: commands, options, the report on stdout, errors on
- * stderr and exit codes 0/1/2.
+ * CLI of docs/spec.md, sections 13 and 31: commands, options, the report on stderr (stdout
+ * carries only "help" and "--version"), the "--log" threshold, and exit codes 0/1/2.
  */
 final class ApplicationTest extends TestCase
 {
@@ -28,9 +28,13 @@ final class ApplicationTest extends TestCase
         [$exitCode, $stdout, $stderr] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
 
         self::assertSame(0, $exitCode, $stderr);
-        self::assertStringContainsString('Built 2 of 2 page(s)', $stdout);
-        self::assertStringContainsString('(forks: 2)', $stdout);
-        self::assertSame('', $stderr);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('Built 2 of 2 page(s)', $stderr);
+        self::assertStringContainsString('(forks: 2)', $stderr);
+        self::assertStringContainsString(
+            'written:' . PHP_EOL . '  / (content)' . PHP_EOL . '  /about/ (content/about)',
+            $stderr,
+        );
         self::assertFileExists($this->path('build/index.html'));
         self::assertFileExists($this->path('build/about/index.html'));
     }
@@ -50,12 +54,13 @@ final class ApplicationTest extends TestCase
     {
         $config = $this->writeSite(broken: true);
 
-        [$exitCode, $stdout] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
+        [$exitCode, $stdout, $stderr] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
 
         self::assertSame(1, $exitCode);
+        self::assertSame('', $stdout);
         self::assertStringContainsString(
-            'failed /broken/ block #2 "body" (content/broken/body.md): Undefined field "body"',
-            $stdout,
+            'forkgen: failed /broken/ block #2 "body" (content/broken/body.md): Undefined field "body"',
+            $stderr,
         );
         self::assertFileDoesNotExist($this->path('build/broken/index.html'));
     }
@@ -105,10 +110,10 @@ final class ApplicationTest extends TestCase
 
     public function testUnknownOptionReturnsTwo(): void
     {
-        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'build', '--verbose']);
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'build', '--silent']);
 
         self::assertSame(2, $exitCode);
-        self::assertStringContainsString('Unknown option "--verbose"', $stderr);
+        self::assertStringContainsString('Unknown option "--silent"', $stderr);
     }
 
     public function testFlagWithAValueReturnsTwo(): void
@@ -195,6 +200,7 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('--check', $stdout);
         self::assertStringContainsString('--dry-run', $stdout);
         self::assertStringContainsString('--force', $stdout);
+        self::assertStringContainsString('--log=LEVEL', $stdout);
     }
 
     public function testVersionReturnsZero(): void
@@ -249,7 +255,8 @@ final class ApplicationTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode, $stderr);
-        self::assertStringContainsString('Built 2 of 2 page(s)', $stdout);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('Built 2 of 2 page(s)', $stderr);
         self::assertFileExists($this->path('alt-build/index.html'));
         self::assertFileDoesNotExist($this->path('build/index.html'));
     }
@@ -356,9 +363,10 @@ final class ApplicationTest extends TestCase
     {
         $config = $this->writeSite(incremental: true);
 
-        [$exitCode, $firstBuild, $stderr] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
+        [$exitCode, $stdout, $firstBuild] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
 
-        self::assertSame(0, $exitCode, $stderr);
+        self::assertSame(0, $exitCode, $firstBuild);
+        self::assertSame('', $stdout);
         self::assertFileExists($this->path('var/cache.json'));
 
         [$exitCode, $stdout, $stderr] = $this->runApplication([
@@ -366,8 +374,9 @@ final class ApplicationTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode, $stderr);
-        self::assertStringContainsString('Built 2 of 2 page(s)', $stdout);
-        self::assertStringNotContainsString('reused', $stdout);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('Built 2 of 2 page(s)', $stderr);
+        self::assertStringNotContainsString('reused', $stderr);
         self::assertFileExists($this->path('var/cache.json'));
         self::assertStringContainsString('reused', $firstBuild);
     }
@@ -383,11 +392,17 @@ final class ApplicationTest extends TestCase
         [$exitCode, $stdout, $stderr] = $this->runApplication(['forkgen', 'mockups', '--config=' . $config]);
 
         self::assertSame(0, $exitCode, $stderr);
-        self::assertSame('', $stderr);
+        self::assertSame('', $stdout);
         self::assertStringContainsString(
             'Compiled 2 region(s) from 1 mockup(s) into "' . $this->path('templates') . '" '
                 . '(created: 2, updated: 0, unchanged: 0).',
-            $stdout,
+            $stderr,
+        );
+        self::assertStringContainsString(
+            'created:' . PHP_EOL
+                . '  ' . $this->path('templates/home/hero.html') . PHP_EOL
+                . '  ' . $this->path('templates/home/posts.html'),
+            $stderr,
         );
         self::assertSame("<h1>{{ title|text }}</h1>\n", (string) file_get_contents($this->path('templates/home/hero.html')));
         self::assertSame("<p>{{ body }}</p>\n", (string) file_get_contents($this->path('templates/home/posts.html')));
@@ -404,11 +419,15 @@ final class ApplicationTest extends TestCase
         ]);
 
         self::assertSame(1, $exitCode, $stderr);
-        self::assertSame('', $stderr);
-        self::assertStringContainsString('1 difference(s).', $stdout);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('1 difference(s).', $stderr);
         self::assertStringContainsString(
-            sprintf('  differs "%s" (region "hero" of "%s")', $this->path('templates/home/hero.html'), $this->path('mockups/home.html')),
-            $stdout,
+            sprintf(
+                'forkgen: differs "%s" (region "hero" of "%s")',
+                $this->path('templates/home/hero.html'),
+                $this->path('mockups/home.html'),
+            ),
+            $stderr,
         );
     }
 
@@ -422,19 +441,21 @@ final class ApplicationTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode, $stderr);
-        self::assertStringContainsString('no differences.', $stdout);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('no differences.', $stderr);
     }
 
     public function testMockupsDryRunPrintsThePlanAndWritesNothing(): void
     {
         $config = $this->writeMockupSite();
 
-        [$exitCode, $stdout] = $this->runApplication([
+        [$exitCode, $stdout, $stderr] = $this->runApplication([
             'forkgen', 'mockups', '--config=' . $config, '--dry-run',
         ]);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString('Would compile 2 region(s) from 1 mockup(s)', $stdout);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('Would compile 2 region(s) from 1 mockup(s)', $stderr);
         self::assertFileDoesNotExist($this->path('templates/home/hero.html'));
     }
 
@@ -487,7 +508,8 @@ final class ApplicationTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode, $stderr);
-        self::assertStringContainsString('Compiled 1 region(s) from 1 mockup(s)', $stdout);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('Compiled 1 region(s) from 1 mockup(s)', $stderr);
         self::assertSame("<h1>A</h1>\n", (string) file_get_contents($this->path('templates/home/hero.html')));
     }
 
@@ -517,6 +539,146 @@ final class ApplicationTest extends TestCase
     }
 
     /**
+     * The threshold of section 31.2: the default "report" hides the "skipped:" block of an
+     * incremental rebuild, "--log=info" brings it back, "--log=short" leaves one line and
+     * "--log=debug" shows the debug records of the run.
+     */
+    public function testTheLogOptionSetsTheThresholdOfTheStream(): void
+    {
+        $config = $this->writeCacheableSite();
+        $this->runApplication(['forkgen', 'build', '--config=' . $config]);
+
+        [$exitCode, $stdout, $stderr] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('Built 0 of 2 page(s) in ', $stderr);
+        self::assertStringContainsString('reused: 2)', $stderr);
+        self::assertStringNotContainsString('(unchanged)', $stderr);
+        self::assertStringNotContainsString('skipped:', $stderr);
+
+        [, , $info] = $this->runApplication(['forkgen', 'build', '--config=' . $config, '--log=info']);
+
+        self::assertStringContainsString('skipped:' . PHP_EOL . '  / (unchanged)', $info);
+
+        [, , $short] = $this->runApplication(['forkgen', 'build', '--config=' . $config, '--log=short']);
+
+        self::assertStringStartsWith('Built 0 of 2 page(s) in ', $short);
+        self::assertStringEndsWith('(forks: 0, reused: 2).' . PHP_EOL, $short);
+        self::assertSame(1, substr_count($short, PHP_EOL), 'a "short" run prints one line');
+
+        [, , $debug] = $this->runApplication(['forkgen', 'build', '--config=' . $config, '--log=debug']);
+
+        self::assertStringContainsString('options: config=' . $config . ', log=debug', $debug);
+        self::assertStringContainsString('config: read "' . $config . '"', $debug);
+        self::assertStringContainsString('page /: unchanged, reused', $debug);
+    }
+
+    public function testInvalidLogValueReturnsTwoBeforeTheConfigIsRead(): void
+    {
+        [$exitCode, , $stderr] = $this->runApplication([
+            'forkgen', 'build', '--log=verbos', '--config=' . $this->path('missing.php'),
+        ]);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString(
+            'Invalid --log value "verbos", expected one of: debug, info, report, short, notice, warning, error, fail.',
+            $stderr,
+        );
+    }
+
+    public function testTheLogOptionIsAcceptedByAllThreeCommandsAndRejectsSillyValues(): void
+    {
+        foreach (['build', 'serve', 'mockups'] as $command) {
+            [$exitCode, , $stderr] = $this->runApplication(['forkgen', $command, '--log=verbos']);
+
+            self::assertSame(2, $exitCode, $command);
+            self::assertStringContainsString('Invalid --log value "verbos"', $stderr, $command);
+
+            [$exitCode, , $stderr] = $this->runApplication(['forkgen', $command, '--log']);
+
+            self::assertSame(2, $exitCode, $command);
+            self::assertStringContainsString('Option "--log" requires a value.', $stderr, $command);
+        }
+    }
+
+    public function testTheThresholdDoesNotChangeTheExitCode(): void
+    {
+        $config = $this->writeSite(broken: true);
+
+        [$exitCode, $stdout, $stderr] = $this->runApplication([
+            'forkgen', 'build', '--config=' . $config, '--log=fail',
+        ]);
+
+        self::assertSame(1, $exitCode);
+        self::assertSame('', $stdout);
+        self::assertSame('', $stderr);
+    }
+
+    public function testTheConfigThresholdIsTheDefaultAndTheOptionOverridesIt(): void
+    {
+        $config = $this->writeSite(extra: ["    'log' => ['level' => 'short'],"]);
+
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertStringStartsWith('Built 2 of 2 page(s) in ', $stderr);
+        self::assertStringNotContainsString('written:', $stderr);
+
+        [, , $stderr] = $this->runApplication([
+            'forkgen', 'build', '--config=' . $config, '--log=report',
+        ]);
+
+        self::assertStringContainsString('written:', $stderr);
+    }
+
+    public function testTheConfigLogFilesGetTheRecordsOfTheirLevels(): void
+    {
+        $config = $this->writeSite(extra: [
+            "    'log' => [",
+            "        'files' => ['var/log/build.log' => ['short', 'error']],",
+            '    ],',
+        ]);
+
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertStringStartsWith('Built 2 of 2 page(s) in ', $stderr);
+
+        $file = $this->path('var/log/build.log');
+
+        self::assertFileExists($file);
+
+        $lines = file($file, FILE_IGNORE_NEW_LINES);
+
+        self::assertIsArray($lines);
+        self::assertCount(1, $lines);
+        self::assertMatchesRegularExpression(
+            '#^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[short\] Built 2 of 2 page\(s\) in #',
+            $lines[0],
+        );
+        self::assertStringNotContainsString('written:', $lines[0]);
+    }
+
+    public function testALogFileInsideTheOutputDirectoryIsAConfigError(): void
+    {
+        $config = $this->writeSite(extra: [
+            "    'log' => [",
+            "        'files' => ['build/build.log' => ['short']],",
+            '    ],',
+        ]);
+
+        [$exitCode, , $stderr] = $this->runApplication(['forkgen', 'build', '--config=' . $config]);
+
+        self::assertSame(1, $exitCode);
+        self::assertStringContainsString(
+            sprintf('Log file "%s" must not be inside output_dir.', $this->path('build/build.log')),
+            $stderr,
+        );
+        self::assertDirectoryDoesNotExist($this->path('build'));
+    }
+
+    /**
      * @return array{int, string, string} exit code, stdout, stderr
      */
     private function runApplication(array $arguments): array
@@ -539,6 +701,7 @@ final class ApplicationTest extends TestCase
         bool $broken = false,
         bool $incremental = false,
         ?string $urlStyle = null,
+        array $extra = [],
     ): string {
         $this->write('templates/page.html', <<<'HTML'
             <h1>{{ title|text }}</h1>
@@ -580,7 +743,40 @@ final class ApplicationTest extends TestCase
             $lines[] = sprintf("    'url_style' => '%s',", $urlStyle);
         }
 
-        return $this->write('config.php', "<?php\n\nreturn [\n" . implode("\n", $lines) . "\n];\n");
+        return $this->write(
+            'config.php',
+            "<?php\n\nreturn [\n" . implode("\n", [...$lines, ...$extra]) . "\n];\n",
+        );
+    }
+
+    /**
+     * Site whose pages read no build moment, so an incremental build reuses them: the
+     * routes of writeSite() without the "now" block, so no page is "uses now".
+     */
+    private function writeCacheableSite(array $extra = []): string
+    {
+        mkdir($this->path('templates'), 0777, true);
+
+        $this->write('routes.yaml', <<<'YAML'
+            routes:
+              - path: /**
+                blocks:
+                  - { name: title }
+                  - { name: body }
+            YAML);
+
+        $this->write('content/title.md', "# Home\n");
+        $this->write('content/body.md', "Welcome\n");
+        $this->write('content/about/title.md', "# About\n");
+        $this->write('content/about/body.md', "About us\n");
+
+        return $this->write('config.php', "<?php\n\nreturn [\n" . implode("\n", [
+            "    'content_dir' => 'content',",
+            "    'templates_dir' => 'templates',",
+            "    'output_dir' => 'build',",
+            "    'incremental' => true,",
+            ...$extra,
+        ]) . "\n];\n");
     }
 
     /**

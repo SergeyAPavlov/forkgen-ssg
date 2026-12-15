@@ -9,6 +9,7 @@ use ForkGen\Console\Application;
 use ForkGen\Exceptions\ForkGenException;
 use ForkGen\Generate\BuildReport;
 use ForkGen\Generate\SiteGenerator;
+use ForkGen\Log\LogLevel;
 use ForkGen\Tests\Support\FixtureDirectory;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -66,7 +67,7 @@ final class SiteBuildTest extends TestCase
         // partial; the feed wraps its item template — 72 in total
         self::assertSame(72, $report->forkCount);
         self::assertSame([], $report->skipped);
-        self::assertSame([], $report->warnings);
+        self::assertSame([], $report->notices);
 
         $home = $this->read('site/build/index.html');
 
@@ -133,7 +134,7 @@ final class SiteBuildTest extends TestCase
         );
         self::assertDirectoryDoesNotExist($this->path('site/build/_drafts'));
         self::assertStringNotContainsString('skipped:', $report->summary());
-        self::assertStringNotContainsString('warnings:', $report->summary());
+        self::assertStringNotContainsString('notices:', $report->summary());
     }
 
     /**
@@ -269,19 +270,19 @@ final class SiteBuildTest extends TestCase
         $config = $this->demoConfig(failing: true);
 
         $report = (new SiteGenerator($config))->build();
-        $summary = $report->summary();
+        $summary = $report->summary(LogLevel::Info);
 
         self::assertTrue($report->hasFailures());
         self::assertSame(19, $report->pageCount);
         self::assertCount(18, $report->written);
         self::assertSame(['/notes/' => BuildReport::SKIP_NO_ROUTE], $report->skipped);
-        self::assertSame(['route "/promo/**" matched nothing'], $report->warnings);
+        self::assertSame(['route "/promo/**" matched nothing'], $report->notices);
         self::assertStringContainsString(
             'failed /broken/ block #2 "body" (content/broken/body.md): Undefined field "body"',
             $summary,
         );
         self::assertStringContainsString('skipped:' . PHP_EOL . '  /notes/ (no route)', $summary);
-        self::assertStringContainsString('warnings:' . PHP_EOL . '  route "/promo/**" matched nothing', $summary);
+        self::assertStringContainsString('notices:' . PHP_EOL . '  route "/promo/**" matched nothing', $summary);
 
         self::assertFileDoesNotExist($this->path('site/build/broken/index.html'));
         self::assertFileExists($this->path('site/build/blog/index.html'));
@@ -747,8 +748,8 @@ final class SiteBuildTest extends TestCase
         [$exitCode, $stdout, $stderr] = $this->runCli('mockups');
 
         self::assertSame(0, $exitCode, $stderr);
-        self::assertSame('', $stderr);
-        self::assertStringContainsString('Compiled 2 region(s) from 1 mockup(s)', $stdout);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('Compiled 2 region(s) from 1 mockup(s)', $stderr);
 
         // the markers and the rest of the mockup are dropped, the body is copied as written
         self::assertSame(
@@ -764,13 +765,46 @@ final class SiteBuildTest extends TestCase
         [$exitCode, $stdout, $stderr] = $this->runCli('mockups', ['--check']);
 
         self::assertSame(0, $exitCode, $stderr);
-        self::assertStringContainsString('no differences.', $stdout);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('no differences.', $stderr);
 
         // the compiler writes into the sources only: the build is the same as before
         $report = (new SiteGenerator($this->config()))->build();
 
         self::assertFalse($report->hasFailures());
         self::assertSame(18, $report->pageCount);
+    }
+
+    /**
+     * Logging of docs/spec.md, section 31: two builds of one tree produce the same files,
+     * the default report of an incremental rebuild is one line plus the errors and notices,
+     * "info" returns the skipped pages and "debug" the records of the run.
+     */
+    public function testAnIncrementalRebuildReportsOneLineUnlessTheThresholdAsksForMore(): void
+    {
+        $this->demoConfig(incremental: true);
+        $this->runCli('build');
+
+        $before = $this->pageHashes();
+
+        [$exitCode, $stdout, $stderr] = $this->runCli('build');
+
+        self::assertSame(0, $exitCode, $stderr);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('Built 0 of 18 page(s)', $stderr);
+        self::assertStringContainsString('reused: 18)', $stderr);
+        self::assertStringNotContainsString('(unchanged)', $stderr);
+        self::assertSame($before, $this->pageHashes());
+
+        [, , $info] = $this->runCli('build', ['--log=info']);
+
+        self::assertStringContainsString('skipped:' . PHP_EOL . '  / (unchanged)', $info);
+        self::assertStringContainsString('  /blog/hello/ (unchanged)', $info);
+
+        [, , $debug] = $this->runCli('build', ['--log=debug']);
+
+        self::assertStringContainsString('page /blog/hello/: unchanged, reused', $debug);
+        self::assertStringContainsString('cache: saved 18 page(s)', $debug);
     }
 
     public function testCliBuildsTheDemoSite(): void
@@ -792,10 +826,38 @@ final class SiteBuildTest extends TestCase
         rewind($stdout);
         rewind($stderr);
 
-        self::assertSame('', (string) stream_get_contents($stderr));
+        self::assertSame('', (string) stream_get_contents($stdout));
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString('Built 18 of 18 page(s)', (string) stream_get_contents($stdout));
+        self::assertStringContainsString('Built 18 of 18 page(s)', (string) stream_get_contents($stderr));
         self::assertFileExists($this->path('site/build/index.html'));
+    }
+
+    /**
+     * SHA-256 of every built page, keyed by its path inside "site/build": a rebuild that
+     * changes nothing must keep every hash.
+     *
+     * @return array<string, string>
+     */
+    private function pageHashes(): array
+    {
+        $hashes = [];
+
+        /** @var SplFileInfo $file */
+        foreach (new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($this->path('site/build'), RecursiveDirectoryIterator::SKIP_DOTS),
+        ) as $file) {
+            if (!$file->isFile()) {
+                continue;
+            }
+
+            $relative = substr($file->getPathname(), strlen($this->path('site/build')) + 1);
+
+            $hashes[str_replace('\\', '/', $relative)] = (string) hash_file('sha256', $file->getPathname());
+        }
+
+        ksort($hashes, SORT_STRING);
+
+        return $hashes;
     }
 
     /**
