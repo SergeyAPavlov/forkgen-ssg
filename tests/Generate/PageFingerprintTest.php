@@ -228,8 +228,8 @@ final class PageFingerprintTest extends TestCase
         self::assertTrue($php['cacheable']);
         self::assertSame($php, $this->fingerprintOf('tags/php'));
         self::assertNotSame($php['key'], $tools['key']);
-        // 9 since the image fields of section 33 are fields of their directory
-        self::assertSame(10, PageFingerprint::VERSION);
+        // 11 since the "children" submenus of section 35 are material of every page
+        self::assertSame(11, PageFingerprint::VERSION);
     }
 
     /**
@@ -483,6 +483,55 @@ final class PageFingerprintTest extends TestCase
     }
 
     /**
+     * A "children" submenu (section 35) repeats the subdirectories of an item and is rendered
+     * on every page, so the fields its item template names are material of every page too:
+     * editing "href.md" of a sub-item rebuilds the site, editing a title it never names keeps
+     * every key. A sub-item joins the candidates when it has the filter field, and a submenu
+     * template is a template of the block.
+     */
+    public function testKeyOfASiteBlockFollowsTheSubmenu(): void
+    {
+        $this->writeChildrenMenuSite();
+
+        $before = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('content/_menu/docs/install/title.md', "# Install again\n");
+
+        self::assertSame($before, $this->fingerprintOf('blog/hello')['key']);
+
+        $this->write('content/_menu/docs/install/href.md', "/install-again/\n");
+
+        self::assertNotSame($before, $this->fingerprintOf('blog/hello')['key']);
+
+        $withHref = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('content/_menu/docs/extra/note.txt', 'A note');
+
+        self::assertSame($withHref, $this->fingerprintOf('blog/hello')['key']);
+
+        $this->write('content/_menu/docs/extra/menu.md', "Extra\n");
+
+        self::assertNotSame($withHref, $this->fingerprintOf('blog/hello')['key']);
+
+        $withItem = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('templates/menu-group.html', '<details><summary>{{ menu|text }}</summary>{{ items }}</details>');
+
+        self::assertNotSame($withItem, $this->fingerprintOf('blog/hello')['key']);
+    }
+
+    /**
+     * A submenu sorted by "dir.mtime" renders the build moment like any repeater (sections
+     * 19.3 and 35): the page is not cacheable.
+     */
+    public function testSubmenuSortedByMtimeIsNotCacheable(): void
+    {
+        $this->writeChildrenMenuSite('dir.mtime');
+
+        self::assertFalse($this->fingerprintOf('blog/hello')['cacheable']);
+    }
+
+    /**
      * The description fields of an image field are ordinary fields of the directory of a
      * route block (section 33.3): editing "alt.md" or "cover-alt.md" rebuilds the page.
      */
@@ -645,6 +694,36 @@ final class PageFingerprintTest extends TestCase
             "routes:\n",
             "blocks:\n  menu:\n    path: \"/[]\"\n    repeat: all\n    where: { field: menu }\n"
                 . "    template: menu-item\n    separator: \"\\n\"\nroutes:\n",
+            $this->read('routes.yaml'),
+        ));
+    }
+
+    /**
+     * Site of the fingerprint tests with a nested menu (section 35): the menu directories
+     * live in the service tree "content/_menu", a group is an item with sub-items, a leaf
+     * links with its "href" field. "$submenuSort" is the sort key of the submenu.
+     */
+    private function writeChildrenMenuSite(string $submenuSort = 'order'): void
+    {
+        $this->writeSite();
+        $this->write('templates/menu-item.html', '{{ children }}');
+        $this->write('templates/menu-link.html', '<a href="{{ href|text }}">{{ menu|text }}</a>');
+        $this->write('templates/menu-group.html', '[{{ menu|text }}:{{ items }}]');
+        $this->write('content/_menu/about/menu.md', "# About\n");
+        $this->write('content/_menu/about/href.md', "/about/\n");
+        $this->write('content/_menu/about/order.md', "1\n");
+        $this->write('content/_menu/docs/menu.md', "Docs\n");
+        $this->write('content/_menu/docs/order.md', "2\n");
+        $this->write('content/_menu/docs/install/menu.md', "Install\n");
+        $this->write('content/_menu/docs/install/href.md', "/install/\n");
+        $this->write('content/_menu/docs/install/order.md', "1\n");
+        $this->write('routes.yaml', str_replace(
+            "routes:\n",
+            "blocks:\n  menu:\n    path: \"/_menu[]\"\n    repeat: all\n    where: { field: menu }\n"
+                . "    template: menu-item\n    separator: \"\\n\"\n"
+                . "    children:\n      template: menu-link\n      wrap: menu-group\n      empty: menu-link\n"
+                . "      where: { field: menu }\n      sort: " . $submenuSort . "\n"
+                . "routes:\n",
             $this->read('routes.yaml'),
         ));
     }

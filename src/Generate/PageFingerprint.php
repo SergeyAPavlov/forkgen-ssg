@@ -47,6 +47,12 @@ use ForkGen\Schema\Schema;
  * editing the field the menu reads rebuilds the whole site — a site block is rendered on
  * every page and the fingerprint does not analyse per-page usage.
  *
+ * A "children" submenu of section 35 repeats the subdirectories of every item, so the
+ * candidates of the submenu enter the material like the candidates of the block itself: the
+ * named fields of a site block, every field of a route block, the value lines of a virtual
+ * directory. Nested submenus recurse; the templates of all levels are the templates of the
+ * block (blockTemplates() walks them).
+ *
  * The "|links" filter of section 30 prints a link only for a value the collection index
  * knows, so the composition of a collection — not only the field file of the page — decides
  * the HTML. Every value printed with the filter adds a "links" line (section 30.6): "in"
@@ -71,17 +77,18 @@ use ForkGen\Schema\Schema;
 final class PageFingerprint
 {
     /**
-     * Version of the material; raising it invalidates every cached key. 10 — the attributes
-     * and the "alt" chain of image fields (section 33.3) and the "children" lines of
-     * "dir.count" (section 8); 9 — the image fields of section 33 (a graphic file is a field
-     * of its directory and enters the material as a field); 8 — the "links" lines of section
-     * 30.6; 7 — the site blocks of section 32; 6 — the spelling of a collection value
-     * (section 26.4: a declared value has no records, so "page.value" needs its own material
-     * line); 5 — the language versions of section 27 (languages, translations, alternates);
-     * 4 — the records of a collection value (section 26.8); 3 — the "env" allowlist values
-     * of section 23.3; 2 — the link addressing of section 22.
+     * Version of the material; raising it invalidates every cached key. 11 — the "children"
+     * submenus of section 35 (their candidates and templates are material of every page);
+     * 10 — the attributes and the "alt" chain of image fields (section 33.3) and the
+     * "children" lines of "dir.count" (section 8); 9 — the image fields of section 33 (a
+     * graphic file is a field of its directory and enters the material as a field); 8 — the
+     * "links" lines of section 30.6; 7 — the site blocks of section 32; 6 — the spelling of a
+     * collection value (section 26.4: a declared value has no records, so "page.value" needs
+     * its own material line); 5 — the language versions of section 27 (languages,
+     * translations, alternates); 4 — the records of a collection value (section 26.8); 3 —
+     * the "env" allowlist values of section 23.3; 2 — the link addressing of section 22.
      */
-    public const VERSION = 10;
+    public const VERSION = 11;
 
     /**
      * Include nesting limit of section 19.2; a cycle stops at the same depth.
@@ -220,9 +227,13 @@ final class PageFingerprint
                 if ($blockCounts) {
                     $this->addChildren($children, $directory);
                 }
+
+                if ($block->children !== null) {
+                    $this->addRouteChildren($lines, $block->children, $directory, $links, $blockCounts, $page->lang, $children);
+                }
             }
 
-            if ($block->repeats && $block->sort === 'dir.mtime') {
+            if (self::blockUsesMtimeSort($block)) {
                 $cacheable = false;
             }
 
@@ -352,15 +363,126 @@ final class PageFingerprint
             if ($counts) {
                 $this->addChildren($children, $item);
             }
+
+            if ($block->children !== null) {
+                $this->addSiteChildren($lines, $page, $block->children, $item, $links, $children);
+            }
         }
 
-        $cacheable = !($block->repeats && $block->sort === 'dir.mtime');
+        $cacheable = !self::blockUsesMtimeSort($block);
 
         foreach (self::blockTemplates($block) as $template) {
             $cacheable = $this->addTemplate($lines, $template) && $cacheable;
         }
 
         return $cacheable;
+    }
+
+    /**
+     * Material of the "children" submenu of a site block (docs/spec.md, section 35): the
+     * submenu repeats the subdirectories of its item, so every candidate of the submenu
+     * contributes the fields the submenu names, its value line and its links — the same
+     * material as the candidates of the block itself. Nested submenus recurse.
+     *
+     * @param list<string>          $lines
+     * @param array<string, true>   $links         field names the page prints with "|links" (section 30.6)
+     * @param array<string, string> $childrenLines relative path => "children" line (section 8)
+     */
+    private function addSiteChildren(
+        array &$lines,
+        Page $page,
+        BlockDefinition $submenu,
+        ContentDirectory $group,
+        array $links,
+        array &$childrenLines,
+    ): void {
+        $relative = SourcePath::resolve($group->relative, $submenu->path);
+        $base = $relative === null ? null : $this->tree->directory($relative);
+
+        if ($base === null) {
+            // The submenu fails at render; nothing to depend on.
+            return;
+        }
+
+        $fields = $this->siteBlockFields($submenu);
+
+        if ($submenu->where !== null) {
+            $fields[] = $submenu->where;
+        }
+
+        if ($submenu->repeats && !str_starts_with($submenu->sort, 'dir.')) {
+            $fields[] = $submenu->sort;
+        }
+
+        $counts = $this->blockUsesDirectoryCount($submenu);
+
+        foreach (Subdirectories::of($this->tree, $base) as $item) {
+            $this->addValue($lines, $item);
+            $this->addNamedFields($lines, $item, $this->withImageAlt($item, $fields), $page->lang);
+            $this->addLinks($lines, $item, $links, $page->lang);
+
+            if ($counts) {
+                $this->addChildren($childrenLines, $item);
+            }
+
+            if ($submenu->children !== null) {
+                $this->addSiteChildren($lines, $page, $submenu->children, $item, $links, $childrenLines);
+            }
+        }
+    }
+
+    /**
+     * Material of the "children" submenu of a route block (docs/spec.md, section 35): a route
+     * block hashes every field of its directories, so every candidate of the submenu
+     * contributes all its fields, its value line and its links. Nested submenus recurse.
+     *
+     * @param list<string>          $lines
+     * @param array<string, true>   $links         field names the page prints with "|links" (section 30.6)
+     * @param array<string, string> $childrenLines relative path => "children" line (section 8)
+     */
+    private function addRouteChildren(
+        array &$lines,
+        BlockDefinition $submenu,
+        ContentDirectory $group,
+        array $links,
+        bool $counts,
+        ?string $language,
+        array &$childrenLines,
+    ): void {
+        $relative = SourcePath::resolve($group->relative, $submenu->path);
+        $base = $relative === null ? null : $this->tree->directory($relative);
+
+        if ($base === null) {
+            // The submenu fails at render; nothing to depend on.
+            return;
+        }
+
+        foreach (Subdirectories::of($this->tree, $base) as $item) {
+            $this->addFields($lines, $item, $language);
+            $this->addLinks($lines, $item, $links, $language);
+            $this->addValue($lines, $item);
+
+            if ($counts) {
+                $this->addChildren($childrenLines, $item);
+            }
+
+            if ($submenu->children !== null) {
+                $this->addRouteChildren($lines, $submenu->children, $item, $links, $counts, $language, $childrenLines);
+            }
+        }
+    }
+
+    /**
+     * Whether the block or one of its "children" submenus (section 35) sorts by "dir.mtime":
+     * such a page renders the build moment and cannot be cached by content (section 19.3).
+     */
+    private static function blockUsesMtimeSort(BlockDefinition $block): bool
+    {
+        if ($block->repeats && $block->sort === 'dir.mtime') {
+            return true;
+        }
+
+        return $block->children !== null && self::blockUsesMtimeSort($block->children);
     }
 
     /**
@@ -502,7 +624,8 @@ final class PageFingerprint
      * bare names of its item template. An include inside that template renders in the scope
      * of the page directory (section 19.2), so its names belong to the page material, not
      * to the item; names with a dot are built-ins ("dir.url", "item.index", "page.index",
-     * "block.menu"), "now" is the build moment.
+     * "block.menu"), "now" is the build moment, and "children" of a block that declares a
+     * submenu (section 35) is the HTML of that submenu, never a field of the item.
      *
      * @return list<string>
      */
@@ -530,6 +653,10 @@ final class PageFingerprint
             $name = $placeholder[0];
 
             if ($name === 'now' || str_contains($name, '.')) {
+                continue;
+            }
+
+            if ($name === 'children' && $block->children !== null) {
                 continue;
             }
 
@@ -804,8 +931,8 @@ final class PageFingerprint
     }
 
     /**
-     * Template names of a block: the item template, the wrapper and the empty state. A
-     * field block has no template.
+     * Template names of a block: the item template, the wrapper and the empty state, and the
+     * same three of every "children" submenu (section 35). A field block has no template.
      *
      * @return list<string>
      */
@@ -817,6 +944,10 @@ final class PageFingerprint
             if ($name !== null) {
                 $names[] = $name;
             }
+        }
+
+        if ($block->children !== null) {
+            $names = [...$names, ...self::blockTemplates($block->children)];
         }
 
         return $names;

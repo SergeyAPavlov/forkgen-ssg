@@ -5,6 +5,37 @@ All notable changes to ForkGen are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Nested menus (`docs/spec.md`, section 35): a repeater takes the key `children` — a submenu
+  rendered below every item and handed to the item template as `{{ children }}` (ready HTML,
+  like `{{ items }}` of a wrapper; `|text` strips its tags, `|links` refuses it). The submenu is
+  a repeater of its own with the keys of a site block (`path`, `repeat`, `sort`, `order`,
+  `template`, `wrap`, `empty`, `separator`, `where`), allowed in a site block and in a route
+  block and nesting recursively; `name`, `collection` and `repeat: page` are unavailable and
+  `children.template` is required (as is `template` of the block itself). Its base is the
+  directory of the item — `children.path` with `[]` moves it below the item — and its page
+  directory is the item: `wrap` and `empty` read the fields of the item (`{{ menu }}`,
+  `{{ href }}`), the item template of the submenu reads the sub-item, and an `include` sees the
+  item. Schema diagnostics keep the name of the block the author wrote and name the options
+  `children.<key>`; a failure of a submenu is reported under the outer block.
+- A group and a link are told apart by data, not by conditions: an empty submenu renders
+  `empty` (one link with the fields of the item), a non-empty one renders `wrap` (a group with
+  `items`). The recipe "item template `{{ children }}`, submenu `empty: menu-link`, `wrap:
+  menu-group`" builds a nested navigation of any declared depth; `tests/Fixtures/menu` is a
+  three-level menu over the service tree `content/_menu/` (`menu.md` label, `href.md` link,
+  `order.md` position).
+
+### Changed
+
+- The incremental fingerprint is version 11 (section 19.3): the `children` submenus add the
+  candidate directories of every level and their templates to the material of every page,
+  recursively; `sort: dir.mtime` on any level makes a page uncacheable, and the `children`
+  placeholder of an item template is not a field of the item.
+- Spec §5.1, §5.5, §7.3, §12.3, §19.3 and §32 describe the new key; the demo site stays flat.
+
 ## [1.8.0] - 2026-12-16
 
 ### Added

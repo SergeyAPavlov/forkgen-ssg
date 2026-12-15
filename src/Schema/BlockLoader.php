@@ -21,7 +21,7 @@ final class BlockLoader
 {
     private const BLOCK_KEYS = [
         'name', 'path', 'template', 'repeat', 'sort', 'order', 'wrap', 'empty', 'separator',
-        'collection', 'where',
+        'collection', 'where', 'children',
     ];
 
     /**
@@ -30,9 +30,20 @@ final class BlockLoader
      */
     private const SITE_BLOCK_KEYS = [
         'path', 'template', 'repeat', 'sort', 'order', 'wrap', 'empty', 'separator', 'where',
+        'children',
     ];
 
-    private const REPEATER_KEYS = ['sort', 'order', 'wrap', 'empty', 'separator', 'where'];
+    private const REPEATER_KEYS = ['sort', 'order', 'wrap', 'empty', 'separator', 'where', 'children'];
+
+    /**
+     * Keys of a "children" submenu (docs/spec.md, section 35): the keys of a site block
+     * without "collection" and without "repeat: page" — a submenu repeats the subdirectories
+     * of an item and has no route of its own. "template" is required; "children" nests.
+     */
+    private const CHILDREN_KEYS = [
+        'path', 'template', 'repeat', 'sort', 'order', 'wrap', 'empty', 'separator', 'where',
+        'children',
+    ];
 
     private const RESERVED_NAMES = ['site', 'dir', 'env', 'now', 'item', 'page', 'block'];
 
@@ -225,6 +236,10 @@ final class BlockLoader
      * site block: the messages say "Site block ..." and the keys that need a route
      * ("collection", "repeat: page") are unavailable.
      *
+     * "$submenu" builds a "children" block of section 35: the name and the diagnostics stay
+     * those of the block it belongs to, the option names carry the prefix "children." and the
+     * keys that need a route ("collection", "repeat: page") are unavailable as well.
+     *
      * @param array<mixed>              $data
      * @param array<string, Collection> $collections
      * @param list<string>              $errors
@@ -236,10 +251,26 @@ final class BlockLoader
         ?string $routePath,
         array $collections,
         array &$errors,
+        string $prefix = '',
+        bool $submenu = false,
     ): BlockDefinition {
-        [$path, $isList] = $this->blockPath($data['path'] ?? null, $display, $routePath, $errors);
+        [$path, $isList] = $this->blockPath($data['path'] ?? null, $display, $routePath, $errors, $prefix);
 
-        $collection = $routePath !== null && array_key_exists('collection', $data)
+        if ($submenu) {
+            if (array_key_exists('path', $data) && !$isList) {
+                $errors[] = sprintf(
+                    '%s: %s requires a list path ("[]").',
+                    self::subject($display, $routePath),
+                    self::option($prefix, 'path'),
+                );
+            }
+
+            // A submenu repeats the subdirectories of its base without "[]": the path names
+            // the directory below the item, the items are the directories of that directory.
+            $isList = true;
+        }
+
+        $collection = $routePath !== null && !$submenu && array_key_exists('collection', $data)
             ? $this->blockCollection($data['collection'], $display, $routePath, $collections, $errors)
             : null;
 
@@ -251,16 +282,18 @@ final class BlockLoader
             );
         }
 
-        $template = array_key_exists('template', $data)
-            ? $this->templateName($data['template'], 'template', $display, $routePath, $errors)
+        // A submenu always has an item template: its HTML becomes the placeholder "children"
+        // of the item template of the block, and a field block has no name of its own.
+        $template = array_key_exists('template', $data) || $submenu
+            ? $this->templateName($data['template'] ?? null, $prefix . 'template', $display, $routePath, $errors)
             : null;
 
         $wrap = array_key_exists('wrap', $data)
-            ? $this->templateName($data['wrap'], 'wrap', $display, $routePath, $errors)
+            ? $this->templateName($data['wrap'], $prefix . 'wrap', $display, $routePath, $errors)
             : null;
 
         $empty = array_key_exists('empty', $data)
-            ? $this->templateName($data['empty'], 'empty', $display, $routePath, $errors)
+            ? $this->templateName($data['empty'], $prefix . 'empty', $display, $routePath, $errors)
             : null;
 
         [$repeats, $range, $paginated] = $this->repeat(
@@ -269,7 +302,17 @@ final class BlockLoader
             $display,
             $routePath,
             $errors,
+            $prefix,
         );
+
+        if ($submenu && $paginated) {
+            $errors[] = sprintf(
+                '%s: "repeat: page" is not available in a children block (it repeats the subdirectories of its items).',
+                self::subject($display, $routePath),
+            );
+
+            $paginated = false;
+        }
 
         if ($routePath === null && $paginated) {
             $errors[] = sprintf(
@@ -291,15 +334,15 @@ final class BlockLoader
         }
 
         $sort = array_key_exists('sort', $data)
-            ? $this->sortKey($data['sort'], $display, $routePath, $errors)
+            ? $this->sortKey($data['sort'], $display, $routePath, $errors, $prefix)
             : 'dir.name';
 
         $order = array_key_exists('order', $data)
-            ? $this->order($data['order'], $display, $routePath, $errors)
+            ? $this->order($data['order'], $display, $routePath, $errors, $prefix)
             : 'asc';
 
         $where = array_key_exists('where', $data)
-            ? $this->whereField($data['where'], $display, $routePath, $errors)
+            ? $this->whereField($data['where'], $display, $routePath, $errors, $prefix)
             : null;
 
         $separator = "\n";
@@ -309,8 +352,9 @@ final class BlockLoader
                 $separator = $data['separator'];
             } else {
                 $errors[] = sprintf(
-                    '%s: "separator" must be a string.',
+                    '%s: %s must be a string.',
                     self::subject($display, $routePath),
+                    self::option($prefix, 'separator'),
                 );
             }
         }
@@ -325,6 +369,19 @@ final class BlockLoader
                     );
                 }
             }
+        }
+
+        $children = array_key_exists('children', $data)
+            ? $this->childrenBlock($data['children'], $name, $display, $routePath, $errors)
+            : null;
+
+        // The submenu HTML becomes the placeholder "children" of the item template: a block
+        // without "template" renders a field and has nowhere to put it.
+        if ($children !== null && !$submenu && !array_key_exists('template', $data)) {
+            $errors[] = sprintf(
+                '%s: "children" requires "template".',
+                self::subject($display, $routePath),
+            );
         }
 
         return new BlockDefinition(
@@ -342,7 +399,46 @@ final class BlockLoader
             paginated: $paginated,
             collection: $collection,
             where: $where,
+            children: $children,
         );
+    }
+
+    /**
+     * "children" of a block (docs/spec.md, section 35): the submenu rendered below every item
+     * of the repeater, based at the directory of the item. It has the keys of a site block
+     * ("collection" and "repeat: page" are unavailable) and keeps the name of the block it
+     * belongs to, so schema and render diagnostics point at the block the author wrote.
+     *
+     * @param list<string> $errors
+     */
+    private function childrenBlock(mixed $value, string $name, string $display, ?string $routePath, array &$errors): ?BlockDefinition
+    {
+        if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+            $errors[] = sprintf('%s: "children" must be a map.', self::subject($display, $routePath));
+
+            return null;
+        }
+
+        foreach (array_keys($value) as $key) {
+            if (!in_array($key, self::CHILDREN_KEYS, true)) {
+                $errors[] = sprintf(
+                    'Unknown key "%s" in "children" of %s.',
+                    (string) $key,
+                    self::label($display, $routePath),
+                );
+            }
+        }
+
+        return $this->definition($value, $name, $display, $routePath, [], $errors, 'children.', true);
+    }
+
+    /**
+     * Name of an option of a block in a diagnostic: "\"sort\"", or "\"children.sort\"" inside
+     * the submenu of section 35.
+     */
+    private static function option(string $prefix, string $key): string
+    {
+        return sprintf('"%s%s"', $prefix, $key);
     }
 
     /**
@@ -353,12 +449,13 @@ final class BlockLoader
      *
      * @param list<string> $errors
      */
-    private function whereField(mixed $value, string $display, ?string $routePath, array &$errors): ?string
+    private function whereField(mixed $value, string $display, ?string $routePath, array &$errors, string $prefix = ''): ?string
     {
         if (!is_array($value) || $value === [] || array_is_list($value)) {
             $errors[] = sprintf(
-                '%s: "where" must be a map with a single "field" key.',
+                '%s: %s must be a map with a single "field" key.',
                 self::subject($display, $routePath),
+                self::option($prefix, 'where'),
             );
 
             return null;
@@ -367,8 +464,9 @@ final class BlockLoader
         foreach (array_keys($value) as $key) {
             if ($key !== 'field') {
                 $errors[] = sprintf(
-                    'Unknown key "%s" in "where" of %s.',
+                    'Unknown key "%s" in %s of %s.',
                     (string) $key,
+                    self::option($prefix, 'where'),
                     self::label($display, $routePath),
                 );
             }
@@ -378,8 +476,9 @@ final class BlockLoader
 
         if (!is_string($field) || trim($field) === '') {
             $errors[] = sprintf(
-                '%s: "where.field" must be a non-empty string.',
+                '%s: %s must be a non-empty string.',
                 self::subject($display, $routePath),
+                self::option($prefix, 'where.field'),
             );
 
             return null;
@@ -427,7 +526,7 @@ final class BlockLoader
      * @return array{0: bool, 1: array{0: int, 1: int}|null, 2: bool}
      *         repeats flag, the 1-based range and the "repeat: page" flag
      */
-    private function repeat(mixed $value, bool $isList, string $display, ?string $routePath, array &$errors): array
+    private function repeat(mixed $value, bool $isList, string $display, ?string $routePath, array &$errors, string $prefix = ''): array
     {
         if ($value === null) {
             return [$isList, null, false];
@@ -435,8 +534,9 @@ final class BlockLoader
 
         if (!is_string($value)) {
             $errors[] = sprintf(
-                '%s: "repeat" must be a string.',
+                '%s: %s must be a string.',
                 self::subject($display, $routePath),
+                self::option($prefix, 'repeat'),
             );
 
             return [$isList, null, false];
@@ -445,8 +545,9 @@ final class BlockLoader
         if ($value === 'all') {
             if (!$isList) {
                 $errors[] = sprintf(
-                    '%s: "repeat" requires a list path ("[]").',
+                    '%s: %s requires a list path ("[]").',
                     self::subject($display, $routePath),
+                    self::option($prefix, 'repeat'),
                 );
             }
 
@@ -456,8 +557,9 @@ final class BlockLoader
         if ($value === 'page') {
             if (!$isList) {
                 $errors[] = sprintf(
-                    '%s: "repeat" requires a list path ("[]").',
+                    '%s: %s requires a list path ("[]").',
                     self::subject($display, $routePath),
+                    self::option($prefix, 'repeat'),
                 );
             }
 
@@ -467,8 +569,9 @@ final class BlockLoader
         if (preg_match('/^range\[([1-9]\d*):([1-9]\d*)\]$/', $value, $matches) === 1) {
             if (!$isList) {
                 $errors[] = sprintf(
-                    '%s: "repeat" requires a list path ("[]").',
+                    '%s: %s requires a list path ("[]").',
                     self::subject($display, $routePath),
+                    self::option($prefix, 'repeat'),
                 );
             }
 
@@ -476,8 +579,9 @@ final class BlockLoader
         }
 
         $errors[] = sprintf(
-            '%s: invalid repeat "%s", expected "all", "range[start:end]" or "page".',
+            '%s: invalid %s "%s", expected "all", "range[start:end]" or "page".',
             self::subject($display, $routePath),
+            $prefix === '' ? 'repeat' : $prefix . 'repeat',
             $value,
         );
 
@@ -487,12 +591,13 @@ final class BlockLoader
     /**
      * @param list<string> $errors
      */
-    private function sortKey(mixed $value, string $display, ?string $routePath, array &$errors): string
+    private function sortKey(mixed $value, string $display, ?string $routePath, array &$errors, string $prefix = ''): string
     {
         if (!is_string($value) || trim($value) === '') {
             $errors[] = sprintf(
-                '%s: "sort" must be a non-empty string.',
+                '%s: %s must be a non-empty string.',
                 self::subject($display, $routePath),
+                self::option($prefix, 'sort'),
             );
 
             return 'dir.name';
@@ -520,15 +625,16 @@ final class BlockLoader
     /**
      * @param list<string> $errors
      */
-    private function order(mixed $value, string $display, ?string $routePath, array &$errors): string
+    private function order(mixed $value, string $display, ?string $routePath, array &$errors, string $prefix = ''): string
     {
         if ($value === 'asc' || $value === 'desc') {
             return $value;
         }
 
         $errors[] = sprintf(
-            '%s: invalid order "%s", expected "asc" or "desc".',
+            '%s: invalid %s "%s", expected "asc" or "desc".',
             self::subject($display, $routePath),
+            $prefix === '' ? 'order' : $prefix . 'order',
             is_scalar($value) ? (string) $value : gettype($value),
         );
 
@@ -611,7 +717,7 @@ final class BlockLoader
      *
      * @return array{0: string, 1: bool} normalized path and whether it is a list ("[]")
      */
-    private function blockPath(mixed $value, string $display, ?string $routePath, array &$errors): array
+    private function blockPath(mixed $value, string $display, ?string $routePath, array &$errors, string $prefix = ''): array
     {
         if ($value === null) {
             return ['', false];
@@ -619,8 +725,9 @@ final class BlockLoader
 
         if (!is_string($value)) {
             $errors[] = sprintf(
-                '%s: "path" must be a string.',
+                '%s: %s must be a string.',
                 self::subject($display, $routePath),
+                self::option($prefix, 'path'),
             );
 
             return ['', false];

@@ -1,0 +1,37 @@
+vars:
+  title: Menu
+
+# Nested menu (docs/spec.md, section 35): the menu lives in the service tree content/_menu
+# and never becomes pages. An item is a directory with "menu.md" (its label), "order.md" (its
+# place) and, for a link, "href.md" (its URL). A directory with sub-items is a group: its
+# item template prints "{{ children }}", an empty submenu renders "menu-link" (a single link)
+# and a non-empty one renders "menu-group" (a <details> group). Every level declares its own
+# submenu, so the depth of the menu is the depth of this nesting.
+blocks:
+  menu:
+    path: "/_menu[]"
+    repeat: all
+    where: { field: menu }
+    sort: order
+    template: menu-item
+    wrap: site-menu
+    separator: "\n"
+    children:
+      template: menu-item
+      where: { field: menu }
+      sort: order
+      wrap: menu-group
+      empty: menu-link
+      separator: "\n"
+      children:
+        template: menu-link
+        wrap: menu-group
+        empty: menu-link
+        where: { field: menu }
+        sort: order
+        separator: "\n"
+
+routes:
+  - path: /**
+    blocks:
+      - { name: main, template: page }

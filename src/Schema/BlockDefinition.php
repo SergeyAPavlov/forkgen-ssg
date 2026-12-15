@@ -17,6 +17,12 @@ namespace ForkGen\Schema;
  * "where" is the field name of the filter of section 32: a repeater keeps only the items
  * whose directory has that field with a non-empty value. The same definition type
  * describes a route block and a site block (the top-level "blocks" map of routes.yaml).
+ *
+ * "children" is the submenu of a repeater (section 35): a block of its own, based at the
+ * directory of the item and rendered below every item into the placeholder "children" of
+ * the item template. It keeps the name of the block it belongs to, so every diagnostic
+ * points at the block the author wrote, and it has no "collection" and no "repeat: page"
+ * (a submenu has no route and repeats the subdirectories of an item).
  */
 final class BlockDefinition
 {
@@ -31,6 +37,8 @@ final class BlockDefinition
      * @param string|null                $collection name of the collection whose records are the
      *                                               items; mutually exclusive with the path
      * @param string|null                $where    field name of the "where" filter (section 32)
+     * @param self|null                  $children submenu of a repeater (section 35); its name
+     *                                              is the name of this block
      */
     public function __construct(
         public readonly string $name,
@@ -47,5 +55,6 @@ final class BlockDefinition
         public readonly bool $paginated = false,
         public readonly ?string $collection = null,
         public readonly ?string $where = null,
+        public readonly ?self $children = null,
     ) {}
 }

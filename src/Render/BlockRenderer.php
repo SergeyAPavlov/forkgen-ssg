@@ -26,6 +26,13 @@ use SergeyAPavlov\PhpForkJoin\Result\ForkKey;
  * of the current pagination page, and renders every item with its own scope; the fragments
  * are joined by "separator" and wrapped by "wrap", or replaced by "empty" for an empty list.
  *
+ * A repeater with "children" renders a submenu below every item (docs/spec.md, section 35):
+ * the submenu is a repeater of its own, based at the item directory, whose HTML is available
+ * to the item template as "{{ children }}". Inside the submenu the page directory is the
+ * item, so its "wrap" and "empty" templates read the fields of the group ("{{ menu }}",
+ * "{{ href }}") while its item template reads the fields of the sub-item. Errors of a
+ * submenu are reported under the block that declares it.
+ *
  * Failures never escape as plain messages: every error becomes a BlockRenderException
  * carrying the block number, the block name, the item path, the include chain and the
  * source, so the build report points at the broken block (section 12.2).
@@ -163,16 +170,24 @@ final class BlockRenderer
         }
     }
 
+    /**
+     * "$base" is the directory the list repeats and "$context" the directory its "wrap" and
+     * "empty" templates read: both are null for the block itself (the source directory of the
+     * block and the page directory) and are the item directory of a "children" submenu
+     * (docs/spec.md, section 35).
+     */
     private function renderRepeater(
         ?Route $route,
         BlockDefinition $block,
         Page $page,
         int $number,
         ?ForkKey $fork,
+        ?ContentDirectory $base = null,
+        ?ContentDirectory $context = null,
     ): string {
-        $pageDirectory = $this->pageDirectory($page);
+        $pageDirectory = $context ?? $this->pageDirectory($page);
         $items = $block->collection === null
-            ? Subdirectories::of($this->tree, $this->directory($route, $block, $page))
+            ? Subdirectories::of($this->tree, $base ?? $this->directory($route, $block, $page))
             : $this->collectionRecords($this->requireRoute($route, $block), $block, $page);
         $items = $this->filter($items, $block, $pageDirectory, $page, $number);
         $items = $this->sort($items, $block, $pageDirectory, $number, $page->lang);
@@ -199,10 +214,21 @@ final class BlockRenderer
 
         foreach ($items as $position => $item) {
             $scope = self::scope($item, $pageDirectory, $page, $position + 1, $count);
+            $extra = $block->children === null ? [] : [
+                'children' => $this->renderRepeater(
+                    $route,
+                    $block->children,
+                    $page,
+                    $number,
+                    $fork,
+                    $this->directoryBelow($route, $block->children, $item->relative),
+                    $item,
+                ),
+            ];
 
             $fragments[] = $block->template === null
                 ? $this->itemField($block, $item, $scope, $number)
-                : $this->template($block->template, $scope, $number, $block, $item->path(), fork: $fork);
+                : $this->template($block->template, $scope, $number, $block, $item->path(), extra: $extra, fork: $fork);
         }
 
         $joined = implode($block->separator, $fragments);
@@ -514,7 +540,16 @@ final class BlockRenderer
 
     private function directory(?Route $route, BlockDefinition $block, Page $page): ContentDirectory
     {
-        $relative = SourcePath::resolve($page->data, $block->path);
+        return $this->directoryBelow($route, $block, $page->data);
+    }
+
+    /**
+     * Directory a block reads below the given relative directory: the page directory for a
+     * block, the item directory for a "children" submenu (docs/spec.md, sections 5.3 and 35).
+     */
+    private function directoryBelow(?Route $route, BlockDefinition $block, string $base): ContentDirectory
+    {
+        $relative = SourcePath::resolve($base, $block->path);
 
         if ($relative === null) {
             throw new ForkGenException($route === null

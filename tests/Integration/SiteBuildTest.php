@@ -989,6 +989,59 @@ final class SiteBuildTest extends TestCase
     }
 
     /**
+     * The nested menu fixture (docs/spec.md, section 35): the menu lives in the service tree
+     * "content/_menu", a group wraps its sub-items in a <details>, a leaf is a single link
+     * and every level has its own order. The directory "_menu/docs/draft" has no "menu" field
+     * and stays out of the menu; editing the label of a sub-item rebuilds every page, editing
+     * a file the menu never reads rebuilds nothing.
+     */
+    public function testMenuFixtureBuildsNestedGroupsInTheOrderOfTheMenuFiles(): void
+    {
+        $this->copyFixture('menu', $this->path('site'));
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertFalse($report->hasFailures(), implode("\n", $report->failures));
+        self::assertSame(['/', '/about/', '/blog/', '/blog/hello/'], $report->written);
+
+        $nav = '<nav class="menu">'
+            . '<a href="/">Главная</a>' . "\n"
+            . '<details><summary>Блог</summary>'
+            . '<a href="/blog/">Fork-join</a>' . "\n"
+            . '<a href="/blog/hello/">Привет</a>'
+            . '</details>' . "\n"
+            . '<a href="/about/">О проекте</a>' . "\n"
+            . '<details><summary>Документация</summary>'
+            . '<details><summary>Руководство</summary><a href="/about/">Установка</a></details>'
+            . '</details>'
+            . '</nav>';
+
+        $home = $this->read('site/build/index.html');
+
+        self::assertStringContainsString($nav, $home);
+        self::assertStringContainsString($nav, $this->read('site/build/blog/hello/index.html'));
+        self::assertStringNotContainsString('Черновик', $home);
+
+        $this->write('site/content/_menu/blog/hello/menu.md', "Привет, блог\n");
+
+        $edited = (new SiteGenerator($this->config()))->build();
+
+        self::assertCount(4, $edited->written);
+        self::assertSame(0, $edited->reused);
+        self::assertStringContainsString(
+            '<a href="/blog/hello/">Привет, блог</a>',
+            $this->read('site/build/about/index.html'),
+        );
+
+        $this->write('site/content/_menu/docs/draft/note.txt', "Заметка\n");
+
+        $noop = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame([], $noop->written);
+        self::assertSame(4, $noop->reused);
+    }
+
+    /**
      * SHA-256 of every built page, keyed by its path inside "site/build": a rebuild that
      * changes nothing must keep every hash.
      *
