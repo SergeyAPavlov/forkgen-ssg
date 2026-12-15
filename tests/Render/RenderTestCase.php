@@ -223,7 +223,12 @@ abstract class RenderTestCase extends TestCase
         $this->config = SiteConfig::fromFile($this->path('site/config.php'));
         $this->schema = (new SchemaLoader($this->config))->load();
         $this->tree = (new SiteTreeLoader($this->config))->load($this->schema);
-        $this->resolver = new FieldResolver($this->config, $this->schema, '2026-01-15T00:00:00Z');
+        $this->resolver = new FieldResolver(
+            $this->config,
+            $this->schema,
+            '2026-01-15T00:00:00Z',
+            collections: $this->tree->collections,
+        );
     }
 
     private function path(string $relative): string

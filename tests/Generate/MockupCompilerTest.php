@@ -415,6 +415,25 @@ final class MockupCompilerTest extends TestCase
         $this->compiler()->check($this->path('site/mockups'));
     }
 
+    /**
+     * The "|links" filter takes no arguments either, so a mockup with "links(tags)" is a broken
+     * placeholder, not a filter with a collection to pick (docs/spec.md, section 30.2).
+     */
+    public function testCheckRejectsALinksFilterWithAnArgument(): void
+    {
+        $this->mockupsDir();
+        $this->write('site/mockups/home.html', "<!-- #region hero -->\n<p>{{ tags|links(tags) }}</p>\n<!-- #endregion hero -->\n");
+        $this->compiler()->compile($this->path('site/mockups'));
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf(
+            'Invalid placeholder "{{ tags|links(tags) }}" in "%s".',
+            $this->path('site/templates/home/hero.html'),
+        ));
+
+        $this->compiler()->check($this->path('site/mockups'));
+    }
+
     public function testCheckRejectsAnUnclosedPlaceholder(): void
     {
         $this->mockupsDir();
@@ -436,6 +455,7 @@ final class MockupCompilerTest extends TestCase
         $this->write('site/mockups/home.html', implode("\n", [
             '<!-- #region hero -->',
             '<p>{{ title|text }}</p>',
+            '<p>{{ tags|links }}</p>',
             '{{ include "partials/nav" }}',
             '<!-- #endregion hero -->',
         ]));

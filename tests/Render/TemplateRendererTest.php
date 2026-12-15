@@ -44,6 +44,86 @@ final class TemplateRendererTest extends RenderTestCase
         );
     }
 
+    /**
+     * "|links" prints the values of a value field as links to the pages of their collection
+     * (docs/spec.md, section 30): one parser for "/tags/" and the filter, and the name of the
+     * index, so "blog/b" prints the "PHP" of "blog/a" for its own "php".
+     */
+    public function testLinksFilterPrintsTheValuesOfACollection(): void
+    {
+        $this->writeField('blog/a', 'title.md', 'Hello');
+        $this->writeField('blog/a', 'tags.md', "PHP, tools\n");
+        $this->writeField('blog/b', 'tags.md', "php\n");
+        $this->writeRoutes(<<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /**
+                blocks:
+                  - { name: body }
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML);
+        $this->writeTemplate('post-item', '<p>{{ tags|links }}</p>');
+        $renderer = $this->templateRenderer();
+
+        self::assertSame(
+            '<p><a href="/tags/php/">PHP</a>, <a href="/tags/tools/">tools</a></p>',
+            $renderer->render('post-item', $this->scope('blog/a')),
+        );
+        self::assertSame(
+            '<p><a href="/tags/php/">PHP</a></p>',
+            $renderer->render('post-item', $this->scope('blog/b')),
+        );
+    }
+
+    /**
+     * "items" and "count" of a wrapper are extra values, not fields: "|links" refuses them
+     * like a built-in value, "|text" still works (docs/spec.md, sections 7.3 and 30.5).
+     */
+    public function testLinksFilterIsRefusedForAnExtraValue(): void
+    {
+        $this->writeField('blog/hello', 'title.md', 'Hello');
+        $this->writeTemplate('wrapper', '{{ items|links }}');
+        $renderer = $this->templateRenderer();
+        $scope = $this->scope('blog/hello');
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'The filter "links" is not available for built-in value "items".',
+        );
+
+        $renderer->render('wrapper', $scope, ['items' => '<li>Hello</li>', 'count' => '1']);
+    }
+
+    /**
+     * A filter takes no arguments and does not combine with another filter: "links(tags)",
+     * "links:tags" and "links|text" are invalid placeholders, not a filter with a collection
+     * to pick (docs/spec.md, section 30.2).
+     */
+    public function testLinksFilterWithAnArgumentIsInvalid(): void
+    {
+        $this->writeField('blog/hello', 'title.md', 'Hello');
+
+        foreach (['{{ tags|links(tags) }}', '{{ tags|links:tags }}', '{{ tags|links|text }}'] as $placeholder) {
+            $this->writeTemplate('post-item', $placeholder);
+
+            try {
+                $this->templateRenderer()->render('post-item', $this->scope('blog/hello'));
+                self::fail(sprintf('Placeholder "%s" must be invalid.', $placeholder));
+            } catch (ForkGenException $exception) {
+                self::assertSame(
+                    sprintf('Invalid placeholder "%s" in "templates/post-item.html".', $placeholder),
+                    $exception->getMessage(),
+                );
+            }
+        }
+    }
+
     public function testSpacesInsideBracesAreOptional(): void
     {
         $this->writeField('blog/hello', 'title.md', "# Hello\n");

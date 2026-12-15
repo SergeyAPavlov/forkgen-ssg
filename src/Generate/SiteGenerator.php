@@ -148,7 +148,9 @@ final class SiteGenerator
             $this->clean();
         }
 
-        $resolver = new FieldResolver($this->config, $schema, $now);
+        // The index of the collections is built by the tree loader before the first page, so
+        // the "|links" filter reads the same values the "/tags/" pages list (section 30.6).
+        $resolver = new FieldResolver($this->config, $schema, $now, collections: $tree->collections);
         $renderer = new PageRenderer(new BlockRenderer(
             $this->config,
             $tree,
@@ -162,7 +164,7 @@ final class SiteGenerator
         // collects the page keys of the build that started over; the div section of a cleaning
         // build stays empty and fills on the next one, because validation ran before it.
         $cache ??= $incremental ? BuildCache::load($this->config->cacheDirectory(), $this->logger) : null;
-        $fingerprints = new PageFingerprint($this->config, $tree, $schema->blocks);
+        $fingerprints = new PageFingerprint($this->config, $tree, $schema->blocks, $schema);
 
         /** @var array<string, string> $skipped path => reason */
         $skipped = [];

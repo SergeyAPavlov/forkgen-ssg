@@ -199,6 +199,16 @@ final class CollectionIndex
     }
 
     /**
+     * Whether a collection has a value with this slug (section 26.5): a declared value counts
+     * even without records. The "|links" filter asks before it prints a link (section 30.3),
+     * so a value outside the index stays plain text instead of a broken link.
+     */
+    public function has(string $name, string $slug): bool
+    {
+        return isset($this->values[$name][$slug]);
+    }
+
+    /**
      * Virtual directory of one value, null when the collection has no such value.
      */
     public function directory(string $name, string $slug): ?ContentDirectory
@@ -425,9 +435,13 @@ final class CollectionIndex
      * Entries of a value field: separated by commas and line breaks, trimmed, sequences of
      * whitespace collapsed, empty entries dropped (section 26.2).
      *
+     * The one parser of a value field: the index reads records with it and the "|links"
+     * filter reads the field of a page with it (section 30.3), so "/tags/" and "|links" agree
+     * on "php,,tools" and on Cyrillic.
+     *
      * @return list<string>
      */
-    private static function names(string $contents): array
+    public static function names(string $contents): array
     {
         $names = [];
 

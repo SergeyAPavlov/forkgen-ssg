@@ -697,25 +697,349 @@ final class FieldResolverTest extends TestCase
     }
 
     /**
-     * Site with a tags collection and the pages of its values (docs/spec.md, section 26.4).
+     * The "|links" filter prints the values of a value field as links to the pages of their
+     * collection: the name is the normalized one of the index — the spelling of the first
+     * record in "source" order — and the values are joined with ", " in file order
+     * (docs/spec.md, section 30.3).
      */
-    private function collectionResolver(): FieldResolver
+    public function testLinksPrintValuesAsLinks(): void
     {
+        $resolver = $this->collectionResolver();
+
+        self::assertSame(
+            '<a href="/tags/php/">PHP</a>, <a href="/tags/tools/">tools</a>',
+            $resolver->links('tags', $this->scope('blog/a')),
+        );
+        // "blog/b" spells the same value "php": the link still prints the name of the index.
+        self::assertSame(
+            '<a href="/tags/php/">PHP</a>',
+            $resolver->links('tags', $this->scope('blog/b')),
+        );
+    }
+
+    /**
+     * Commas, line breaks and extra spaces read alike, empty entries are dropped — the one
+     * parser of CollectionIndex::names() serves "/tags/" and "|links" (section 30.3, step 2).
+     */
+    public function testLinksReadSeparatorsLikeTheIndex(): void
+    {
+        $resolver = $this->collectionResolver([
+            'content/blog/c/tags.md' => "  PHP ,,\ntools \n\n",
+        ]);
+
+        self::assertSame(
+            '<a href="/tags/php/">PHP</a>, <a href="/tags/tools/">tools</a>',
+            $resolver->links('tags', $this->scope('blog/c')),
+        );
+    }
+
+    /**
+     * The name of a value is escaped like any other text: "&" and "<" never become markup
+     * (docs/spec.md, section 30.3, step 7).
+     */
+    public function testLinksEscapeTheNameOfAValue(): void
+    {
+        $resolver = $this->collectionResolver([
+            'content/blog/c/tags.md' => "R&D, <b>bold</b>\n",
+        ]);
+
+        self::assertSame(
+            '<a href="/tags/r-d/">R&amp;D</a>, <a href="/tags/b-bold-b/">&lt;b&gt;bold&lt;/b&gt;</a>',
+            $resolver->links('tags', $this->scope('blog/c')),
+        );
+    }
+
+    /**
+     * A field of separators only has no values: an empty string, not an error (section 30.3,
+     * step 8).
+     */
+    public function testLinksOfSeparatorsOnlyAreEmpty(): void
+    {
+        $resolver = $this->collectionResolver([
+            'content/blog/c/tags.md' => ", ,\n,\n",
+        ]);
+
+        self::assertSame('', $resolver->links('tags', $this->scope('blog/c')));
+    }
+
+    /**
+     * A value the index does not know — a record outside the "source" of the collection, or a
+     * value that appeared a moment ago — stays plain text instead of a broken link
+     * (docs/spec.md, section 30.3, step 9).
+     */
+    public function testLinksKeepAValueOutsideTheIndexAsText(): void
+    {
+        $resolver = $this->collectionResolver([
+            'content/about/tags.md' => "rust, PHP\n",
+        ]);
+
+        self::assertSame(
+            'rust, <a href="/tags/php/">PHP</a>',
+            $resolver->links('tags', $this->scope('about')),
+        );
+    }
+
+    /**
+     * The link is converted like "dir.url" and "page.prev_url" (docs/spec.md, section 30.3,
+     * step 6): "url_style: file" builds a relative link to "index.html", "base_path" is
+     * prepended in the "absolute" style.
+     */
+    public function testLinksFollowTheLinkAddressing(): void
+    {
+        $file = $this->collectionResolver([], ["'url_style' => 'file',"]);
+        $basePath = $this->collectionResolver([], ["'base_path' => '/my-site/',"]);
+
+        self::assertSame(
+            '<a href="../../tags/php/index.html">PHP</a>, <a href="../../tags/tools/index.html">tools</a>',
+            $file->links('tags', $this->scope('blog/a')),
+        );
+        self::assertSame(
+            '<a href="/my-site/tags/php/">PHP</a>, <a href="/my-site/tags/tools/">tools</a>',
+            $basePath->links('tags', $this->scope('blog/a')),
+        );
+    }
+
+    /**
+     * The origin of the link is the page, not the item of a repeater (docs/spec.md, section
+     * 30.4): the card reads the field of the record's directory, but the link is converted
+     * from the page the card is rendered on, so every card of "/tags/php/page/2/" gets the
+     * same prefix.
+     */
+    public function testLinksOfARepeaterItemUseTheAddressOfThePage(): void
+    {
+        $file = $this->collectionResolver([], ["'url_style' => 'file',"]);
+        $item = $this->tree?->directory('blog/a');
+
+        self::assertNotNull($item);
+
+        $scope = new FieldScope($item, $item, 1, 2, pageUrl: '/tags/php/page/2/');
+
+        self::assertSame(
+            '<a href="../../../../tags/php/index.html">PHP</a>, <a href="../../../../tags/tools/index.html">tools</a>',
+            $file->links('tags', $scope),
+        );
+    }
+
+    /**
+     * A language version keeps its values under the prefix of its language, and a value the
+     * index does not know stays text there too (docs/spec.md, section 30.7).
+     */
+    public function testLinksCarryTheLanguagePrefix(): void
+    {
+        $resolver = $this->collectionResolver(
+            ['content/blog/a/tags.de.md' => "PHP, Werkzeuge\n"],
+            ["'languages' => ['en', 'de'],"],
+        );
+
+        self::assertSame(
+            '<a href="/de/tags/php/">PHP</a>, Werkzeuge',
+            $resolver->links('tags', $this->scope('de/blog/a')),
+        );
+    }
+
+    /**
+     * "|links" is available for a field of a directory only: a built-in value has neither a
+     * collection nor a list of values (docs/spec.md, sections 30.2 and 30.5).
+     */
+    public function testLinksOfABuiltinValueThrows(): void
+    {
+        $resolver = $this->collectionResolver();
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('The filter "links" is not available for built-in value "dir.url".');
+
+        $resolver->links('dir.url', $this->scope('blog/a'));
+    }
+
+    /**
+     * The same for the built-in values of the page, of the site and of a repeat (section
+     * 30.5): the filter refuses the name before it looks at any collection.
+     */
+    public function testLinksOfPageAndSiteValuesThrows(): void
+    {
+        $resolver = $this->collectionResolver();
+
+        foreach (['page.value', 'site.title', 'now', 'item.index'] as $name) {
+            try {
+                $resolver->links($name, $this->scope('blog/a'));
+            } catch (ForkGenException $error) {
+                self::assertSame(
+                    sprintf('The filter "links" is not available for built-in value "%s".', $name),
+                    $error->getMessage(),
+                );
+
+                continue;
+            }
+
+            self::fail(sprintf('Expected a ForkGenException for "%s".', $name));
+        }
+    }
+
+    /**
+     * A field no collection claims has no pages to link to: the message points at "|text"
+     * (docs/spec.md, section 30.5).
+     */
+    public function testLinksOfAFieldWithoutACollectionThrows(): void
+    {
+        $resolver = $this->collectionResolver();
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Field "title" is not the "field" of any collection: use "|text" for plain text.',
+        );
+
+        $resolver->links('title', $this->scope('blog/a'));
+    }
+
+    /**
+     * Two collections with the same field are ambiguous: the filter takes no argument, so the
+     * message names both collections in a predictable order (docs/spec.md, section 30.5).
+     */
+    public function testLinksOfAnAmbiguousFieldThrows(): void
+    {
+        $resolver = $this->collectionResolver([], [], <<<'YAML'
+            vars:
+              base_url: https://example.test
+            collections:
+              themes:
+                source: /blog/*
+                field: tags
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /**
+                blocks:
+                  - { name: body }
+            YAML);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Field "tags" is the "field" of collections "tags" and "themes": links are ambiguous.',
+        );
+
+        $resolver->links('tags', $this->scope('blog/a'));
+    }
+
+    /**
+     * A collection without a route has no pages of values, so there is nothing to link to
+     * (docs/spec.md, section 30.5).
+     */
+    public function testLinksOfACollectionWithoutARouteThrows(): void
+    {
+        $resolver = $this->collectionResolver([], [], <<<'YAML'
+            vars:
+              base_url: https://example.test
+            collections:
+              tags:
+                source: /blog/*
+                field: tags
+            routes:
+              - path: /**
+                blocks:
+                  - { name: body }
+            YAML);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Collection "tags" has no route with "collection: tags": links cannot be built.',
+        );
+
+        $resolver->links('tags', $this->scope('blog/a'));
+    }
+
+    /**
+     * A collection that groups dates has periods for values, not tags: "|links" refuses it
+     * (docs/spec.md, sections 30.3 and 30.5).
+     */
+    public function testLinksOfAGroupingCollectionThrows(): void
+    {
+        $resolver = $this->collectionResolver(
+            ['content/blog/a/date.md' => "2026-01-11\n"],
+            [],
+            <<<'YAML'
+            vars:
+              base_url: https://example.test
+            collections:
+              archive:
+                source: /blog/*
+                field: date
+                group: month
+            routes:
+              - path: /**
+                blocks:
+                  - { name: body }
+              - path: /archive/*/*
+                collection: archive
+                blocks:
+                  - { name: posts, collection: archive, repeat: all }
+            YAML,
+        );
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Collection "archive" groups dates: "|links" needs a value collection.',
+        );
+
+        $resolver->links('date', $this->scope('blog/a'));
+    }
+
+    /**
+     * Without the index the filter cannot tell a value of the collection from a value outside
+     * it, so it fails instead of printing a link to a page that may not exist (section 30.6).
+     */
+    public function testLinksWithoutTheIndexThrows(): void
+    {
+        $resolver = $this->collectionResolver(withIndex: false);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'The filter "links" requires the collection index: none was built for this render.',
+        );
+
+        $resolver->links('tags', $this->scope('blog/a'));
+    }
+
+    /**
+     * Site with a tags collection and the pages of its values (docs/spec.md, section 26.4):
+     * "blog/a" carries "PHP" and "tools", "blog/b" spells the same first value "php", so the
+     * normalized name of that value is the spelling of the first record in "source" order.
+     *
+     * @param array<string, string> $files  relative to "site/" => contents, written with the
+     *                                      base content of the site (section 30)
+     * @param list<string>          $config extra config lines
+     * @param string|null           $routes routes.yaml; null is the tags site of the helper
+     * @param bool                  $withIndex false builds the resolver without the index
+     */
+    private function collectionResolver(
+        array $files = [],
+        array $config = [],
+        ?string $routes = null,
+        bool $withIndex = true,
+    ): FieldResolver {
         $this->write('site/content/blog/a/title.md', 'Hello');
         $this->write('site/content/blog/a/tags.md', 'PHP, tools');
         $this->write('site/content/blog/b/tags.md', 'php');
+
+        foreach ($files as $relative => $contents) {
+            $this->write('site/' . $relative, $contents);
+        }
+
         $this->directory('site/content');
         $this->directory('site/templates');
-        $this->write('site/config.php', <<<'PHP'
-            <?php
 
-            return [
-                'content_dir' => __DIR__ . '/content',
-                'templates_dir' => __DIR__ . '/templates',
-                'output_dir' => __DIR__ . '/../build',
-            ];
-            PHP);
-        $this->write('site/routes.yaml', <<<'YAML'
+        $lines = [
+            "'content_dir' => __DIR__ . '/content',",
+            "'templates_dir' => __DIR__ . '/templates',",
+            "'output_dir' => __DIR__ . '/../build',",
+        ];
+
+        foreach ($config as $line) {
+            $lines[] = $line;
+        }
+
+        $this->write('site/config.php', "<?php\n\nreturn [\n    " . implode("\n    ", $lines) . "\n];\n");
+        $this->write('site/routes.yaml', $routes ?? <<<'YAML'
             vars:
               base_url: https://example.test
             collections:
@@ -736,7 +1060,12 @@ final class FieldResolverTest extends TestCase
         $schema = (new SchemaLoader($config))->load();
         $this->tree = (new SiteTreeLoader($config))->load($schema);
 
-        return new FieldResolver($config, $schema, '2026-01-15T00:00:00Z');
+        return new FieldResolver(
+            $config,
+            $schema,
+            '2026-01-15T00:00:00Z',
+            collections: $withIndex ? $this->tree->collections : null,
+        );
     }
 
     private function collectionScope(string $slug, ?Page $page = null): FieldScope
@@ -804,7 +1133,7 @@ final class FieldResolverTest extends TestCase
         $schema = (new SchemaLoader($config))->load();
         $this->tree = (new SiteTreeLoader($config))->load($schema);
 
-        return new FieldResolver($config, $schema, '2026-01-15T00:00:00Z');
+        return new FieldResolver($config, $schema, '2026-01-15T00:00:00Z', collections: $this->tree->collections);
     }
 
     private function scope(

@@ -5,6 +5,42 @@ All notable changes to ForkGen are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-16
+
+### Added
+
+- The `|links` filter of placeholders (`docs/spec.md`, section 30): `{{ tags|links }}` prints
+  the values of a value field as links to the pages of their collection —
+  `<a href="/tags/php/">PHP</a>, <a href="/tags/fork-join/">fork-join</a>`. Exactly one
+  collection must name the field as its `field`, it must have a value route and must not group
+  dates; values are split by the one parser of `CollectionIndex::names()` (the same as
+  `/tags/`), the name is the spelling of the first record of the value, the address follows
+  `url_style`, `base_path` and the language prefix of the page (it is converted from the page
+  address, not from the card), and a value the index does not know stays plain text. `|links`
+  works on fields only and takes no arguments: `{{ tags|links(tags) }}`, `{{ tags|links:tags }}`
+  and `{{ tags|links|text }}` are invalid placeholders, built-in values (`page.value`,
+  `dir.url`, `site.title`, `now`) and `items`/`count` of a wrapper are refused. The messages
+  name the field and the collections (no collection, two collections, no route, `group`). The
+  demo site does not use the filter and its output is byte for byte unchanged.
+- `CollectionIndex::has()` (whether a collection has a value that the index knows) and the
+  public `CollectionIndex::names()` (the one parser of a value field, shared with `|links`).
+
+### Changed
+
+- The incremental fingerprint (version 8) covers the collection composition behind `|links`:
+  every value printed with the filter adds a `links <collection> <slug> in` line (or
+  `links <collection> <value> out` when the index has no such value), so a record that joins a
+  value rebuilds the pages that printed it as text, while a page whose values were in the index
+  all along keeps its key. The field names are read from the templates of the page (route
+  blocks, `wrap`/`empty`, includes and site blocks), as for the other material.
+- Placeholder parsing returns the filter (`TemplateScanner::FILTER_NONE`, `FILTER_TEXT`,
+  `FILTER_LINKS`) instead of a plain-text flag; the renderer dispatches on it, `FieldResolver`
+  gains `links()` and takes the collection index from `SiteGenerator` (`null` makes the filter
+  fail instead of printing unchecked links), and the mockup check keeps using the same parser.
+- `docs/user-guide.md` and `docs/user-guide.ru.md` describe the filter (section 9.1) and the
+  three placeholder forms (section 7.1); the developer guides name `links()` and the fingerprint
+  lines.
+
 ## [1.5.0] - 2026-12-15
 
 ### Added

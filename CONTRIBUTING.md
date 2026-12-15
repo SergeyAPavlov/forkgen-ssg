@@ -38,9 +38,14 @@ unavoidable.
 ## Documentation
 
 `docs/spec.md` is the normative source: change the spec first (section, keys, behaviour,
-error messages of section 12.3, stages and tests), then the code. User-visible changes get an
-entry in `CHANGELOG.md` under `Unreleased`; `README.md`/`README.ru.md` and the guides in
-`docs/` are updated in both languages when relevant.
+error messages of section 12.3, stages and tests), then the code. `docs/spec.md` is the only
+document that changes together with a task: each section ends with the list of files it touches
+(section 30.12 is an example). `README.md`/`README.ru.md`, the guides in `docs/` (both
+languages), `COMPARISON.md` and `STATISTICS.md` are snapshots of a release and are updated in
+one pass when preparing it, following those lists. `CHANGELOG.md` collects the changes under
+`Unreleased` and gets its dated section at the release. Exceptions: the task itself is about
+documentation; a renamed page or anchor breaks the documentation link test; or a guide states
+something factually wrong and is corrected right away.
 
 ## Tests
 
@@ -50,3 +55,9 @@ change must also update the tests and the message catalog of spec section 12.3. 
 checks the relative links and anchors of the Markdown documentation against the exact file name
 case, so a renamed page must be reflected in the links of `README.md`, `README.ru.md` and the
 guides.
+
+A task that changes only Markdown does not need `composer test`, `composer stan` and
+`composer cs`: run `vendor/bin/phpunit tests/Docs` (`vendor\bin\phpunit tests\Docs` on Windows) —
+the links and anchors of the documentation, under a second. If the change touched anything
+besides `.md` (check `git diff --name-only`), run the full suite. When in doubt, run the full
+suite; it takes seconds.

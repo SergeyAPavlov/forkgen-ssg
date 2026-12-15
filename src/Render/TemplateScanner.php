@@ -36,6 +36,17 @@ final class TemplateScanner
     private const BUILD_TIME = '/^(?:now|dir\.mtime|page\.dir\.mtime)(?:\s*\|\s*text)?$/u';
 
     /**
+     * Filters of a placeholder (docs/spec.md, sections 7.2 and 30.2): no filter inserts HTML,
+     * "|text" plain text and "|links" the values of a value field as links to their pages.
+     * There are no other filters and no arguments.
+     */
+    public const FILTER_NONE = '';
+
+    public const FILTER_TEXT = 'text';
+
+    public const FILTER_LINKS = 'links';
+
+    /**
      * Include name of a placeholder body, or null when the body is not an include.
      * The name itself is not validated here: see isIncludeName().
      */
@@ -50,16 +61,19 @@ final class TemplateScanner
     }
 
     /**
-     * Parses the body between "{{" and "}}": an include, a name, or a name with the only
-     * allowed filter, "|text" (docs/spec.md, section 7.2). The include directive takes no
-     * filters and no arguments, so "include" is reserved and a misspelled directive is an
-     * error rather than a field named "include".
+     * Parses the body between "{{" and "}}": an include, a name, or a name with one of the
+     * two filters: "|text" for plain text and "|links" for the values of a value field as
+     * links (docs/spec.md, sections 7.2 and 30.2). The include directive takes no filters
+     * and no arguments, so "include" is reserved and a misspelled directive is an error
+     * rather than a field named "include". A filter takes no arguments either: "links(tags)",
+     * "links:tags" and "links|text" are all invalid placeholders.
      *
      * The renderer parses every placeholder with this method and the mockup check of
      * section 29.7 uses it without a value scope, so the two cannot disagree.
      *
-     * @return array{0: string|null, 1: string|null, 2: bool}|null name, include name and
-     *         whether plain text is requested; null when the placeholder is invalid
+     * @return array{0: string|null, 1: string|null, 2: string}|null name, include name and
+     *         the filter (FILTER_NONE, FILTER_TEXT or FILTER_LINKS); null when the
+     *         placeholder is invalid
      */
     public static function parsePlaceholder(string $raw): ?array
     {
@@ -68,7 +82,9 @@ final class TemplateScanner
         if (self::isDirective($body)) {
             $include = self::includeName($body);
 
-            return $include !== null && self::isIncludeName($include) ? [null, $include, false] : null;
+            return $include !== null && self::isIncludeName($include)
+                ? [null, $include, self::FILTER_NONE]
+                : null;
         }
 
         $parts = explode('|', $body);
@@ -78,21 +94,21 @@ final class TemplateScanner
         }
 
         $name = trim($parts[0]);
-        $plain = false;
+        $filter = self::FILTER_NONE;
 
         if (count($parts) === 2) {
-            if (trim($parts[1]) !== 'text') {
+            $filter = trim($parts[1]);
+
+            if ($filter !== self::FILTER_TEXT && $filter !== self::FILTER_LINKS) {
                 return null;
             }
-
-            $plain = true;
         }
 
         if (preg_match('/^[a-z][a-z0-9._-]*$/', $name) !== 1) {
             return null;
         }
 
-        return [$name, null, $plain];
+        return [$name, null, $filter];
     }
 
     /**

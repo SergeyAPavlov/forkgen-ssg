@@ -1,7 +1,7 @@
 # ForkGen — developer guide
 
 How the code is organized, why the specification makes the decisions it makes, what the
-limitations are, and how to add functionality. Version 1.5.0. The normative source is
+limitations are, and how to add functionality. Version 1.6.0. The normative source is
 [`spec.md`](spec.md) (in Russian); [`../CHANGELOG.md`](../CHANGELOG.md) lists the releases.
 
 ## 1. Architecture overview
@@ -44,7 +44,7 @@ real work.
    does not wipe the previous build.
 2. **Page keys** — `PageFingerprint` gives each page a SHA-256 over its material (fields,
    repeater items, templates with their include closure, `routes.yaml`, `env`-allowlist
-   values).
+   values, and the `|links` lines of the collection values the page prints).
 3. **Cache reuse** — `BuildCache` compares the key and the existing `index.html`; a matching
    page is not rendered (`reused`).
 4. **Forks** — `ForkJoin::all()` renders the remaining pages in parallel.
@@ -69,16 +69,24 @@ real work.
   builds collection pages and fills `Page::$alternates`. Language mirrors live in
   `LanguageMirror`.
 - **`FieldResolver`** — name resolution order: built-in value → file → fenced div → error;
-  field cache; URL conversion at the render boundary.
-- **`TemplateRenderer`** — text templates `{{ name }}`; `TemplateScanner` checks includes and
-  `usesBuildTime` during schema validation.
+  field cache; URL conversion at the render boundary. `links()` turns the values of a collection
+  field into `<a href>` links (section 30): it reads the field like any field, splits the values
+  with `CollectionIndex::names()`, finds the one collection whose `field` is the name (a route,
+  no `group`), and keeps a value the index does not know as plain text. The index comes from
+  `SiteTree::$collections`; `null` makes the filter fail instead of printing unchecked links.
+- **`TemplateRenderer`** — text templates `{{ name }}` with the filters of `TemplateScanner`
+  (`FILTER_NONE`, `FILTER_TEXT`, `FILTER_LINKS`); the scanner also checks includes and
+  `usesBuildTime` during schema validation, and the mockup check uses the same parser.
 - **`BlockRenderer`** — field block, template block, repeaters (where/sort/range/page/wrap/empty)
   and a site block without a route; `PageRenderer` renders the site blocks of `blocks` (section
   32) before the blocks of the route and concatenates blocks without separators (`block.<name>`
   travels through `Page::$blocks` and `FieldScope::$blocks`).
 - **`SiteGenerator`** — the orchestrator: the phases above, `--clean`, assets, sitemap.
 - **`PageFingerprint`/`BuildCache`** — incremental builds; `BuildCache` also keeps the fenced
-  div name cache (the `divs` section).
+  div name cache (the `divs` section). The fingerprint reads the fields printed with `|links`
+  from the templates of the page and adds a `links <collection> <slug> in` (or `<value> out`)
+  line per value, because the composition of a collection decides whether the value is a link
+  (section 30.6); `VERSION` is 8.
 - **`DevServer`/`TreeWatcher`** — dev mode: `php -S` as a child process + change polling.
 - **`MockupCompiler`/`MockupReport`** — the `mockups` command: cuts the regions of
   `mockups/<name>.html` into `templates/<name>/<region>.html`, compares the tree for `--check`

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ForkGen\Generate;
 
 use ForkGen\Config\SiteConfig;
+use ForkGen\Content\CollectionIndex;
 use ForkGen\Content\ContentDirectory;
 use ForkGen\Content\FieldFile;
 use ForkGen\Content\Page;
@@ -14,6 +15,7 @@ use ForkGen\Content\Subdirectories;
 use ForkGen\Render\TemplateScanner;
 use ForkGen\Schema\BlockDefinition;
 use ForkGen\Schema\Route;
+use ForkGen\Schema\Schema;
 
 /**
  * Content key of a page for the incremental build (docs/spec.md, section 19.3).
@@ -44,18 +46,25 @@ use ForkGen\Schema\Route;
  * item template), so editing the title of a menu directory rebuilds its own page, while
  * editing the field the menu reads rebuilds the whole site — a site block is rendered on
  * every page and the fingerprint does not analyse per-page usage.
+ *
+ * The "|links" filter of section 30 prints a link only for a value the collection index
+ * knows, so the composition of a collection — not only the field file of the page — decides
+ * the HTML. Every value printed with the filter adds a "links" line (section 30.6): "in"
+ * with the slug when the index has the value, "out" with the value itself when it does not.
+ * A record that joins the collection turns "out" into "in" and rebuilds the pages that
+ * printed the value as text.
  */
 final class PageFingerprint
 {
     /**
-     * Version of the material; raising it invalidates every cached key. 7 — the site blocks
-     * of section 32; 6 — the spelling of a collection value (section 26.4: a declared value
-     * has no records, so "page.value" needs its own material line); 5 — the language
-     * versions of section 27 (languages, translations, alternates); 4 — the records of a
-     * collection value (section 26.8); 3 — the "env" allowlist values of section 23.3;
-     * 2 — the link addressing of section 22.
+     * Version of the material; raising it invalidates every cached key. 8 — the "links"
+     * lines of section 30.6; 7 — the site blocks of section 32; 6 — the spelling of a
+     * collection value (section 26.4: a declared value has no records, so "page.value" needs
+     * its own material line); 5 — the language versions of section 27 (languages,
+     * translations, alternates); 4 — the records of a collection value (section 26.8);
+     * 3 — the "env" allowlist values of section 23.3; 2 — the link addressing of section 22.
      */
-    public const VERSION = 7;
+    public const VERSION = 8;
 
     /**
      * Include nesting limit of section 19.2; a cycle stops at the same depth.
@@ -71,13 +80,20 @@ final class PageFingerprint
     /** @var array<string, array{key: string, cacheable: bool}> */
     private array $memo = [];
 
+    /** @var array<string, array<string, true>> template name => field names it prints with "|links" */
+    private array $links = [];
+
     /**
      * @param array<string, BlockDefinition> $siteBlocks site blocks of routes.yaml (section 32)
+     * @param Schema|null                    $schema     the collections of the site, needed by
+     *                                                    the "|links" material of section 30.6;
+     *                                                    null means the filter has no collection
      */
     public function __construct(
         private readonly SiteConfig $config,
         private readonly SiteTree $tree,
         private readonly array $siteBlocks = [],
+        private readonly ?Schema $schema = null,
     ) {}
 
     /**
@@ -119,10 +135,15 @@ final class PageFingerprint
             $lines[] = sprintf('alternate %s %s', $code, $alternate === '' ? '-' : $alternate);
         }
 
+        // Fields the templates of this page print with "|links": their values are the material
+        // of section 30.6, in every directory the page can read (page, block, repeater item).
+        $links = $this->linkFields($route);
+
         $pageDirectory = $this->tree->directory($page->data);
 
         if ($pageDirectory !== null) {
             $this->addFields($lines, $pageDirectory, $page->lang);
+            $this->addLinks($lines, $pageDirectory, $links, $page->lang);
         }
 
         if ($page->collection !== null) {
@@ -140,6 +161,9 @@ final class PageFingerprint
 
             foreach ($this->records($page) as $record) {
                 $this->addFields($lines, $record, $page->lang);
+                // A block with "collection" has no directory of its own (see directories()),
+                // so the records of the value are where its templates can print "|links".
+                $this->addLinks($lines, $record, $links, $page->lang);
             }
         }
 
@@ -153,6 +177,7 @@ final class PageFingerprint
 
             foreach ($directories as $directory) {
                 $this->addFields($lines, $directory, $page->lang);
+                $this->addLinks($lines, $directory, $links, $page->lang);
                 $this->addValue($lines, $directory);
             }
 
@@ -166,7 +191,7 @@ final class PageFingerprint
         }
 
         foreach ($this->siteBlocks as $siteBlock) {
-            $cacheable = $this->addSiteBlock($lines, $page, $siteBlock) && $cacheable;
+            $cacheable = $this->addSiteBlock($lines, $page, $siteBlock, $links) && $cacheable;
         }
 
         sort($lines, SORT_STRING);
@@ -240,11 +265,12 @@ final class PageFingerprint
      * directory rebuilds only the page of that title, while editing its "menu" field
      * rebuilds every page, because "block.<name>" can appear anywhere.
      *
-     * @param list<string> $lines
+     * @param list<string>        $lines
+     * @param array<string, true> $links field names the page prints with "|links" (section 30.6)
      *
      * @return bool false when a used template reads the build moment
      */
-    private function addSiteBlock(array &$lines, Page $page, BlockDefinition $block): bool
+    private function addSiteBlock(array &$lines, Page $page, BlockDefinition $block, array $links): bool
     {
         $relative = SourcePath::resolve($page->data, $block->path);
         $base = $relative === null ? null : $this->tree->directory($relative);
@@ -269,6 +295,7 @@ final class PageFingerprint
         foreach ($items as $item) {
             $this->addValue($lines, $item);
             $this->addNamedFields($lines, $item, array_values(array_unique($fields)), $page->lang);
+            $this->addLinks($lines, $item, $links, $page->lang);
         }
 
         $cacheable = !($block->repeats && $block->sort === 'dir.mtime');
@@ -320,6 +347,188 @@ final class PageFingerprint
         }
 
         return array_keys($names);
+    }
+
+    /**
+     * Fields the templates of a page print with "|links" (docs/spec.md, section 30.6): the
+     * names of the placeholders of every block template, include, wrapper and empty state of
+     * the route and of the site blocks. Built-ins have no collection ("|links" refuses them,
+     * section 30.5) and "now" is the build moment, so only field names are collected. The set
+     * is a superset again: a name used by a template the page renders is material in every
+     * directory the page reads, so a value that stays plain text cannot go unnoticed.
+     *
+     * @return array<string, true>
+     */
+    private function linkFields(Route $route): array
+    {
+        if ($this->schema === null || $this->schema->collections === []) {
+            return [];
+        }
+
+        $names = [];
+
+        foreach ($route->blocks as $block) {
+            foreach (self::blockTemplates($block) as $template) {
+                $names += $this->templateLinks($template);
+            }
+        }
+
+        foreach ($this->siteBlocks as $siteBlock) {
+            foreach (self::blockTemplates($siteBlock) as $template) {
+                $names += $this->templateLinks($template);
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Field names a template and its include closure print with "|links" (section 30.6).
+     *
+     * @return array<string, true>
+     */
+    private function templateLinks(string $template): array
+    {
+        if (isset($this->links[$template])) {
+            return $this->links[$template];
+        }
+
+        $names = [];
+        $seen = [];
+
+        /** @var list<array{0: string, 1: int}> $queue template name and its depth */
+        $queue = [[$template, 0]];
+
+        while ($queue !== []) {
+            [$current, $depth] = array_shift($queue);
+
+            if (isset($seen[$current])) {
+                continue;
+            }
+
+            $seen[$current] = true;
+
+            $source = $this->contents($this->config->templateFile($current));
+
+            if ($source === null) {
+                continue;
+            }
+
+            foreach (TemplateScanner::placeholders($source) as $body) {
+                $placeholder = TemplateScanner::parsePlaceholder($body);
+
+                if ($placeholder === null || $placeholder[0] === null) {
+                    continue;
+                }
+
+                if ($placeholder[2] !== TemplateScanner::FILTER_LINKS) {
+                    continue;
+                }
+
+                if ($placeholder[0] === 'now' || str_contains($placeholder[0], '.')) {
+                    continue;
+                }
+
+                $names[$placeholder[0]] = true;
+            }
+
+            if ($depth >= self::MAX_DEPTH) {
+                continue;
+            }
+
+            foreach (TemplateScanner::includes($source) as $include) {
+                $queue[] = [$include, $depth + 1];
+            }
+        }
+
+        return $this->links[$template] = $names;
+    }
+
+    /**
+     * Material of the "|links" filter for one directory (docs/spec.md, section 30.6): every
+     * value of a field the page prints with the filter becomes one line,
+     * "links <collection> <slug> in" when the index knows the value and
+     * "links <collection> <value> out" when it does not. The field file is already part of the
+     * material, so the lines are what makes a change of the collection composition — a record
+     * that joins a value — rebuild the page, and what keeps a page whose values are all "in"
+     * cached. Field, collection and route are resolved like the filter does (section 30.3);
+     * a name the render would refuse contributes nothing, because such a page fails anyway.
+     *
+     * @param list<string>        $lines
+     * @param array<string, true> $names field names the templates print with "|links"
+     */
+    private function addLinks(array &$lines, ContentDirectory $directory, array $names, ?string $language): void
+    {
+        if ($names === []) {
+            return;
+        }
+
+        $lang = $directory->lang ?? $language;
+        $index = $this->tree->collections;
+
+        if ($index === null) {
+            return;
+        }
+
+        foreach (array_keys($names) as $name) {
+            $collection = $this->linkCollection($name);
+
+            if ($collection === null) {
+                continue;
+            }
+
+            $field = $lang === null ? null : $directory->translation($name, $lang);
+            $field ??= $directory->field($name);
+
+            if ($field === null) {
+                continue;
+            }
+
+            $contents = $this->contents($field->file);
+
+            if ($contents === null) {
+                continue;
+            }
+
+            foreach (CollectionIndex::names($contents) as $value) {
+                $slug = CollectionIndex::slug($value);
+
+                $lines[] = $slug !== '' && $index->has($collection, $slug)
+                    ? sprintf('links %s %s in', $collection, $slug)
+                    : sprintf('links %s %s out', $collection, $value);
+            }
+        }
+    }
+
+    /**
+     * Collection the "|links" filter links the field to: the one whose "field" is the name.
+     * Null when no collection or more than one claims the field, when the collection groups
+     * dates and when it has no route — the filter refuses all four (section 30.5), so the page
+     * has no links to depend on.
+     */
+    private function linkCollection(string $name): ?string
+    {
+        if ($this->schema === null) {
+            return null;
+        }
+
+        $matches = [];
+
+        foreach ($this->schema->collections as $collection) {
+            if ($collection->field === $name) {
+                $matches[] = $collection;
+            }
+        }
+
+        if (count($matches) !== 1) {
+            return null;
+        }
+
+        $collection = $matches[0];
+
+        return $collection->group === null && $this->schema->collectionRoute($collection->name) !== null
+            ? $collection->name
+            : null;
     }
 
     /**

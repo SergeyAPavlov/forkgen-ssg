@@ -17,8 +17,9 @@ use SergeyAPavlov\PhpForkJoin\Result\ForkKey;
  * Renders the text templates of block definitions (docs/spec.md, section 7).
  *
  * A template is a plain ".html" file with placeholders: "{{ name }}" inserts a value as
- * HTML, "{{ name|text }}" inserts plain text for attributes and "\{{" is the literal
- * "{{". PHP is never executed: everything except placeholders is copied byte for byte.
+ * HTML, "{{ name|text }}" inserts plain text for attributes, "{{ name|links }}" inserts the
+ * values of a value field as links to their collection pages (section 30) and "\{{" is the
+ * literal "{{". PHP is never executed: everything except placeholders is copied byte for byte.
  *
  * The directive "{{ include "partials/x" }}" renders another template in a child fork in
  * the context of the current page (section 19.2). Includes may nest 16 levels deep; deeper
@@ -35,7 +36,7 @@ final class TemplateRenderer
     public const MAX_INCLUDE_DEPTH = 16;
 
     /**
-     * @var array<string, list<array{name: string|null, include: string|null, plain: bool, text: string}>>
+     * @var array<string, list<array{name: string|null, include: string|null, filter: string, text: string}>>
      */
     private array $templates = [];
 
@@ -107,7 +108,7 @@ final class TemplateRenderer
 
         foreach ($this->parse($file, $source) as $segment) {
             if ($segment['name'] !== null) {
-                $html .= $this->value($segment['name'], $segment['plain'], $scope, $extra, $source);
+                $html .= $this->value($segment['name'], $segment['filter'], $scope, $extra, $source);
             } elseif ($segment['include'] !== null) {
                 $html .= $this->include($segment['include'], $template, $scope, $fork, $chain, $depth);
             } else {
@@ -236,7 +237,7 @@ final class TemplateRenderer
     /**
      * Splits a template into literal text, placeholders and includes once per build.
      *
-     * @return list<array{name: string|null, include: string|null, plain: bool, text: string}>
+     * @return list<array{name: string|null, include: string|null, filter: string, text: string}>
      */
     private function parse(string $file, string $source): array
     {
@@ -280,33 +281,33 @@ final class TemplateRenderer
             }
 
             if ($text !== '') {
-                $segments[] = ['name' => null, 'include' => null, 'plain' => false, 'text' => $text];
+                $segments[] = ['name' => null, 'include' => null, 'filter' => TemplateScanner::FILTER_NONE, 'text' => $text];
                 $text = '';
             }
 
-            [$name, $include, $plain] = $this->placeholder(substr($template, $position + 2, $end - $position - 2), $source);
-            $segments[] = ['name' => $name, 'include' => $include, 'plain' => $plain, 'text' => ''];
+            [$name, $include, $filter] = $this->placeholder(substr($template, $position + 2, $end - $position - 2), $source);
+            $segments[] = ['name' => $name, 'include' => $include, 'filter' => $filter, 'text' => ''];
             $offset = $end + 2;
         }
 
         if ($text !== '') {
-            $segments[] = ['name' => null, 'include' => null, 'plain' => false, 'text' => $text];
+            $segments[] = ['name' => null, 'include' => null, 'filter' => TemplateScanner::FILTER_NONE, 'text' => $text];
         }
 
         return $this->templates[$file] = $segments;
     }
 
     /**
-     * Parses the body between "{{" and "}}": an include, a name, or a name with the only
-     * allowed filter, "|text". The include directive takes no filters and no arguments
-     * (section 19.2); "include" is therefore reserved and a misspelled directive is an
-     * error rather than a field named "include".
+     * Parses the body between "{{" and "}}": an include, a name, or a name with one of the
+     * filters, "|text" or "|links" (sections 7.2 and 30.2). The include directive takes no
+     * filters and no arguments (section 19.2); "include" is therefore reserved and a
+     * misspelled directive is an error rather than a field named "include".
      *
      * The rules live in TemplateScanner::parsePlaceholder(), so the mockup check of section
      * 29.7 reports a broken placeholder exactly like the renderer.
      *
-     * @return array{0: string|null, 1: string|null, 2: bool} name, include name and
-     *         whether plain text is requested
+     * @return array{0: string|null, 1: string|null, 2: string} name, include name and the
+     *         filter (TemplateScanner::FILTER_NONE, FILTER_TEXT or FILTER_LINKS)
      */
     private function placeholder(string $raw, string $source): array
     {
@@ -325,12 +326,25 @@ final class TemplateRenderer
     }
 
     /**
+     * Dispatches a placeholder by its filter (sections 7.2 and 30.2): no filter is HTML,
+     * "|text" plain text, "|links" the values of a value field as links.
+     *
      * @param array<string, string> $extra
      */
-    private function value(string $name, bool $plain, FieldScope $scope, array $extra, string $source): string
+    private function value(string $name, string $filter, FieldScope $scope, array $extra, string $source): string
     {
         if (array_key_exists($name, $extra)) {
-            return $plain ? FieldResolver::plain($extra[$name]) : $extra[$name];
+            // "items" and "count" of a wrapper are ready HTML without a field file or a
+            // collection of their own: "|text" strips their tags, "|links" refuses them like
+            // a built-in value (section 30.5).
+            if ($filter === TemplateScanner::FILTER_LINKS) {
+                throw new ForkGenException(sprintf(
+                    'The filter "links" is not available for built-in value "%s".',
+                    $name,
+                ));
+            }
+
+            return $filter === TemplateScanner::FILTER_NONE ? $extra[$name] : FieldResolver::plain($extra[$name]);
         }
 
         if (!$this->resolver->has($name, $scope)) {
@@ -346,6 +360,10 @@ final class TemplateRenderer
             ));
         }
 
-        return $plain ? $this->resolver->text($name, $scope) : $this->resolver->html($name, $scope);
+        return match ($filter) {
+            TemplateScanner::FILTER_TEXT => $this->resolver->text($name, $scope),
+            TemplateScanner::FILTER_LINKS => $this->resolver->links($name, $scope),
+            default => $this->resolver->html($name, $scope),
+        };
     }
 }

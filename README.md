@@ -12,7 +12,7 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `1.5.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `1.6.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
@@ -332,7 +332,8 @@ routes:
 
 Values live in the record, not in the tree: `content/blog/hello/tags.md` holds
 `php, fork-join` (a comma or a newline separates values), and the field is not rendered —
-`{{ tags|text }}` prints it as written. No `content/tags/php/` is created: the value page is
+`{{ tags|text }}` prints it as written, `{{ tags|links }}` prints the values as links
+(`<a href="/tags/php/">PHP</a>, …`). No `content/tags/php/` is created: the value page is
 a virtual page whose data directory is the virtual directory of the value. A value index
 (`/tags/`) is an ordinary route over a real directory (`content/tags/`) whose items are the
 virtual value directories, so `dir.value` and `dir.count` list the tags and their record
@@ -349,7 +350,8 @@ arrive. `values` is not allowed with `group` — a date group exists only throug
 
 Templates are `.html` files in `templates_dir`, referenced without the extension.
 Placeholders: `{{ name }}` inserts a value as HTML, `{{ name|text }}` inserts plain text
-(for attributes and inline text), `\{{` is a literal `{{`. PHP is never executed.
+(for attributes and inline text), `{{ name|links }}` inserts the values of a collection field
+as links to their pages, `\{{` is a literal `{{`. PHP is never executed.
 Unknown placeholders and unclosed `{{` are errors.
 
 `{{ include "partials/site-head" }}` renders another template in a child fork of the page,

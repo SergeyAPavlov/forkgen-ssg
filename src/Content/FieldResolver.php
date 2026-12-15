@@ -6,6 +6,7 @@ namespace ForkGen\Content;
 
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Schema\Route;
 use ForkGen\Schema\Schema;
 
 /**
@@ -20,6 +21,11 @@ use ForkGen\Schema\Schema;
  * paths, UrlConverter turns them into the form of "url_style" for the origin of the page
  * being rendered. Directory URLs stay directories, page links get "index.html" in the
  * "file" style (sections 19.1 and 22.5).
+ *
+ * The values of the collections (section 26) are the index the "|links" filter reads
+ * (section 30): a value in the index becomes a link to its page, a value outside it stays
+ * plain text. Without the index (null) the filter fails, so a resolver built for a test
+ * never prints a link it cannot check.
  */
 final class FieldResolver
 {
@@ -36,6 +42,7 @@ final class FieldResolver
         private readonly Schema $schema,
         private readonly string $now,
         private readonly Markdown $markdown = new Markdown(),
+        private readonly ?CollectionIndex $collections = null,
     ) {
         $this->urls = new UrlConverter($config->urlStyle, $config->basePath);
     }
@@ -111,14 +118,7 @@ final class FieldResolver
      */
     public function has(string $name, FieldScope $scope): bool
     {
-        if ($name === 'now'
-            || str_starts_with($name, 'site.')
-            || str_starts_with($name, 'dir.')
-            || str_starts_with($name, 'page.')
-            || str_starts_with($name, 'item.')
-            || str_starts_with($name, 'env.')
-            || str_starts_with($name, 'block.')
-        ) {
+        if (self::isBuiltin($name)) {
             return true;
         }
 
@@ -129,6 +129,182 @@ final class FieldResolver
         }
 
         return isset($this->divValues($scope->directory, $lang)[$name]);
+    }
+
+    /**
+     * Values of a value field as links to the pages of their collection (docs/spec.md,
+     * section 30): "<a href=\"/tags/php/\">php</a>, <a href=\"/tags/tools/\">tools</a>".
+     *
+     * The order of the steps is fixed (section 30.3). The field is read like any other — the
+     * translation first, then the base file, no fenced div: a div is markup, not a value;
+     * the values are split by the one parser of CollectionIndex::names(), so "|links" and
+     * "/tags/" agree; exactly one collection must claim the field as its "field", it must
+     * have a route and must not group dates; and the index must know the value, otherwise
+     * the value stays plain text. The link is the language prefix of the page, the route
+     * prefix up to the first wildcard and the slug, converted by UrlConverter from the page
+     * URL, so "url_style", "base_path" and a language version all behave like "dir.url".
+     * A field of separators only is an empty string, not an error (section 26.2).
+     */
+    public function links(string $name, FieldScope $scope): string
+    {
+        if (self::isBuiltin($name)) {
+            throw new ForkGenException(sprintf(
+                'The filter "links" is not available for built-in value "%s".',
+                $name,
+            ));
+        }
+
+        $field = self::field($scope->directory, $name, $scope->lang());
+
+        if ($field === null) {
+            throw new ForkGenException(sprintf(
+                'Undefined field "%s" in "%s" (known: %s).',
+                $name,
+                $this->displayDirectory($scope->directory),
+                implode(', ', $this->known($scope)),
+            ));
+        }
+
+        $matches = $this->collectionsForField($name);
+
+        if ($matches === []) {
+            throw new ForkGenException(sprintf(
+                'Field "%s" is not the "field" of any collection: use "|text" for plain text.',
+                $name,
+            ));
+        }
+
+        if (count($matches) > 1) {
+            throw new ForkGenException(sprintf(
+                'Field "%s" is the "field" of collections "%s": links are ambiguous.',
+                $name,
+                implode('" and "', $matches),
+            ));
+        }
+
+        $collection = $this->schema->collections[$matches[0]];
+        $route = $this->schema->collectionRoute($collection->name);
+
+        if ($route === null) {
+            throw new ForkGenException(sprintf(
+                'Collection "%s" has no route with "collection: %s": links cannot be built.',
+                $collection->name,
+                $collection->name,
+            ));
+        }
+
+        if ($collection->group !== null) {
+            throw new ForkGenException(sprintf(
+                'Collection "%s" groups dates: "|links" needs a value collection.',
+                $collection->name,
+            ));
+        }
+
+        $index = $this->collections;
+
+        if ($index === null) {
+            throw new ForkGenException(
+                'The filter "links" requires the collection index: none was built for this render.',
+            );
+        }
+
+        $contents = is_file($field->file) ? file_get_contents($field->file) : false;
+
+        if ($contents === false) {
+            throw new ForkGenException(sprintf('Cannot read field "%s".', $this->displayFile($field->file)));
+        }
+
+        $prefix = $this->langPrefix($scope) . self::routePrefix($route);
+        $html = [];
+
+        foreach (CollectionIndex::names($contents) as $value) {
+            $slug = CollectionIndex::slug($value);
+
+            // A value whose slug is empty has no page to link to, like a value outside the
+            // index (section 30.3, step 9): it stays plain text.
+            if ($slug === '' || !$index->has($collection->name, $slug)) {
+                $html[] = self::escape($value);
+
+                continue;
+            }
+
+            // The name is the normalized one of the index — the spelling of the first
+            // record in "source" order (section 30.3, step 5), so one value is printed the
+            // same way in every card.
+            $html[] = sprintf(
+                '<a href="%s">%s</a>',
+                $this->urls->link('/' . $prefix . $slug . '/', $scope->pageUrl()),
+                self::escape($index->value($collection->name, $slug)),
+            );
+        }
+
+        return implode(', ', $html);
+    }
+
+    /**
+     * Names of the collections whose "field" is the name (section 26.4), sorted, so an
+     * ambiguous field names its collections in a predictable order.
+     *
+     * @return list<string>
+     */
+    private function collectionsForField(string $name): array
+    {
+        $names = [];
+
+        foreach ($this->schema->collections as $key => $collection) {
+            if ($collection->field === $name) {
+                $names[] = (string) $key;
+            }
+        }
+
+        sort($names, SORT_STRING);
+
+        return $names;
+    }
+
+    /**
+     * URL prefix of a collection route: the segments before the first wildcard, so a route
+     * "/tags/…" gives "tags/" and "/archive/…/…" gives "archive/"; a route that starts with a
+     * wildcard gives "". The number of wildcards does not matter: a slug is always one
+     * segment (section 26.3).
+     */
+    private static function routePrefix(Route $route): string
+    {
+        $segments = [];
+
+        foreach (Route::segments($route->path) as $segment) {
+            if (str_contains($segment, '*')) {
+                break;
+            }
+
+            $segments[] = $segment;
+        }
+
+        return $segments === [] ? '' : implode('/', $segments) . '/';
+    }
+
+    /**
+     * Whether the name belongs to a built-in group (section 8): such a name is resolved by
+     * the resolver itself and never by a field file, so "|links" refuses it.
+     */
+    private static function isBuiltin(string $name): bool
+    {
+        return $name === 'now'
+            || str_starts_with($name, 'site.')
+            || str_starts_with($name, 'dir.')
+            || str_starts_with($name, 'page.')
+            || str_starts_with($name, 'item.')
+            || str_starts_with($name, 'env.')
+            || str_starts_with($name, 'block.');
+    }
+
+    /**
+     * Escaping of a value in the link form: the same entities as FieldResolver::plain()
+     * writes, so a value with "<" or "&" prints as text and never as markup.
+     */
+    private static function escape(string $text): string
+    {
+        return htmlspecialchars($text, ENT_COMPAT | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     /**
@@ -343,14 +519,9 @@ final class FieldResolver
             // URL prefix of the page language: "" on the default language (and without
             // "languages"), "<lang>/" on a version. It is a raw path segment for
             // "{{ page.base }}{{ page.lang_prefix }}about/", so it is never converted by
-            // "url_style" (section 27.7).
-            $lang = $scope->page?->lang;
-
-            if ($lang === null) {
-                $lang = $scope->lang();
-            }
-
-            return $lang === null ? '' : $lang . '/';
+            // "url_style" (section 27.7). The "|links" filter takes the same prefix for the
+            // same reason (section 30.3, step 6).
+            return $this->langPrefix($scope);
         }
 
         if ($key === 'alternate' || str_starts_with($key, 'alternate.')) {
@@ -388,6 +559,23 @@ final class FieldResolver
                 $key,
             )),
         };
+    }
+
+    /**
+     * URL prefix of the language of a page: "" on the default language (and without
+     * "languages"), "<lang>/" on a version (section 27.7). A language version of the site
+     * keeps its pages under the prefix, so both "page.lang_prefix" and the link form of
+     * "|links" prepend it as a raw path segment, never converted by "url_style".
+     */
+    private function langPrefix(FieldScope $scope): string
+    {
+        $lang = $scope->page?->lang;
+
+        if ($lang === null) {
+            $lang = $scope->lang();
+        }
+
+        return $lang === null ? '' : $lang . '/';
     }
 
     /**

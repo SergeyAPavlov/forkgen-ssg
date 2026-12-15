@@ -228,8 +228,8 @@ final class PageFingerprintTest extends TestCase
         self::assertTrue($php['cacheable']);
         self::assertSame($php, $this->fingerprintOf('tags/php'));
         self::assertNotSame($php['key'], $tools['key']);
-        // 7 since section 32 (site blocks) is part of the material of every page
-        self::assertSame(7, PageFingerprint::VERSION);
+        // 8 since the "|links" lines of section 30.6 are part of the material
+        self::assertSame(8, PageFingerprint::VERSION);
     }
 
     /**
@@ -370,6 +370,34 @@ final class PageFingerprintTest extends TestCase
     }
 
     /**
+     * The "|links" filter prints a link only for a value the collection index knows, so the
+     * composition of a collection decides the HTML (docs/spec.md, section 30.6): a record that
+     * joins a value turns the plain text of a page into a link and rebuilds it, while a page
+     * whose values were in the index all along keeps its key.
+     */
+    public function testKeyCoversTheCollectionCompositionBehindTheLinksFilter(): void
+    {
+        $this->writeSite();
+        $this->write('templates/page.html', '{{ tags|links }}');
+        $this->write('content/about/tags.md', "rust\n");
+
+        $linked = $this->fingerprintOf('blog/hello')['key'];
+        $plain = $this->fingerprintOf('about')['key'];
+
+        $this->write('content/blog/extra/tags.md', "php\n");
+
+        // "php" and "tools" were values of the collection already: no line of "blog/hello"
+        // changed, so the page stays cached.
+        self::assertSame($linked, $this->fingerprintOf('blog/hello')['key']);
+
+        $this->write('content/blog/rust/tags.md', "rust\n");
+
+        // "rust" now has a record: "links tags rust out" became "links tags rust in".
+        self::assertNotSame($plain, $this->fingerprintOf('about')['key']);
+        self::assertSame($linked, $this->fingerprintOf('blog/hello')['key']);
+    }
+
+    /**
      * @return array{key: string, cacheable: bool}
      */
     private function fingerprintOf(
@@ -399,7 +427,7 @@ final class PageFingerprintTest extends TestCase
 
         self::assertNotNull($route, sprintf('Page "%s" has no route.', $relative));
 
-        return (new PageFingerprint($config, $tree, $schema->blocks))->of($page, $route);
+        return (new PageFingerprint($config, $tree, $schema->blocks, $schema))->of($page, $route);
     }
 
     /**

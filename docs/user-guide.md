@@ -1,7 +1,7 @@
 # ForkGen — user guide
 
 How to build a static site **without changing any code**: the content model, the routing
-schema, templates, configuration and commands. Version 1.5.0. This is a user-facing document;
+schema, templates, configuration and commands. Version 1.6.0. This is a user-facing document;
 the full normative specification is [`spec.md`](spec.md) (in Russian).
 
 ## 1. What it is and what you need
@@ -357,11 +357,14 @@ substitution, the rest of the text is copied byte for byte.
 |---|---|
 | `{{ name }}` | value as is (HTML) |
 | `{{ name\|text }}` | plain text: tags stripped, entities decoded, `& < > "` escaped |
+| `{{ name\|links }}` | the values of a value field as links to their pages (section 9.1) |
 | `\{{` | a literal `{{` (for JS templates inside a page) |
 
 Spaces inside the braces are allowed (`{{title}}` = `{{ title }}`). `|text` is required for
-attributes (`href`, `alt`, `datetime`) and `<title>`. There are no other filters;
-`{{ a|raw }}`, `{{ }}`, `{{ a b }}` are errors. There are no conditions, loops or expressions
+attributes (`href`, `alt`, `datetime`) and `<title>`. There are three filters: none (HTML),
+`|text` (plain text) and `|links` (links, section 9.1); a filter takes no arguments, so
+`{{ a|raw }}`, `{{ tags|links(tags) }}`, `{{ tags|links|text }}`, `{{ }}`, `{{ a b }}` are
+errors. There are no conditions, loops or expressions
 in templates. An unknown name is an error listing what is available. Partials are included
 via `{{ include "partials/site-head" }}` (rendered in a child fork of the page); an include has
 no fields of its own and takes no arguments, includes nest up to 16 levels, and a cycle or a
@@ -509,6 +512,46 @@ items are the virtual value directories (`dir.value`, `dir.count`). On a value p
 `values` on the collection declares values that get a page before a record carries them (a menu
 tag filled later): the value joins the index with `dir.count` = 0 and has one empty page.
 `values` is not allowed with `group`.
+
+### 9.1 Links by a field value (`|links`)
+
+A record can print its values as links to the pages of their collection — the third filter of a
+placeholder. In the header of a record page:
+
+```html
+<p class="tags">{{ tags|links }}</p>
+```
+
+and in the card of a list (`post-item`, inside a repeater):
+
+```html
+<a class="card" href="{{ dir.url }}{{ page.index }}">
+  <h2>{{ title|text }}</h2>
+  <span class="tags">{{ tags|links }}</span>
+</a>
+```
+
+The output is `<a href="/tags/php/">PHP</a>, <a href="/tags/fork-join/">fork-join</a>`: one
+`<a href>` per value, `, ` between them, the value in the spelling of the first record of the
+collection, and the address built like `dir.url` (`url_style`, `base_path`, the language prefix
+of the page) from the page address, not from the card — every card of `/tags/php/page/2/` gets
+the same prefix, and in the default absolute style the same `/tags/…/` link. If the collection
+has no record with the value yet, the value
+stays plain text; a field of separators only prints nothing.
+
+- The collection is found by the field name: exactly one collection must have `field: tags`,
+  it must have a value route (`/tags/*`) and no `group`. Otherwise the page fails with a
+  message naming the field and the collections; there are no arguments, `|links(tags)` is an
+  invalid placeholder.
+- `|links` works on a field only: `page.value`, `dir.url`, `site.title`, `now` and the `items`
+  of a wrapper are refused with `The filter "links" is not available for built-in value "…".`
+- `|text` stays the filter for attributes and inline text: `|links` inserts `<a href>`, so it
+  cannot go into `href`, `alt` or `<title>`.
+- `|links` does not build the link to the index `/tags/`: that is an ordinary template link
+  (`{{ page.base }}tags/{{ page.index }}`), and on a value page the value is already
+  `page.value`.
+- The page key covers the composition of the collection, so a record that joins a value
+  rebuilds the pages that printed it as text ([`spec.md`](spec.md), section 30.6).
 
 ## 10. Language versions
 
