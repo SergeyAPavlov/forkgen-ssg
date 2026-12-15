@@ -1,7 +1,7 @@
 # ForkGen — developer guide
 
 How the code is organized, why the specification makes the decisions it makes, what the
-limitations are, and how to add functionality. Version 1.8.0. The normative source is
+limitations are, and how to add functionality. Version 1.9.0. The normative source is
 [`spec.md`](spec.md) (in Russian); [`../CHANGELOG.md`](../CHANGELOG.md) lists the releases.
 
 ## 1. Architecture overview
@@ -92,7 +92,10 @@ real work.
 - **`BlockRenderer`** — field block, template block, repeaters (where/sort/range/page/wrap/empty)
   and a site block without a route; `PageRenderer` renders the site blocks of `blocks` (section
   32) before the blocks of the route and concatenates blocks without separators (`block.<name>`
-  travels through `Page::$blocks` and `FieldScope::$blocks`).
+  travels through `Page::$blocks` and `FieldScope::$blocks`). A repeater with `children`
+  renders the submenu of every item — `renderRepeater()` takes the base directory of the
+  submenu and the directory of the item as its page context — and hands the ready HTML to the
+  item template as the `children` placeholder (section 35.3).
 - **`SiteGenerator`** — the orchestrator: the phases above, `--clean`, assets, sitemap.
 - **`PageFingerprint`/`BuildCache`** — incremental builds; `BuildCache` also keeps the fenced
   div name cache (the `divs` section). The fingerprint reads the fields printed with `|links`
@@ -102,7 +105,9 @@ real work.
   any other field of the directory (section 33.5); a site block adds the alt fields of the
   image fields its item template prints, and a template closure that prints `dir.count` or
   `page.dir.count` (`TemplateScanner::usesDirectoryCount()`) adds `children <path> <names>`
-  lines per counted directory (section 8). `VERSION` is 10.
+  lines per counted directory (section 8). A `children` submenu adds the candidate
+  directories and the templates of every level to the material recursively, and `sort:
+  dir.mtime` on any level makes the page uncacheable (section 35.4). `VERSION` is 11.
 - **`GalleryApplication`/`PlanLoader`/`GalleryImporter`** — the gallery loader of section 34:
   `PlanLoader` parses a YAML plan into the immutable `Plan` (closed key set, templates,
   regexes, album rules), `GalleryImporter` collects and sorts the sources, resolves fields and
@@ -168,6 +173,11 @@ real work.
   model already, so counting them is no new idea; files never count. The fingerprint adds
   `children` lines only where a template prints the count, so an empty subdirectory rebuilds
   the pages that count it and nothing else.
+- **Nested menus by declaration** (section 35): a group is told from a link by data — an empty
+  submenu renders `empty`, a non-empty one `wrap` — so the markup needs no conditions; the key
+  `children` is allowed in any repeater and nests recursively, so a menu of depth N declares N
+  submenus (the schema language cannot refer to itself), and highlighting the active item is
+  left to the site's JS.
 - **Galleries are recipes, not an engine** (user guide section 16): frames are subdirectories
   and images are fields — the same repeaters, sorting and `where` filter already do the work.
   Resizing, thumbnails and EXIF stay in the separate loader (`bin/forkgen-gallery`, section 34)
@@ -190,7 +200,9 @@ real work.
 - **No plugins or themes** — extension is only via core and spec changes.
 - **No conditions or loops in templates** (see §5); includes take no arguments and have no
   fields of their own.
-- **No nested repeaters** — blocks are flat, an item template contains no other blocks.
+- **No nested repeaters beyond `children`** — blocks are flat: an item template contains no
+  other blocks, only the submenu declared by `children` (section 35); the depth of a menu is
+  the declared depth, the schema language has no recursion.
 - **No image processing in the build** — no resize, thumbnails, `srcset` or EXIF orientation:
   an image field prints the file as is; resizing and thumbnails belong to the separate loader
   `bin/forkgen-gallery` (specification, sections 33.7 and 34).
@@ -198,7 +210,9 @@ real work.
   live in the user guide (section 16) and are pinned by `tests/Fixtures/gallery`.
 - **No live reload** in `serve` — refresh the page manually; orphaned `index.html` files are
   cleaned only by `build --clean`.
-- **No auto-generated menus** — navigation is a partial with hand-written links.
+- **Menus are site blocks over a content tree** — a menu item is a directory with a field,
+  groups are `children` submenus (sections 32 and 35); the engine neither highlights the
+  active item nor reads items from any other source.
 - **Collections read only base fields**: a translated collection field creates no new values
   and no new slugs; values exist only from `tags.md` (not `tags.en.md`).
 - **`page_file` has no language versions** (a site artifact, not a page).
@@ -212,7 +226,8 @@ real work.
 - PHPUnit 10; run `composer test` (a single `tests` suite, 3 symlink skips on Windows).
 - Temporary directories via the `tests/Support/TempDirectory.php` and `FixtureDirectory.php`
   traits; fixture sites live in `tests/Fixtures` (`demo` — a copy of the demo, `failing` —
-  deliberately broken cases, `images` — image fields, `gallery` — the gallery recipes).
+  deliberately broken cases, `images` — image fields, `gallery` — the gallery recipes,
+  `menu` — a three-level nested menu).
 - `tests/Gallery/` covers the loader with a fake driver (`FakeDriver`: a picture is a text
   file `WxH` and `render()` echoes the parameters), so the importer is tested without GD,
   Imagick or exif; the tests of the real drivers call `markTestSkipped` when the extension is

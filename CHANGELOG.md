@@ -5,7 +5,7 @@ All notable changes to ForkGen are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.9.0] - 2026-12-16
 
 ### Added
 
@@ -317,7 +317,12 @@ SEO files and build cache are complete (sections 1–27).
   (`{{ include "..." }}` renders in a child fork) and incremental builds (`incremental`,
   `cache_dir`, `reused`) — `docs/spec.md`, sections 19–21.
 
-[Unreleased]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.4.0...HEAD
+[Unreleased]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.9.0...HEAD
+[1.9.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.8.0...1.9.0
+[1.8.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.7.0...1.8.0
+[1.7.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.6.0...1.7.0
+[1.6.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.5.0...1.6.0
+[1.5.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.4.0...1.5.0
 [1.4.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.2.0...1.4.0
 [1.2.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.1.0...1.2.0
 [1.1.0]: https://github.com/SergeyAPavlov/forkgen-ssg/compare/1.0.0...1.1.0

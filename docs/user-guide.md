@@ -1,7 +1,7 @@
 # ForkGen — user guide
 
 How to build a static site **without changing any code**: the content model, the routing
-schema, templates, configuration and commands. Version 1.8.0. This is a user-facing document;
+schema, templates, configuration and commands. Version 1.9.0. This is a user-facing document;
 the full normative specification is [`spec.md`](spec.md) (in Russian).
 
 ## 1. What it is and what you need
@@ -369,6 +369,7 @@ no captures: matched segments are not passed into the template (use `dir.*` inst
 | `empty` | template for an empty list |
 | `separator` | separator between items, default `"\n"` |
 | `where` | `{ field: <field> }`: keeps only the items with a non-empty field (§15) |
+| `children` | submenu rendered under every item: a repeater of its own, allowed at any depth (§15.1) |
 
 `path` forms: `rel`, `../rel`, `/abs`, any with a `[]` suffix (the direct subdirectories).
 `..` is collapsed, escaping the content root is an error. `template` is a name without an
@@ -460,6 +461,11 @@ and `env.*` values are inserted as HTML — use `|text` in attributes.
 
 `page.dir.*` is available in every context and always points at the page.
 
+A repeater with the `children` key renders a submenu under every item: the item template gets
+`{{ children }}` (ready HTML, like `items` of a wrapper), and in the wrapper, the empty
+template and the includes of that submenu the directory of fields is the directory of the
+item, not of the page (§15.1), while the item template of the submenu reads the sub-item.
+
 ### 7.4 Mockups
 
 A mockup is a whole HTML page `<mockups_dir>/<name>.html` whose areas are marked with
@@ -512,7 +518,8 @@ numerically, strings compare naturally without case (`post-2` < `post-10`), ties
 
 `wrap` receives the already-joined `items` and `count`; an empty list renders `empty` (or an
 empty string without it); `separator` is inserted only between items. There are no nested
-repeaters.
+repeaters: an item template contains no blocks of its own — the only list inside an item is
+the submenu declared by the `children` key of the block (§15.1).
 
 ## 9. Collections (tags and archives)
 
@@ -664,7 +671,8 @@ Hand-written links are not rewritten.
 content of fields, templates with their include closure, `routes.yaml` and the `env`-allowlist
 values). If the key matches and `index.html` is in place, the page is not rendered — the
 report shows `reused: N`. Pages that read `now`/`dir.mtime` are never cached (`uses now`).
-`--clean` wipes both the output and the cache.
+A site block with `children` adds the fields and the templates of every submenu level to the
+key of every page (§15.1). `--clean` wipes both the output and the cache.
 
 `forkgen serve` builds incrementally, starts `php -S 127.0.0.1:<port> -t <output_dir>` and
 rebuilds when a source changes (polling every 250 ms). There is no live reload — refresh the
@@ -780,6 +788,71 @@ routes:
 - Cache: editing the `menu` field rebuilds the whole site (the menu is on every page),
   editing `title.md` of a menu directory rebuilds only the page of that title.
   `sort: dir.mtime` in a site repeater makes pages uncacheable.
+
+### 15.1 Nested menus (`children`)
+
+A menu of groups is the same site block with the key `children`: a submenu rendered under
+every item and handed to the item template as `{{ children }}`. The submenu is a repeater of
+its own and may have `children` again — the depth of the menu is the depth of this nesting.
+
+```yaml
+blocks:
+  menu:
+    path: "/_menu[]"          # the service tree: no pages are built from "_" directories
+    repeat: all
+    where: { field: menu }    # an item is a directory with the "menu" field (its label)
+    sort: order
+    template: menu-item       # {{ children }}
+    separator: "\n"
+    children:
+      template: menu-link     # a sub-item: usually prints {{ children }} of its own level
+      where: { field: menu }
+      sort: order
+      wrap: menu-group        # a non-empty submenu: a group with items
+      empty: menu-empty       # an empty submenu: one link with the fields of the item
+      separator: "\n"
+```
+
+```html
+<!-- templates/menu-item.html: the item itself only prints its submenu -->
+{{ children }}
+
+<!-- templates/menu-group.html: wrap of the submenu; menu is the field of the item -->
+<details class="nav-group"><summary>{{ menu|text }}</summary><ul>{{ items }}</ul></details>
+
+<!-- templates/menu-empty.html: empty of the submenu; href and menu are fields of the item -->
+<a class="site-nav__single" href="{{ href|text }}">{{ menu|text }}</a>
+
+<!-- templates/menu-link.html: template of the submenu; href and menu are fields of the sub-item -->
+<li><a href="{{ href|text }}">{{ menu|text }}</a></li>
+```
+
+The content is a service directory `content/_menu/`: an item is a directory with `menu.md`
+(the label), `order.md` (the position) and, when the item is a link, `href.md` (the URL from
+the site root, which need not lie inside the menu tree). A sub-item of a group is a directory
+inside the directory of the group.
+
+- `children` takes the keys of a site block: `path`, `repeat`, `sort`, `order`, `template`,
+  `wrap`, `empty`, `separator`, `where` and `children` again. `name`, `collection` and
+  `repeat: page` are schema errors; `children.template` is required, as is `template` of the
+  block itself. Diagnostics name the block the author wrote and prefix the options of the
+  submenu with `children.` (`children.sort`, `invalid children.order`).
+- The base of a submenu is the directory of the item: without `path` it lists the direct
+  subdirectories of the item, and `children.path` (ending in `[]`, as any list) moves the
+  base below the item. `repeat` is `all` by default; `range[x:y]` is allowed.
+- The directory of fields of the wrapper and the empty template of a submenu is the
+  directory of the **item** (`{{ menu }}`, `{{ href }}`), while the item template of the
+  submenu reads the **sub-item**; `include` inside those templates sees the item as well.
+- A group and a link are told apart by data, not by conditions: an empty submenu renders
+  `empty` (one link), a non-empty one renders `wrap` (a group with `items`). A group heading
+  needs `menu.md` only: its item template prints `{{ children }}` and never reads `href`. A
+  node that is both a link and a group puts its link markup in `wrap` — and then it needs
+  `href.md` as well. A directory without `menu.md` is skipped by `where` (a draft item);
+  `tests/Fixtures/menu` is a three-level menu of this kind.
+- Cache: editing `menu.md` of a sub-item rebuilds the whole site, as does editing any menu
+  template; a subdirectory without the `menu` field changes no page key.
+- The engine does not highlight the active item: `aria-current` and opening the group of the
+  current page by `location.pathname` are a few lines of the site's own JS.
 
 ## 16. Galleries
 

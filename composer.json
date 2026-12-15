@@ -1,7 +1,7 @@
 {
     "name": "sergeyapavlov/forkgen",
     "description": "Static site generator that renders pages through fork-join tasks.",
-    "version": "1.8.0",
+    "version": "1.9.0",
     "type": "project",
     "license": "MIT",
     "keywords": [

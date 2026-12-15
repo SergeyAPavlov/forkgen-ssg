@@ -12,7 +12,7 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `1.8.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `1.9.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
@@ -46,6 +46,10 @@ names the block and the source file, and the CLI exits with code `1`.
 > decoding="async"` and takes its `alt` from the text field `cover-alt` or `alt`, `dir.count`
 > counts the direct subdirectories of any directory, and `bin/forkgen-gallery` imports photos
 > into the layouts of the user guide (sections 16 and 17; specification sections 33 and 34).
+> 1.9 adds nested menus: a repeater takes the key `children` — a submenu rendered under every
+> item and handed to the item template as `{{ children }}` — so a site block builds groups of
+> any declared depth (section 35; user guide section 15.1). A group is told from a link by
+> data: an empty submenu renders `empty`, a non-empty one `wrap`.
 > The full specification is in [docs/spec.md](docs/spec.md) (Russian).
 
 ## Documentation
