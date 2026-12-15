@@ -12,7 +12,7 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `1.7.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `1.8.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
@@ -42,6 +42,10 @@ names the block and the source file, and the CLI exits with code `1`.
 > directory and an asset at once — `{{ cover }}` prints `<img src width height alt>` with the
 > size of the file itself, `{{ cover|text }}` is the URL for attributes and a hand-written
 > `alt` (section 33).
+> 1.8 adds gallery recipes and a loader: `{{ cover }}` prints `loading="lazy"
+> decoding="async"` and takes its `alt` from the text field `cover-alt` or `alt`, `dir.count`
+> counts the direct subdirectories of any directory, and `bin/forkgen-gallery` imports photos
+> into the layouts of the user guide (sections 16 and 17; specification sections 33 and 34).
 > The full specification is in [docs/spec.md](docs/spec.md) (Russian).
 
 ## Documentation
@@ -77,6 +81,8 @@ names the block and the source file, and the CLI exits with code `1`.
 
 - PHP 8.1 or newer
 - Composer 2
+- For `bin/forkgen-gallery` only: the `exif` extension and one of `gd` or `imagick` (declared
+  as `suggest` in `composer.json`); the build itself needs none of them
 
 ## Installation
 
@@ -110,6 +116,9 @@ php bin/forkgen mockups --check                  # verify templates/ against the
 php bin/forkgen mockups --dry-run                # print the plan, write nothing
 php bin/forkgen --version
 php bin/forkgen help
+php bin/forkgen-gallery import site/import/eda.yaml   # import photos into content (section 17)
+php bin/forkgen-gallery check site/import/eda.yaml    # validate a plan, print the files, write nothing
+php bin/forkgen-gallery exif photo.jpg                # print EXIF tags to write a plan
 composer demo                                    # build --config=site/config.php --clean
 ```
 
@@ -259,8 +268,12 @@ the navigation and `</html>` into partials, so the blocks above only name the co
   malformed, reserved or colliding with a field — fails validation before the build, so
   a typo in one div does not leave the rest of the site half-built.
 - A graphic file named as a field (`cover.jpg`) is an image field **and** an asset:
-  `{{ cover }}` prints `<img src width height alt>` with the size the file itself stores,
-  `{{ cover|text }}` is the URL for attributes and a hand-written tag (section 33).
+  `{{ cover }}` prints `<img src width height alt loading="lazy" decoding="async">` with the
+  size the file itself stores and the description of `cover-alt`/`alt`, `{{ cover|text }}` is
+  the URL for attributes and a hand-written tag (section 33).
+- A gallery is a repeater over subdirectories: frames of a record (`frame-01/cover.jpg` with
+  `alt.md`) and albums with a cover (`dir.count` is the number of frames) are recipes of the
+  user guide (section 16); `bin/forkgen-gallery` writes them from a YAML plan (section 17).
 - Directories starting with `_` are service directories: they are never routed or copied,
   but a block can point at them with `path`.
 - Any other file in the tree is an asset and is copied as is.
@@ -619,7 +632,10 @@ threshold; every line of a record carries its own timestamp and level:
 
 ```
 bin/forkgen                 CLI entry point
+bin/forkgen-gallery         gallery loader CLI entry point (section 34)
 src/Console/Application.php build/serve/mockups/help/version, options, exit codes
+src/Gallery/                gallery loader: Plan, PlanLoader, GalleryImporter, ImageDriver,
+                            GdDriver, ImagickDriver, Exif, RoutesSnippet
 src/Config/                 SiteConfig (loading, path and link validation), UrlStyle
 src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefinition,
                             Collection
@@ -651,6 +667,9 @@ composer stan   # PHPStan level 8 over src/
 composer cs     # php-cs-fixer, PER-CS 2.0 (dry run)
 composer demo   # build the demo site from site/
 ```
+
+The gallery loader tests use a fake image driver; the tests of the real GD, Imagick and exif
+drivers skip themselves when the extension is not loaded.
 
 ## Contributing
 

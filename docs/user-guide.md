@@ -1,7 +1,7 @@
 # ForkGen — user guide
 
 How to build a static site **without changing any code**: the content model, the routing
-schema, templates, configuration and commands. Version 1.7.0. This is a user-facing document;
+schema, templates, configuration and commands. Version 1.8.0. This is a user-facing document;
 the full normative specification is [`spec.md`](spec.md) (in Russian).
 
 ## 1. What it is and what you need
@@ -248,7 +248,9 @@ name, a duplicate name — all fail validation before the build.
 ### 5.3 Names
 
 One rule for every directory and file: lowercase Latin letters, digits, `-`, `_`; file names
-additionally allow `.` as the extension separator. Uppercase letters, Cyrillic (and any other
+additionally allow `.` as the extension separator. A name starts with a lowercase letter or
+`_`: a digit, `-` or `.` cannot be first (`frame-01`, not `01`; the base name of a file is the
+field name, and a field name starts with a letter). Uppercase letters, Cyrillic (and any other
 non-Latin letters), spaces and `# ? % & " ' < > | \ * :` are errors with a suggested fix
 (`Invalid name "content/Blog": uppercase is not allowed, use "blog".`). Case and alphabet are
 checked, not normalized — otherwise the URL would disagree with the directory name. A Cyrillic
@@ -275,14 +277,22 @@ A graphic file whose base name is a field name is a field of its directory **and
 
 | Form | Result |
 |---|---|
-| `{{ cover }}` | `<img src="URL" width="W" height="H" alt="">` |
+| `{{ cover }}` | `<img src="URL" width="W" height="H" alt="ALT" loading="lazy" decoding="async">` |
 | `{{ cover\|text }}` | `URL` — for attributes, `<title>` and a hand-written tag |
 
 - `{{ cover }}` prints a ready `<img>` tag with the real width and height of the file (read by
   `getimagesize()`, no GD needed), so the browser reserves the place and the page does not jump
-  while the picture loads. The attribute order is fixed: `src`, `width`, `height`, `alt`. The
-  description stays empty: the generator invents no `alt`, and a hand-written tag takes the
-  text from the template: `<img src="{{ cover|text }}" width="1680" height="945" alt="Cover">`.
+  while the picture loads. The attribute order is fixed: `src`, `width`, `height`, `alt`,
+  `loading`, `decoding`; `loading="lazy"` and `decoding="async"` keep a picture below the first
+  screen from delaying the page. A hero picture that must load eagerly is written by hand:
+  `<img src="{{ cover|text }}" width="1680" height="945" alt="Cover">`.
+- `ALT` is the plain text of the field `cover-alt`, otherwise of the field `alt`, otherwise an
+  empty string: the generator invents no descriptions, and an empty `alt` is a decorative
+  picture. A text field is `md`, `html` or `txt`, or a fenced div of that name; the language
+  rules apply (`alt.de.md`, `cover-alt.de.md`), tags are stripped, runs of spaces and line
+  breaks become one space, and `& < > "` are escaped. A picture named `cover-alt.jpg` is a
+  picture field of its own, not a description. `{{ alt|text }}` prints the same text in a
+  caption — see the gallery recipes in section 16.
 - `{{ cover|text }}` is the URL of the file: `<img src="{{ cover|text }}" alt="Cover">`. The
   address is converted from the page like `dir.url` (`url_style`, `base_path` and the language
   prefix of a version all work), and a file URL never gets `index.html`.
@@ -428,7 +438,7 @@ broken include is reported before the build.
 | `page.url` | `https://…` | absolute canonical URL (needs `base_url`) |
 | `page.value` | `PHP` | collection value (collection page only) |
 | `dir.value` | `PHP` | value of an item on the `/tags/` index |
-| `dir.count` | `2` | record count of a value |
+| `dir.count` | `2` | record count of a value; number of direct subdirectories of any other directory (§16) |
 | `page.lang` | `en` | page language (needs `languages`) |
 | `page.lang_prefix` | `en/` | language URL prefix: `""` or `"<lang>/"` |
 | `page.alternate.<code>` | `/en/blog/` | link to the same page in language `<code>` |
@@ -622,6 +632,13 @@ version does not exist). In-language navigation is via `page.lang_prefix` (`""` 
 - **`'sitemap' => true`** — writes `<output>/sitemap.xml` with every HTML page in model order
   (pages with `page_file` and failed pages are not included; `<lastmod>` is deliberately
   absent).
+- **`og:image`** — the absolute URL of a picture for social previews is the site variable
+  `base_url` plus the URL of an image field:
+  `<meta property="og:image" content="{{ site.base_url }}{{ cover|text }}">`. `{{ cover|text }}`
+  follows `url_style` (§12), so the line is right with the default `absolute` style and a
+  `base_path`, and wrong in `relative` and `file` (those modes are for local preview). A page
+  without the field cannot print the line — templates have no conditions — so put it into the
+  template of a page that has a cover (a record or an album, §16); `og:url` is `{{ page.url }}`.
 
 ## 12. Link addressing
 
@@ -763,3 +780,292 @@ routes:
 - Cache: editing the `menu` field rebuilds the whole site (the menu is on every page),
   editing `title.md` of a menu directory rebuilds only the page of that title.
   `sort: dir.mtime` in a site repeater makes pages uncacheable.
+
+## 16. Galleries
+
+ForkGen has no gallery engine: an album is a directory, a frame is a subdirectory, a picture
+is an image field (§5.6) and a list of frames is a repeater. Two recipes cover the usual
+cases; `tests/Fixtures/gallery` is a working site with both of them.
+
+Frame directories follow the name rule of §5.3: `frame-01`, `frame-02`; `01` is not a valid
+name (a name starts with a letter or `_`).
+
+### 16.1 A gallery of a record (A1)
+
+Frames are the direct subdirectories of the record directory:
+
+```
+content/blog/hello/
+  title.md
+  body.md
+  frame-01/
+    cover.jpg
+    alt.md
+  frame-02/
+    cover.jpg
+    alt.md
+```
+
+`cover.jpg` is the image field of the frame (§5.6), `alt.md` is its description: `{{ cover }}`
+takes it as `alt="…"` (the field `cover-alt`, otherwise `alt`, §5.6), and `{{ alt|text }}`
+prints the same text in the caption. A frame can carry more picture fields (`thumb.jpg`) and
+text fields.
+
+```yaml
+- path: /blog/*
+  blocks:
+    - { name: post, template: post }
+    - name: photos
+      path: "[]"
+      repeat: all
+      sort: dir.name
+      template: photo-item
+      wrap: photo-list
+      empty: photo-list-empty
+      separator: "\n"
+```
+
+```html
+<!-- templates/photo-item.html -->
+<figure>{{ cover }}<figcaption>{{ alt|text }}</figcaption></figure>
+```
+
+```html
+<!-- templates/photo-list.html -->
+<div class="gallery">{{ items }}</div>
+```
+
+```html
+<!-- templates/photo-list-empty.html -->
+<p class="gallery-empty">No photos</p>
+```
+
+The output of `/blog/hello/`:
+
+```html
+<div class="gallery"><figure><img src="/blog/hello/frame-01/cover.png" width="2" height="3" alt="First frame" loading="lazy" decoding="async"><figcaption>First frame</figcaption></figure>
+…
+</div>
+```
+
+- `{{ alt|text }}` is an ordinary field read: a frame without `alt.md` fails its page
+  (`Undefined field "alt" …`). If captions are optional, leave the `<figcaption>` out of the
+  item template — the `alt` attribute of the tag is empty then.
+- `{{ dir.count }}` on the record page is the number of frames (§7.2), so a "12 photos" line
+  next to the gallery is `{{ dir.count }}` in the record template.
+- Frames are not pages while the record route has one segment (`/blog/*`). A route
+  `/blog/**` would turn `frame-01` into a page of its own — keep the record route narrow.
+- Any other subdirectory of the record would be an item too; service directories (`_drafts`)
+  and hidden ones are never listed (§5.4). When the record has other subdirectories, keep the
+  frames in a container: `blog/hello/photos/frame-01/…` with `path: "photos[]"` — the same
+  item template, only the list source changes.
+- Language versions (§10): a directory gets a mirror only where it has a translated file.
+  `/de/blog/hello/` exists when the record has a German file, and its gallery lists only
+  frames that have a German file of their own (`frame-01/alt.de.md`): a frame with `alt.md`
+  only is not mirrored and is absent in the German version. Translate the caption together
+  with the frame.
+
+### 16.2 Albums (A2)
+
+An album is a directory with a cover and the same frame subdirectories; an index page lists
+the albums, and a site block shows a teaser:
+
+```
+content/gallery/
+  title.md
+  body.md
+  eda/
+    title.md
+    date.txt
+    cover.jpg
+    cover-alt.md
+    frame-01/…
+    frame-02/…
+  sea/
+    title.md
+    date.txt
+    cover.jpg
+    frame-01/…
+```
+
+```yaml
+vars:
+  title: Gallery
+  base_url: https://example.test
+
+blocks:
+  gallery-teaser:
+    path: "/gallery[]"
+    repeat: range[1:3]
+    where: { field: cover }
+    sort: date
+    order: desc
+    template: album-card
+    wrap: album-list
+    separator: "\n"
+
+routes:
+  - path: /gallery
+    blocks:
+      - { name: body, template: gallery }
+      - name: albums
+        path: "[]"
+        repeat: all
+        where: { field: cover }
+        sort: date
+        order: desc
+        template: album-card
+        wrap: album-list
+        empty: album-list-empty
+        separator: "\n"
+
+  - path: /gallery/*
+    blocks:
+      - { name: album, template: album-page }
+      - name: photos
+        path: "[]"
+        repeat: all
+        sort: dir.name
+        template: photo-item
+        wrap: photo-list
+        empty: photo-list-empty
+        separator: "\n"
+```
+
+```html
+<!-- templates/album-card.html -->
+<a class="album" href="{{ dir.url }}{{ page.index }}">
+  <h2>{{ title|text }}</h2>
+  <span class="count">{{ dir.count }}</span>
+</a>
+```
+
+```html
+<!-- templates/album-list.html -->
+<div class="albums">{{ items }}</div>
+```
+
+```html
+<!-- templates/album-page.html: the album has title.md, date.txt and cover.jpg -->
+<article class="album">
+  <h1>{{ title|text }}</h1>
+  <time datetime="{{ date|text }}">{{ date|text }}</time>
+  {{ cover }}
+</article>
+```
+
+- `{{ dir.count }}` in an album card is the number of direct subdirectories of the album —
+  its frames (§7.2), so the card prints "12". In the card `dir.*` is the album directory and
+  `page.index` closes the link for `url_style: file` (§12).
+- The cover description is `cover-alt.md` (one album: `alt.md` would work too): `{{ cover }}`
+  takes `alt` from `cover-alt`, otherwise `alt`, otherwise stays empty (§5.6).
+- `where: { field: cover }` keeps only directories that have a cover field; it does not check
+  `date`. `sort: date` needs a `date` field in every album, otherwise the page fails with
+  `Undefined sort key "date" for item "/gallery/…".` (`date.txt` holds the date, §8).
+- The teaser is a site block (§15): `{{ block.gallery-teaser }}` in any template shows the
+  first three albums by date; `repeat: range[1:3]` slices after the filter and the sort.
+- The index route `/gallery` is an exact path, `/gallery/*` serves the albums; the frame
+  directories are in neither, so they stay non-pages. An album without frames prints the
+  `empty` template (`photo-list-empty`), an index without albums — `album-list-empty`.
+- In a language version the list shows only mirrored albums and frames (§10 and §16.1).
+
+### 16.3 Social tags and the loader
+
+The social `og:image` of a page with a cover is assembled from `site.base_url` and
+`{{ cover|text }}` — the recipe and its limits are in section 11. `og:url` is `{{ page.url }}`.
+
+Pictures, thumbnails and EXIF dates are prepared before the build: `bin/forkgen-gallery`
+(section 17, specification section 34) resizes the source photos, makes the frame directories
+and the fields of both recipes above, so the guide's layout is what the loader writes.
+
+## 17. The gallery loader (`forkgen-gallery`)
+
+Pictures are prepared before the build by a separate command, `bin/forkgen-gallery`
+(specification, section 34): it resizes photos, makes thumbnails, writes the fields,
+descriptions and dates and lays the files out as one of the gallery recipes of section 16.
+The build needs no PHP extension; the loader needs `exif` and one of `gd` or `imagick`:
+
+```bash
+php bin/forkgen-gallery --version
+php bin/forkgen-gallery help
+php bin/forkgen-gallery exif D:/photos/IMG_0001.jpg   # tags to write a plan
+php bin/forkgen-gallery check site/import/eda.yaml    # validate, print the files, write nothing
+php bin/forkgen-gallery import site/import/eda.yaml   # import into the content tree
+```
+
+The output (the summary, the files, the `routes.yaml` block, the tags of `exif`) goes to
+stdout; errors go to stderr as `forkgen-gallery: …`. Exit codes: `0` — done, `1` — plan or
+import error, `2` — CLI error.
+
+### 17.1 A plan
+
+A plan is a YAML file next to the site (`site/import/eda.yaml`); paths are counted from the
+plan file. An album of the recipe 16.2:
+
+```yaml
+source: D:/Фото/Эда-2026
+target: ../content/gallery/eda
+layout: album
+order: exif
+skip: '^\.|thumb'
+parse: '^(?<date>\d{4}-\d{2}-\d{2})_(?<slug>[^.]+)$'
+image:
+  name: cover
+  resize: { max_width: 1600, max_height: 1600, quality: 82 }
+  format: jpg
+  background: '#ffffff'
+thumbs:
+  - { name: thumb, size: 480, quality: 80 }
+fields:
+  - { name: date, from: 'exif.DateTimeOriginal', format: date }
+  - { name: caption, from: sidecar }
+alt: sidecar
+album:
+  cover: first
+  cover_resize: { max_width: 800, quality: 82 }
+  title: Эда
+  date: min
+```
+
+- `layout`: `album` — cover, `title.md`, `date.txt` and frames; `frames` — only frames of a
+  record (16.1); `fields` — files right in the target, as fields of the target page (§5.6).
+- `order`: `name` (natural), `mtime`, `exif` (the date of shooting).
+- `skip` — regex of file names to leave out; `parse` — regex with named groups of the base
+  name, so a field can take a group (`from: name.slug`) and a name template can use `{slug}`
+  (plus `{n}` and `{n:02}` for the frame number).
+- `image`: output name (`cover`), `resize` box without upscaling, `format: jpg` or `keep`
+  (keeps the source format), `background` for a JPEG from a transparent picture.
+- `thumbs`: small copies, each is a field of the frame (`thumb.jpg`, so `{{ thumb }}` in the
+  template prints `<img …>` as well).
+- `fields`: `from` is `exif.<Tag>`, `name.<group>`, `sidecar` (`<name>.md` or `<name>.txt`
+  next to the picture) or a literal; `format: date` writes `YYYY-MM-DD`, so `sort: date`
+  works.
+- `alt: sidecar` writes `alt.md` of the frame from the sidecar, when there is one; a literal
+  writes it always.
+- `album`: `cover` is the frame number or `first`; `cover_resize` makes the album cover
+  smaller than the frames; `title` becomes `title.md` (default: the target directory name);
+  `date: min` or `max` writes `date.txt` from the field `date`.
+
+### 17.2 What it writes and how it behaves
+
+- Frames are directories `frame-01`, `frame-02`, … in the order after `skip` and the sort —
+  a name starts with a letter (§5.3), so the number goes after `frame-`.
+- `--dry-run` (and `check`) validate the whole plan, read the sources through the driver and
+  print the files, writing nothing at all.
+- A target directory that is not empty is refused (`Target directory "…" is not empty.`);
+  `--force` overwrites the files of the plan and never deletes anything. Nothing is written
+  outside the target.
+- The same driver gives the same bytes on a repeated import (GD and Imagick encoders differ,
+  so commit the result of one driver).
+- Without the `exif` extension a plan without EXIF fields still works (orientation is
+  ignored); `order: exif`, `from: exif.Tag` and the `exif` command need the extension.
+- After the import the printed `routes.yaml:` block is the snippet for the layout — copy it
+  into the schema, or take it from section 16.
+- `fields` layout is the case without subdirectories: the files are fields of the target
+  page, so its template uses `{{ cover }}`, `{{ thumb }}`, `{{ caption }}`.
+
+### 17.3 Limits
+
+The loader keeps one plan to one target directory, reads the top level of the source only
+and knows the raster formats of section 5.6 (`jpg`, `jpeg`, `png`, `gif`, `webp`). It is an
+import tool, not a part of `build`: `forkgen build` never runs it.

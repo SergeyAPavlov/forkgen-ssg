@@ -14,7 +14,7 @@
 Сломанный шаблон ломает только свою страницу: остальные страницы всё равно записываются,
 отчёт называет блок и файл-источник, а CLI завершается с кодом `1`.
 
-> Статус: `1.7.0`. Модель контента — дерево каталогов `content/` плюс YAML-схема маршрутов
+> Статус: `1.8.0`. Модель контента — дерево каталогов `content/` плюс YAML-схема маршрутов
 > (`routes.yaml`); адресация ссылок записывает URL модели как пути от корня сайта,
 > ссылки относительно страницы или ссылки, готовые для `file://` (раздел 22);
 > `forkgen serve` пересобирает сайт при изменениях и раздаёт его встроенным PHP-сервером
@@ -46,6 +46,10 @@
 > каталога и ассет одновременно; `{{ cover }}` печатает `<img src width height alt>` с
 > размерами самого файла, `{{ cover|text }}` — URL для атрибутов и рукописного `alt`
 > (раздел 33).
+> 1.8 добавляет рецепты галерей и загрузчик: `{{ cover }}` печатает `loading="lazy"
+> decoding="async"` и берёт `alt` из текстового поля `cover-alt` или `alt`, `dir.count`
+> считает непосредственные подкаталоги любого каталога, а `bin/forkgen-gallery` импортирует
+> фото по раскладкам руководства пользователя (разделы 16 и 17; спецификация — разделы 33 и 34).
 > Полная спецификация — в [docs/spec.md](docs/spec.md) (на русском).
 
 ## Документация
@@ -81,6 +85,8 @@
 
 - PHP 8.1 или новее
 - Composer 2
+- Только для `bin/forkgen-gallery`: расширение `exif` и одно из `gd` или `imagick` (объявлены
+  в `composer.json` как `suggest`); сборке они не нужны
 
 ## Установка
 
@@ -114,6 +120,9 @@ php bin/forkgen mockups --check                  # сверить templates/ с 
 php bin/forkgen mockups --dry-run                # напечатать план, ничего не записывать
 php bin/forkgen --version
 php bin/forkgen help
+php bin/forkgen-gallery import site/import/eda.yaml   # импорт фото в контент (раздел 17)
+php bin/forkgen-gallery check site/import/eda.yaml    # проверить план, напечатать файлы
+php bin/forkgen-gallery exif photo.jpg                # теги EXIF, чтобы написать план
 composer demo                                    # build --config=site/config.php --clean
 ```
 
@@ -258,8 +267,12 @@ routes:
   сломанный, зарезервированный или конфликтующий с полем — валится до сборки, так что
   опечатка в одном div не оставляет сайт собранным наполовину.
 - Графический файл с именем поля (`cover.jpg`) — поле-картинка **и** ассет: `{{ cover }}`
-  печатает `<img src width height alt>` с размерами самого файла, `{{ cover|text }}` — URL
-  для атрибутов и рукописного тега (раздел 33).
+  печатает `<img src width height alt loading="lazy" decoding="async">` с размерами самого
+  файла и описанием из `cover-alt`/`alt`, `{{ cover|text }}` — URL для атрибутов и
+  рукописного тега (раздел 33).
+- Галерея — повторитель по подкаталогам: кадры записи (`frame-01/cover.jpg` и `alt.md`) и
+  альбомы с обложкой (`dir.count` — число кадров) — рецепты руководства пользователя
+  (раздел 16); `bin/forkgen-gallery` пишет их по YAML-плану (раздел 17).
 - Каталоги, начинающиеся с `_`, — служебные: они не роутятся и не копируются, но блок может
   указать их в `path`.
 - Любой другой файл дерева — ассет и копируется как есть.
@@ -613,7 +626,10 @@ notices:
 
 ```
 bin/forkgen                 точка входа CLI
+bin/forkgen-gallery         точка входа CLI загрузчика галерей (раздел 34)
 src/Console/Application.php build/serve/mockups/help/version, опции, коды выхода
+src/Gallery/                загрузчик галерей: Plan, PlanLoader, GalleryImporter, ImageDriver,
+                            GdDriver, ImagickDriver, Exif, RoutesSnippet
 src/Config/                 SiteConfig (загрузка, проверка путей и ссылок), UrlStyle
 src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefinition,
                             Collection
@@ -645,6 +661,9 @@ composer stan   # PHPStan уровня 8 по src/
 composer cs     # php-cs-fixer, PER-CS 2.0 (dry run)
 composer demo   # сборка демо-сайта из site/
 ```
+
+Тесты загрузчика галерей используют фейковый драйвер картинок; тесты настоящих драйверов
+GD, Imagick и exif скипаются сами, если расширение не загружено.
 
 ## Участие
 

@@ -94,6 +94,8 @@ final class SiteTreeLoader
         /** @var array<string, array<string, FieldFile>> $translations language => field name => file */
         $translations = [];
         $assets = [];
+        /** @var list<string> $children direct subdirectories of this directory (section 8) */
+        $children = [];
 
         foreach ($entries as $entry) {
             if ($entry === '.' || $entry === '..' || str_starts_with($entry, '.')) {
@@ -124,6 +126,12 @@ final class SiteTreeLoader
             if (is_dir($absolute)) {
                 if (!$this->validateDirectoryName($entry, $childRelative)) {
                     continue;
+                }
+
+                // Service ("_") subdirectories are never items of a repeater (section 9.1)
+                // and never count for "dir.count" (section 8).
+                if (!str_starts_with($entry, '_')) {
+                    $children[] = $entry;
                 }
 
                 $this->walk($absolute, $childRelative, $service || str_starts_with($entry, '_'));
@@ -184,6 +192,7 @@ final class SiteTreeLoader
             fields: $fields,
             assets: $assets,
             translations: $translations,
+            children: $children,
         );
     }
 

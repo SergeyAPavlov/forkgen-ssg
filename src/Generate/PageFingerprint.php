@@ -57,21 +57,31 @@ use ForkGen\Schema\Schema;
  * An image field of section 33 is a field of its directory like any other: the tag of the
  * template depends on the size of the file, and the directory fields enter the material with
  * the hash of the file, so replacing the picture or its size changes the key without a line
- * of its own.
+ * of its own. The description of the "alt" attribute (section 33.3) is the text field
+ * "<name>-alt" or "alt" of the same directory: a route block hashes every field of its
+ * directories already, and a site block — which hashes only the fields it names — adds those
+ * two names for every image field its item template prints.
+ *
+ * The number of subdirectories ("dir.count" of section 8) changes with an empty directory
+ * that has no field to hash, so a page whose templates print "dir.count" or "page.dir.count"
+ * adds a "children <path> <names>" line per directory it counts. The line is added only when
+ * the template closure of the page prints the value: a page that never counts its
+ * subdirectories keeps its key when a subdirectory appears.
  */
 final class PageFingerprint
 {
     /**
-     * Version of the material; raising it invalidates every cached key. 9 — the image fields
-     * of section 33 (a graphic file is a field of its directory and enters the material as a
-     * field); 8 — the "links" lines of section 30.6; 7 — the site blocks of section 32;
-     * 6 — the spelling of a collection value (section 26.4: a declared value has no records,
-     * so "page.value" needs its own material line); 5 — the language versions of section 27
-     * (languages, translations, alternates); 4 — the records of a collection value (section
-     * 26.8); 3 — the "env" allowlist values of section 23.3; 2 — the link addressing of
-     * section 22.
+     * Version of the material; raising it invalidates every cached key. 10 — the attributes
+     * and the "alt" chain of image fields (section 33.3) and the "children" lines of
+     * "dir.count" (section 8); 9 — the image fields of section 33 (a graphic file is a field
+     * of its directory and enters the material as a field); 8 — the "links" lines of section
+     * 30.6; 7 — the site blocks of section 32; 6 — the spelling of a collection value
+     * (section 26.4: a declared value has no records, so "page.value" needs its own material
+     * line); 5 — the language versions of section 27 (languages, translations, alternates);
+     * 4 — the records of a collection value (section 26.8); 3 — the "env" allowlist values
+     * of section 23.3; 2 — the link addressing of section 22.
      */
-    public const VERSION = 9;
+    public const VERSION = 10;
 
     /**
      * Include nesting limit of section 19.2; a cycle stops at the same depth.
@@ -89,6 +99,9 @@ final class PageFingerprint
 
     /** @var array<string, array<string, true>> template name => field names it prints with "|links" */
     private array $links = [];
+
+    /** @var array<string, bool> template name => prints "dir.count" or "page.dir.count" in its closure */
+    private array $directoryCounts = [];
 
     /**
      * @param array<string, BlockDefinition> $siteBlocks site blocks of routes.yaml (section 32)
@@ -146,11 +159,22 @@ final class PageFingerprint
         // of section 30.6, in every directory the page can read (page, block, repeater item).
         $links = $this->linkFields($route);
 
+        // A page whose templates count subdirectories adds the names of the children of the
+        // directories it reads (section 8): an empty subdirectory changes "dir.count" without
+        // a content file to hash.
+        $counts = $this->pageUsesDirectoryCount($route);
+        /** @var array<string, string> $children relative path => material line */
+        $children = [];
+
         $pageDirectory = $this->tree->directory($page->data);
 
         if ($pageDirectory !== null) {
             $this->addFields($lines, $pageDirectory, $page->lang);
             $this->addLinks($lines, $pageDirectory, $links, $page->lang);
+
+            if ($counts) {
+                $this->addChildren($children, $pageDirectory);
+            }
         }
 
         if ($page->collection !== null) {
@@ -171,6 +195,10 @@ final class PageFingerprint
                 // A block with "collection" has no directory of its own (see directories()),
                 // so the records of the value are where its templates can print "|links".
                 $this->addLinks($lines, $record, $links, $page->lang);
+
+                if ($counts) {
+                    $this->addChildren($children, $record);
+                }
             }
         }
 
@@ -182,10 +210,16 @@ final class PageFingerprint
                 continue;
             }
 
+            $blockCounts = $this->blockUsesDirectoryCount($block);
+
             foreach ($directories as $directory) {
                 $this->addFields($lines, $directory, $page->lang);
                 $this->addLinks($lines, $directory, $links, $page->lang);
                 $this->addValue($lines, $directory);
+
+                if ($blockCounts) {
+                    $this->addChildren($children, $directory);
+                }
             }
 
             if ($block->repeats && $block->sort === 'dir.mtime') {
@@ -198,7 +232,11 @@ final class PageFingerprint
         }
 
         foreach ($this->siteBlocks as $siteBlock) {
-            $cacheable = $this->addSiteBlock($lines, $page, $siteBlock, $links) && $cacheable;
+            $cacheable = $this->addSiteBlock($lines, $page, $siteBlock, $links, $children) && $cacheable;
+        }
+
+        foreach ($children as $line) {
+            $lines[] = $line;
         }
 
         sort($lines, SORT_STRING);
@@ -272,12 +310,18 @@ final class PageFingerprint
      * directory rebuilds only the page of that title, while editing its "menu" field
      * rebuilds every page, because "block.<name>" can appear anywhere.
      *
-     * @param list<string>        $lines
-     * @param array<string, true> $links field names the page prints with "|links" (section 30.6)
+     * An image field among those names prints the description of "<name>-alt" or "alt"
+     * (section 33.3): the template never names those files, so they are material of the item
+     * as well. A template that prints "dir.count" or "page.dir.count" (section 8) adds the
+     * subdirectories of its items to the material.
+     *
+     * @param list<string>          $lines
+     * @param array<string, true>   $links    field names the page prints with "|links" (section 30.6)
+     * @param array<string, string> $children relative path => "children" line (section 8)
      *
      * @return bool false when a used template reads the build moment
      */
-    private function addSiteBlock(array &$lines, Page $page, BlockDefinition $block, array $links): bool
+    private function addSiteBlock(array &$lines, Page $page, BlockDefinition $block, array $links, array &$children): bool
     {
         $relative = SourcePath::resolve($page->data, $block->path);
         $base = $relative === null ? null : $this->tree->directory($relative);
@@ -297,12 +341,17 @@ final class PageFingerprint
             $fields[] = $block->sort;
         }
 
+        $counts = $this->blockUsesDirectoryCount($block);
         $items = $block->repeats ? Subdirectories::of($this->tree, $base) : [$base];
 
         foreach ($items as $item) {
             $this->addValue($lines, $item);
-            $this->addNamedFields($lines, $item, array_values(array_unique($fields)), $page->lang);
+            $this->addNamedFields($lines, $item, $this->withImageAlt($item, $fields), $page->lang);
             $this->addLinks($lines, $item, $links, $page->lang);
+
+            if ($counts) {
+                $this->addChildren($children, $item);
+            }
         }
 
         $cacheable = !($block->repeats && $block->sort === 'dir.mtime');
@@ -312,6 +361,140 @@ final class PageFingerprint
         }
 
         return $cacheable;
+    }
+
+    /**
+     * Field names of a site block plus the description fields of every image field among
+     * them (docs/spec.md, section 33.3): "{{ cover }}" prints the text of "cover-alt" or
+     * "alt", and those files are fields of the item directory that the template never names.
+     * Only an item that has the image field gets the two extra names, so a menu directory
+     * without pictures keeps its material as it was.
+     *
+     * @param list<string> $names
+     *
+     * @return list<string>
+     */
+    private function withImageAlt(ContentDirectory $directory, array $names): array
+    {
+        $fields = array_values(array_unique($names));
+
+        foreach ($fields as $name) {
+            $field = $directory->field($name);
+
+            if ($field === null || !$field->isImage()) {
+                continue;
+            }
+
+            $fields[] = $name . '-alt';
+            $fields[] = 'alt';
+        }
+
+        return array_values(array_unique($fields));
+    }
+
+    /**
+     * Whether the template closure of a block prints "dir.count" or "page.dir.count": only
+     * then the subdirectories of its items are material of section 8.
+     */
+    private function blockUsesDirectoryCount(BlockDefinition $block): bool
+    {
+        foreach (self::blockTemplates($block) as $template) {
+            if ($this->usesDirectoryCount($template)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether any template of the route blocks or the site blocks of the page prints
+     * "dir.count" or "page.dir.count" (docs/spec.md, sections 8 and 19.3).
+     */
+    private function pageUsesDirectoryCount(Route $route): bool
+    {
+        foreach ($route->blocks as $block) {
+            if ($this->blockUsesDirectoryCount($block)) {
+                return true;
+            }
+        }
+
+        foreach ($this->siteBlocks as $siteBlock) {
+            if ($this->blockUsesDirectoryCount($siteBlock)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a template and its include closure print "dir.count" or "page.dir.count".
+     */
+    private function usesDirectoryCount(string $template): bool
+    {
+        if (isset($this->directoryCounts[$template])) {
+            return $this->directoryCounts[$template];
+        }
+
+        $seen = [];
+
+        /** @var list<array{0: string, 1: int}> $queue template name and its depth */
+        $queue = [[$template, 0]];
+
+        while ($queue !== []) {
+            [$current, $depth] = array_shift($queue);
+
+            if (isset($seen[$current])) {
+                continue;
+            }
+
+            $seen[$current] = true;
+
+            $source = $this->contents($this->config->templateFile($current));
+
+            if ($source === null) {
+                continue;
+            }
+
+            if (TemplateScanner::usesDirectoryCount($source)) {
+                return $this->directoryCounts[$template] = true;
+            }
+
+            if ($depth >= self::MAX_DEPTH) {
+                continue;
+            }
+
+            foreach (TemplateScanner::includes($source) as $include) {
+                $queue[] = [$include, $depth + 1];
+            }
+        }
+
+        return $this->directoryCounts[$template] = false;
+    }
+
+    /**
+     * Material line of the subdirectories of a directory for "dir.count" (docs/spec.md,
+     * section 8): "children <path> <names>" with the names sorted, or "-" when the directory
+     * has none. A virtual value directory is skipped: its "dir.count" is the number of records
+     * of its value, which the "value record" lines of addValue() already cover.
+     *
+     * @param array<string, string> $children relative path => line
+     */
+    private function addChildren(array &$children, ContentDirectory $directory): void
+    {
+        if ($directory->virtual) {
+            return;
+        }
+
+        $names = $directory->children;
+        sort($names, SORT_STRING);
+
+        $children[$directory->relative] = sprintf(
+            'children %s %s',
+            $directory->relative === '' ? '/' : $directory->relative,
+            $names === [] ? '-' : implode(' ', $names),
+        );
     }
 
     /**

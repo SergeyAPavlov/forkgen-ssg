@@ -1,0 +1,57 @@
+vars:
+  title: Gallery
+  base_url: https://example.test
+
+blocks:
+  gallery-teaser:
+    path: "/gallery[]"
+    repeat: range[1:3]
+    where: { field: cover }
+    sort: date
+    order: desc
+    template: album-card
+    wrap: album-list
+    separator: "\n"
+
+routes:
+  - path: /
+    blocks:
+      - { name: body, template: page }
+
+  - path: /blog/*
+    blocks:
+      - { name: post, template: post }
+      - name: photos
+        path: "[]"
+        repeat: all
+        sort: dir.name
+        template: photo-item
+        wrap: photo-list
+        empty: photo-list-empty
+        separator: "\n"
+
+  - path: /gallery
+    blocks:
+      - { name: body, template: gallery }
+      - name: albums
+        path: "[]"
+        repeat: all
+        where: { field: cover }
+        sort: date
+        order: desc
+        template: album-card
+        wrap: album-list
+        empty: album-list-empty
+        separator: "\n"
+
+  - path: /gallery/*
+    blocks:
+      - { name: album, template: album-page }
+      - name: photos
+        path: "[]"
+        repeat: all
+        sort: dir.name
+        template: photo-item
+        wrap: photo-list
+        empty: photo-list-empty
+        separator: "\n"

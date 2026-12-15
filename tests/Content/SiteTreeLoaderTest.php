@@ -198,6 +198,20 @@ final class SiteTreeLoaderTest extends TestCase
         );
     }
 
+    /**
+     * A name starts with a lowercase Latin letter or "_" (docs/spec.md, section 3.1): a
+     * digit cannot open a directory or a file, so a gallery frame is "frame-01", not "01".
+     */
+    public function testRejectsNameStartingWithADigit(): void
+    {
+        $this->write('site/content/gallery/01/title.md', 'Frame');
+
+        self::assertSame(
+            ['Invalid name "content/gallery/01": the name must start with a lowercase letter, use "content/gallery/x-01".'],
+            $this->errors($this->rootRoute()),
+        );
+    }
+
     public function testRejectsSpaceInFileName(): void
     {
         $this->write('site/content/title.md', 'Home');

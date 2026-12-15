@@ -1,7 +1,7 @@
 {
     "name": "sergeyapavlov/forkgen",
     "description": "Static site generator that renders pages through fork-join tasks.",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "type": "project",
     "license": "MIT",
     "keywords": [
@@ -43,8 +43,14 @@
         }
     },
     "bin": [
-        "bin/forkgen"
+        "bin/forkgen",
+        "bin/forkgen-gallery"
     ],
+    "suggest": {
+        "ext-exif": "Required by bin/forkgen-gallery to read EXIF tags: the date of a photo, the orientation and fields taken from EXIF.",
+        "ext-gd": "Image driver \"gd\" of bin/forkgen-gallery: resizing, thumbnails and JPEG encoding.",
+        "ext-imagick": "Image driver \"imagick\" of bin/forkgen-gallery: resizing, thumbnails and JPEG encoding."
+    },
     "scripts": {
         "test": "phpunit",
         "stan": "phpstan analyse --no-progress",

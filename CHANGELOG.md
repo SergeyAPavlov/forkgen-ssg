@@ -5,6 +5,58 @@ All notable changes to ForkGen are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-16
+
+### Added
+
+- Image fields (`docs/spec.md`, section 33) print `<img src width height alt loading="lazy"
+  decoding="async">`: the attribute order is fixed (`src`, `width`, `height`, `alt`,
+  `loading`, `decoding`), a picture below the first screen does not delay the page, and a
+  hero picture that must load eagerly is written by hand from `{{ cover|text }}` (section
+  33.3).
+- `alt` of an image field comes from the text field `cover-alt`, otherwise `alt`, otherwise
+  stays empty: tags are stripped, entities decoded, runs of spaces and line breaks become one
+  space, `& < > "` are escaped; the language rules apply (`alt.de.md`, `cover-alt.de.md`) and
+  a fenced div of that name counts too. `cover-alt.jpg` is a picture field of its own, not a
+  description; `{{ alt|text }}` in a caption is the same field.
+- `dir.count` of an ordinary directory is the number of its direct subdirectories (files,
+  `_` and `.` entries are not counted; a language version counts only subdirectories with a
+  version of their own); a virtual value directory still counts the records of its value
+  (sections 8 and 26.6). An album card can print the number of frames.
+- Gallery recipes (`docs/user-guide.md`, section 16, both languages): a gallery of a record
+  (frames as direct subdirectories `frame-01`, `frame-02`, …) and albums with an index and a
+  site-block teaser; `og:image` is assembled from `site.base_url` and `{{ cover|text }}`
+  (section 11). `tests/Fixtures/gallery` and `SiteBuildTest` keep the recipes in step with
+  the engine.
+- Gallery loader `bin/forkgen-gallery` (`docs/spec.md`, section 34, `src/Gallery/`): commands
+  `import <plan.yaml> [--dry-run] [--force] [--driver=auto|gd|imagick]`, `check <plan.yaml>`,
+  `exif <file>`, `help`, `--version`. A YAML plan says `source`, `target`, `layout` (`album`,
+  `frames`, `fields`), `order` (`name`, `mtime`, `exif`), `skip`, `parse` (named groups), the
+  image (`name`, `resize`, `format: jpg|keep`, `background`), `thumbs`, `fields`
+  (`exif.Tag`, `name.group`, `sidecar`, literal; `format: date`), `alt` and the album cover,
+  title and date. Drivers GD and Imagick sit behind `ImageDriver`, apply the EXIF orientation
+  and strip metadata; everything is validated before the first byte is written, a non-empty
+  target is refused without `--force`, a dry run writes nothing and the same driver renders
+  the same bytes. The loader needs `ext-exif` and one of `ext-gd`/`ext-imagick`
+  (`suggest` in `composer.json`); the build still needs no extension.
+- User guide section 17 in both languages describes the loader.
+
+### Changed
+
+- The incremental fingerprint is version 10 (section 19.3): a site block whose item template
+  prints an image field hashes the text fields `<name>-alt` and `alt` of its items, and a
+  page whose templates print `dir.count` or `page.dir.count` adds a `children <path> <names>`
+  line per directory it reads, so an empty subdirectory rebuilds a page that counts it while
+  other pages keep their key.
+- `ContentDirectory` carries the names of its subdirectories (`$children`), `SiteTreeLoader`
+  fills them and `LanguageMirror` keeps only the subdirectories that have a mirror;
+  `TemplateScanner::usesDirectoryCount()` recognises `dir.count`/`page.dir.count`.
+- Section 3.1 of the spec states the rule the code always enforced: a name starts with a
+  lowercase Latin letter or `_` (a digit, `-` or `.` cannot be first), so gallery frames are
+  `frame-01`; the user guide (section 5.3) says the same.
+- Spec §8, §19.3, §26.6, §33.3, §33.7, §6.3 and §7.2 are updated for the new tag, the `alt`
+  chain and `dir.count`; the user guide sections 5.6, 7.2 and 11 and the README describe them.
+
 ## [1.7.0] - 2026-12-16
 
 ### Added

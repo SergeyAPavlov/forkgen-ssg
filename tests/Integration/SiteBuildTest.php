@@ -885,7 +885,10 @@ final class SiteBuildTest extends TestCase
         $post = $this->read('site/build/post/index.html');
 
         self::assertStringContainsString('<h1>A post</h1>', $post);
-        self::assertStringContainsString('<img src="/post/cover.png" width="2" height="3" alt="">', $post);
+        self::assertStringContainsString(
+            '<img src="/post/cover.png" width="2" height="3" alt="A test picture" loading="lazy" decoding="async">',
+            $post,
+        );
         self::assertStringContainsString('<img src="/post/cover.png" alt="Cover">', $post);
         self::assertStringContainsString('<p>Text of the post.</p>', $post);
         self::assertFileExists($this->path('site/build/post/cover.png'));
@@ -915,6 +918,74 @@ final class SiteBuildTest extends TestCase
             $report->failures['/post/']->getMessage(),
         );
         self::assertStringNotContainsString('<img', $this->read('site/build/index.html'));
+    }
+
+    /**
+     * The gallery recipes of the user guide (section 16): a record gallery (A1), albums with
+     * an index (A2), the site-block teaser and the "og:image" line of section 11. The fixture
+     * is the recipe of the guide, so an engine change that breaks the recipe breaks this test.
+     */
+    public function testGalleryFixtureBuildsRecordGalleryAlbumsAndTeaser(): void
+    {
+        $this->copyFixture('gallery', $this->path('site'));
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertFalse($report->hasFailures(), implode("\n", $report->failures));
+        self::assertSame(
+            ['/', '/blog/hello/', '/gallery/', '/gallery/eda/', '/gallery/sea/'],
+            $report->written,
+        );
+
+        $post = $this->read('site/build/blog/hello/index.html');
+        self::assertStringContainsString(
+            '<div class="gallery"><figure><img src="/blog/hello/frame-01/cover.png" width="2" height="3"'
+                . ' alt="First frame" loading="lazy" decoding="async"><figcaption>First frame</figcaption></figure>',
+            $post,
+        );
+        self::assertStringContainsString(
+            '<img src="/blog/hello/frame-02/cover.png" width="2" height="3" alt="Second frame" loading="lazy" decoding="async">',
+            $post,
+        );
+        self::assertFileExists($this->path('site/build/blog/hello/frame-01/cover.png'));
+
+        $gallery = $this->read('site/build/gallery/index.html');
+        self::assertStringContainsString('<span class="count">2</span>', $gallery);
+        self::assertStringContainsString('<span class="count">1</span>', $gallery);
+
+        $sea = strpos($gallery, 'href="/gallery/sea/"');
+        $eda = strpos($gallery, 'href="/gallery/eda/"');
+        self::assertIsInt($sea);
+        self::assertIsInt($eda);
+        // Date desc: the sea album (2026-06) comes before eda (2026-05).
+        self::assertLessThan($eda, $sea);
+
+        $album = $this->read('site/build/gallery/eda/index.html');
+        self::assertStringContainsString(
+            '<meta property="og:image" content="https://example.test/gallery/eda/cover.png">',
+            $album,
+        );
+        self::assertStringContainsString(
+            '<img src="/gallery/eda/cover.png" width="2" height="3" alt="Cover of Eda" loading="lazy" decoding="async">',
+            $album,
+        );
+        self::assertStringContainsString('alt="Eda, frame two"', $album);
+
+        $seaAlbum = $this->read('site/build/gallery/sea/index.html');
+        self::assertStringContainsString(
+            '<img src="/gallery/sea/cover.png" width="2" height="3" alt="" loading="lazy" decoding="async">',
+            $seaAlbum,
+        );
+        self::assertFileExists($this->path('site/build/gallery/sea/frame-01/cover.png'));
+
+        $home = $this->read('site/build/index.html');
+        self::assertStringContainsString('<div class="albums">', $home);
+        self::assertStringContainsString('href="/gallery/sea/"', $home);
+        self::assertStringContainsString('href="/gallery/eda/"', $home);
+
+        // Frames stay data directories: no page is written for them.
+        self::assertFileDoesNotExist($this->path('site/build/blog/hello/frame-01/index.html'));
+        self::assertFileDoesNotExist($this->path('site/build/gallery/eda/frame-01/index.html'));
     }
 
     /**

@@ -520,16 +520,48 @@ final class FieldResolverTest extends TestCase
         $this->resolver()->html('dir.value', $this->scope('post'));
     }
 
-    public function testDirCountOnAnOrdinaryDirectoryThrows(): void
+    /**
+     * "dir.count" of an ordinary directory is the number of its direct subdirectories
+     * (docs/spec.md, section 8): files do not count, service ("_") subdirectories do not
+     * count, and a mirror counts only the subdirectories that have a version in its language.
+     */
+    public function testDirCountOnAnOrdinaryDirectoryCountsSubdirectories(): void
     {
-        $this->write('site/content/post/title.md', 'Post');
+        $this->write('site/content/gallery/title.md', 'Gallery');
+        $this->write('site/content/gallery/eda/title.md', 'Eda');
+        $this->write('site/content/gallery/eda/date.txt', '2026-01-01');
+        $this->write('site/content/gallery/eda/frame-01/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/gallery/eda/frame-02/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/gallery/eda/_draft/note.md', 'Draft');
+        $resolver = $this->resolver();
 
-        $this->expectException(ForkGenException::class);
-        $this->expectExceptionMessage(
-            'Undefined built-in value "dir.count" (known: dir.name, dir.path, dir.url, dir.mtime).',
+        self::assertSame('1', $resolver->html('dir.count', $this->scope('gallery')));
+        self::assertSame('2', $resolver->html('dir.count', $this->scope('gallery/eda')));
+        self::assertSame('0', $resolver->html('dir.count', $this->scope('gallery/eda/frame-01')));
+    }
+
+    /**
+     * In a repeater item "page.dir.count" still counts the subdirectories of the page
+     * directory (section 8), and in a language version the mirror counts only the
+     * subdirectories that have a version of their own (section 27.4).
+     */
+    public function testDirCountOfAPageAndOfALanguageVersion(): void
+    {
+        $this->write('site/content/gallery/title.md', 'Gallery');
+        $this->write('site/content/gallery/title.de.md', 'Galerie');
+        $this->write('site/content/gallery/album/title.md', 'Album');
+        $this->write('site/content/gallery/album/title.de.md', 'Album');
+        $this->write('site/content/gallery/album/frame-01/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/gallery/album/frame-02/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/gallery/album/frame-02/alt.de.md', 'Bild zwei');
+        $resolver = $this->resolver([], ["'languages' => ['en', 'de'],"]);
+
+        self::assertSame(
+            '2',
+            $resolver->html('page.dir.count', $this->scope('gallery/album/frame-01', 'gallery/album')),
         );
-
-        $this->resolver()->html('dir.count', $this->scope('post'));
+        self::assertSame('2', $resolver->html('dir.count', $this->scope('gallery/album')));
+        self::assertSame('1', $resolver->html('dir.count', $this->scope('de/gallery/album')));
     }
 
     /**
@@ -1024,7 +1056,7 @@ final class FieldResolverTest extends TestCase
         self::assertTrue($resolver->has('cover', $scope));
         self::assertContains('cover', $resolver->known($scope));
         self::assertSame(
-            '<img src="/blog/hello/cover.png" width="2" height="3" alt="">',
+            '<img src="/blog/hello/cover.png" width="2" height="3" alt="" loading="lazy" decoding="async">',
             $resolver->html('cover', $scope),
         );
         self::assertSame('/blog/hello/cover.png', $resolver->text('cover', $scope));
@@ -1044,7 +1076,7 @@ final class FieldResolverTest extends TestCase
         $resolver = $this->resolver();
 
         self::assertSame(
-            sprintf('<img src="/blog/hello/%s" width="%d" height="%d" alt="">', $file, ...self::dimensions($size)),
+            sprintf('<img src="/blog/hello/%s" width="%d" height="%d" alt="" loading="lazy" decoding="async">', $file, ...self::dimensions($size)),
             $resolver->html('cover', $this->scope('blog/hello')),
         );
     }
@@ -1078,18 +1110,18 @@ final class FieldResolverTest extends TestCase
         $page = $this->scope('blog/hello', 'about');
 
         self::assertSame(
-            '<img src="../blog/hello/cover.png" width="2" height="3" alt="">',
+            '<img src="../blog/hello/cover.png" width="2" height="3" alt="" loading="lazy" decoding="async">',
             $relative->html('cover', $page),
         );
         self::assertSame('../blog/hello/cover.png', $relative->text('cover', $page));
 
         self::assertSame(
-            '<img src="../../blog/hello/cover.png" width="2" height="3" alt="">',
+            '<img src="../../blog/hello/cover.png" width="2" height="3" alt="" loading="lazy" decoding="async">',
             $file->html('cover', $this->scope('blog/hello')),
         );
 
         self::assertSame(
-            '<img src="/my-site/blog/hello/cover.png" width="2" height="3" alt="">',
+            '<img src="/my-site/blog/hello/cover.png" width="2" height="3" alt="" loading="lazy" decoding="async">',
             $prefixed->html('cover', $page),
         );
     }
@@ -1106,7 +1138,7 @@ final class FieldResolverTest extends TestCase
         $resolver = $this->resolver([], ["'url_style' => 'relative',"]);
 
         self::assertSame(
-            '<img src="../blog/a/cover.png" width="2" height="3" alt="">',
+            '<img src="../blog/a/cover.png" width="2" height="3" alt="" loading="lazy" decoding="async">',
             $resolver->html('cover', $this->scope('blog/a', 'blog', 1, 2)),
         );
     }
@@ -1125,7 +1157,7 @@ final class FieldResolverTest extends TestCase
 
         self::assertTrue($resolver->has('cover', $scope));
         self::assertSame(
-            '<img src="/de/blog/hello/cover.png" width="2" height="3" alt="">',
+            '<img src="/de/blog/hello/cover.png" width="2" height="3" alt="" loading="lazy" decoding="async">',
             $resolver->html('cover', $scope),
         );
         self::assertSame('/de/blog/hello/cover.png', $resolver->text('cover', $scope));
@@ -1166,6 +1198,171 @@ final class FieldResolverTest extends TestCase
         );
 
         $resolver->links('cover', $this->scope('blog/a'));
+    }
+
+    /**
+     * The "alt" of an image field comes from the text field "alt" of the same directory
+     * (docs/spec.md, section 33.3): tags are stripped, line breaks and runs of spaces become
+     * one space. "{{ alt }}" in the figcaption of a frame is that same field.
+     */
+    public function testImageAltComesFromTheAltField(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/blog/hello/alt.md', "A **sunny**\nmorning\n");
+        $resolver = $this->resolver();
+
+        self::assertSame(
+            '<img src="/blog/hello/cover.png" width="2" height="3" alt="A sunny morning" loading="lazy" decoding="async">',
+            $resolver->html('cover', $this->scope('blog/hello')),
+        );
+        self::assertSame(
+            "<p>A <strong>sunny</strong>\nmorning</p>\n",
+            $resolver->html('alt', $this->scope('blog/hello')),
+        );
+    }
+
+    /**
+     * "<name>-alt" wins over "alt" (section 33.3): a directory with two pictures keeps one
+     * description for all ("alt.md") or one per picture ("cover-alt.md", "hero-alt.md").
+     */
+    public function testCoverAltWinsOverAlt(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/blog/hello/alt.md', 'Shared description');
+        $this->write('site/content/blog/hello/cover-alt.md', 'Cover description');
+        $resolver = $this->resolver();
+        $scope = $this->scope('blog/hello');
+
+        self::assertStringContainsString(
+            'alt="Cover description" loading="lazy" decoding="async">',
+            $resolver->html('cover', $scope),
+        );
+    }
+
+    /**
+     * The description is plain text escaped for the attribute: entities are decoded, then
+     * "& < > \"" are escaped again, so no markup can leave the attribute.
+     */
+    public function testImageAltIsEscapedAndCollapsed(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/blog/hello/alt.txt', "Tom & \"Jerry\" <b>  \n  friend\n");
+        $resolver = $this->resolver();
+
+        self::assertStringContainsString(
+            'alt="Tom &amp; &quot;Jerry&quot; &lt;b&gt; friend" loading="lazy" decoding="async">',
+            $resolver->html('cover', $this->scope('blog/hello')),
+        );
+    }
+
+    /**
+     * A fenced div named "alt" (or "<name>-alt") is a text field too (section 6.4): the
+     * description lives in the article body next to the picture.
+     */
+    public function testImageAltFallsBackToAFencedDiv(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/blog/hello/body.md', "::: alt\nInner *text*\n:::\n");
+        $resolver = $this->resolver();
+
+        self::assertStringContainsString(
+            'alt="Inner text" loading="lazy" decoding="async">',
+            $resolver->html('cover', $this->scope('blog/hello')),
+        );
+    }
+
+    /**
+     * An image qualifies as a description only as a text field: "cover-alt.jpg" is an image
+     * field of its own (section 33.2), never the "alt" of "cover.png". "alt" is empty when
+     * the directory has no description at all.
+     */
+    public function testImageAltIgnoresImageFields(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/blog/hello/cover-alt.jpg', 'not a jpeg');
+        $resolver = $this->resolver();
+
+        self::assertSame(
+            '<img src="/blog/hello/cover.png" width="2" height="3" alt="" loading="lazy" decoding="async">',
+            $resolver->html('cover', $this->scope('blog/hello')),
+        );
+
+        $this->write('site/content/blog/hello/alt.md', 'Real description');
+        $resolver = $this->resolver();
+
+        self::assertStringContainsString(
+            'alt="Real description" loading="lazy" decoding="async">',
+            $resolver->html('cover', $this->scope('blog/hello')),
+        );
+    }
+
+    /**
+     * The language rules of section 27.6 apply to the description: the translation of the
+     * scope language wins, the base field is the fallback, and "<name>-alt" still comes
+     * before "alt".
+     */
+    public function testImageAltFollowsTheLanguages(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/title.de.md', 'Hallo');
+        $this->write('site/content/blog/hello/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/blog/hello/alt.md', 'Base description');
+        $resolver = $this->resolver([], ["'languages' => ['en', 'de'],"]);
+
+        self::assertStringContainsString(
+            'alt="Base description" loading="lazy" decoding="async">',
+            $resolver->html('cover', $this->scope('de/blog/hello')),
+        );
+
+        $this->write('site/content/blog/hello/alt.de.md', 'Deutsche Beschreibung');
+        $resolver = $this->resolver([], ["'languages' => ['en', 'de'],"]);
+
+        self::assertStringContainsString(
+            'alt="Deutsche Beschreibung" loading="lazy" decoding="async">',
+            $resolver->html('cover', $this->scope('de/blog/hello')),
+        );
+
+        $this->write('site/content/blog/hello/cover-alt.de.md', 'Titelbild');
+        $resolver = $this->resolver([], ["'languages' => ['en', 'de'],"]);
+
+        self::assertStringContainsString(
+            'alt="Titelbild" loading="lazy" decoding="async">',
+            $resolver->html('cover', $this->scope('de/blog/hello')),
+        );
+        self::assertStringContainsString(
+            'alt="Base description" loading="lazy" decoding="async">',
+            $resolver->html('cover', $this->scope('blog/hello')),
+        );
+    }
+
+    /**
+     * An image of a repeater item takes the description of the item directory: every frame
+     * of a gallery carries its own "alt.md".
+     */
+    public function testImageAltOfARepeaterItemComesFromItsDirectory(): void
+    {
+        $this->write('site/content/blog/title.md', 'Blog');
+        $this->write('site/content/blog/a/title.md', 'A');
+        $this->write('site/content/blog/a/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/blog/a/alt.md', 'Picture A');
+        $this->write('site/content/blog/b/title.md', 'B');
+        $this->write('site/content/blog/b/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/blog/b/alt.md', 'Picture B');
+        $resolver = $this->resolver();
+
+        self::assertStringContainsString(
+            'alt="Picture A" loading="lazy" decoding="async">',
+            $resolver->html('cover', $this->scope('blog/a', 'blog', 1, 2)),
+        );
+        self::assertStringContainsString(
+            'alt="Picture B" loading="lazy" decoding="async">',
+            $resolver->html('cover', $this->scope('blog/b', 'blog', 2, 2)),
+        );
     }
 
     /**

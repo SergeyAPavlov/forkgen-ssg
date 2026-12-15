@@ -28,9 +28,11 @@ use ForkGen\Schema\Schema;
  * never prints a link it cannot check.
  *
  * A field file of an image format (section 33) renders as an "<img>" tag with the size of
- * the file itself, read by getimagesize(): the HTML form is the tag, the text form is the URL
- * of the file converted from the page address, like "dir.url". The size is read once per
- * file; a file that is not a readable image fails only the page whose template prints it.
+ * the file itself, read by getimagesize(), and the description of the "<name>-alt" or "alt"
+ * field of the directory ("alt" is empty when there is neither): the HTML form is the tag, the
+ * text form is the URL of the file converted from the page address, like "dir.url". The size
+ * is read once per file; a file that is not a readable image fails only the page whose
+ * template prints it.
  */
 final class FieldResolver
 {
@@ -449,10 +451,14 @@ final class FieldResolver
     }
 
     /**
-     * "dir.*" and "page.dir.*": name, path, url and mtime of a directory; "value" and
-     * "count" only of a virtual directory, which a collection generates per value
-     * (section 26.6). On a real directory the two fall through to the message with the
-     * available names: a directory cannot know which collection it is supposed to be.
+     * "dir.*" and "page.dir.*": name, path, url and mtime of a directory, the number of its
+     * direct subdirectories for "count" (section 8), and "value" only of a virtual directory,
+     * which a collection generates per value (section 26.6). A virtual value directory
+     * answers "count" with the number of records of its value, an ordinary one with the
+     * subdirectories of its own language (a mirror counts only the subdirectories that have
+     * a version, a service directory is not counted). On a real directory "value" falls
+     * through to the message with the available names: a directory cannot know which
+     * collection it is supposed to be.
      */
     private function directoryValue(string $prefix, string $key, ContentDirectory $directory, FieldScope $scope): string
     {
@@ -462,9 +468,7 @@ final class FieldResolver
             'url' => $this->urls->directory($directory->url(), $scope->pageUrl()),
             'mtime' => $directory->mtime(),
             'value' => $directory->value ?? $this->undefinedDirectoryValue($prefix, $key),
-            'count' => $directory->count === null
-                ? $this->undefinedDirectoryValue($prefix, $key)
-                : (string) $directory->count,
+            'count' => (string) ($directory->count ?? count($directory->children)),
             default => $this->undefinedDirectoryValue($prefix, $key),
         };
     }
@@ -725,21 +729,86 @@ final class FieldResolver
     /**
      * HTML of an image field (docs/spec.md, section 33): the tag with the size of the file
      * itself, so the browser reserves the place before the picture loads and the page does
-     * not jump. "alt" stays empty: the generator does not write descriptions, an empty "alt"
-     * is a decorative image, and a meaningful one is written by hand where the template
-     * prints the picture in article text. The URL is converted from the page address, like
-     * "dir.url", so "url_style", "base_path" and a language version behave the same way.
+     * not jump. The attributes are written in a fixed order: "src", "width", "height",
+     * "alt", "loading", "decoding". "loading" and "decoding" are "lazy" and "async": a
+     * picture field is usually below the first screen, and async decoding does not delay the
+     * first paint; a hero picture that must load eagerly is written by hand with
+     * "{{ cover|text }}".
+     *
+     * "alt" is the description of the field "<name>-alt" or "alt" of the same directory
+     * (see alt()), an empty string when the directory has neither: the generator invents no
+     * descriptions, and an empty "alt" is a decorative image. The URL is converted from the
+     * page address, like "dir.url", so "url_style", "base_path" and a language version
+     * behave the same way.
      */
     private function image(FieldFile $field, FieldScope $scope): string
     {
         [$width, $height] = $this->size($field);
 
         return sprintf(
-            '<img src="%s" width="%d" height="%d" alt="">',
+            '<img src="%s" width="%d" height="%d" alt="%s" loading="lazy" decoding="async">',
             self::escape($this->imageUrl($field, $scope)),
             $width,
             $height,
+            $this->alt($field, $scope),
         );
+    }
+
+    /**
+     * Description of an image field for the "alt" attribute (docs/spec.md, section 33.3):
+     * the text field "<name>-alt", otherwise the text field "alt", otherwise an empty
+     * string. Each name is looked up like a placeholder of the scope (sections 6.2 and
+     * 27.6): the translation of the scope language, the base file, then a fenced div of that
+     * name. A text field is "md", "html" or "txt": an image field of the same name
+     * ("cover-alt.jpg") is a field of its own and is never a description.
+     *
+     * The pair "cover-alt" and "alt" covers both cases: one directory with "cover.jpg" and
+     * "thumb.jpg" shares the description of "alt.md", while two pictures with different
+     * descriptions keep "cover-alt.md" and "hero-alt.md". The value is plain text: tags are
+     * stripped, entities decoded, runs of whitespace and line breaks become one space, and
+     * the result is escaped for the attribute.
+     */
+    private function alt(FieldFile $field, FieldScope $scope): string
+    {
+        $directory = $scope->directory;
+        $lang = $scope->lang();
+        /** @var array<string, string>|null $divs parsed only when no text field names the description */
+        $divs = null;
+
+        foreach ([$field->name . '-alt', 'alt'] as $name) {
+            $candidate = $lang === null ? null : $directory->translation($name, $lang);
+            $candidate ??= $directory->field($name);
+
+            if ($candidate !== null && !$candidate->isImage()) {
+                return self::altValue($this->document($candidate)['html']);
+            }
+
+            if ($candidate !== null) {
+                continue;
+            }
+
+            $divs ??= $this->divValues($directory, $lang);
+
+            if (isset($divs[$name])) {
+                return self::altValue($divs[$name]);
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Plain text of a description for the "alt" attribute: whitespace runs (spaces, tabs,
+     * line breaks) become one space, the ends are trimmed and the result is escaped with the
+     * entities of FieldResolver::escape(), so quotes and angle brackets cannot leave the
+     * attribute.
+     */
+    private static function altValue(string $html): string
+    {
+        $text = self::unplain($html);
+        $collapsed = preg_replace('/\s+/u', ' ', $text);
+
+        return self::escape(trim($collapsed ?? $text));
     }
 
     /**

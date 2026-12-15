@@ -11,6 +11,10 @@ use ForkGen\Config\SiteConfig;
  * exists where a directory has a file of that language, and every ancestor of a mirror is a
  * mirror too, so the root of a language is a page like the root of the site. A value of a
  * collection gets a version where at least one of its records is translated (section 27.5).
+ *
+ * A mirror counts as its subdirectories only the ones that have a version in the language
+ * (section 8): "dir.count" of "/de/gallery/eda/" is the number of frames the German gallery
+ * lists, not the number of frames of the base directory.
  */
 final class LanguageMirror
 {
@@ -26,7 +30,8 @@ final class LanguageMirror
      */
     public function build(array $directories, CollectionIndex $index): array
     {
-        $mirrors = [];
+        /** @var array<string, array{string, string}> $specs mirror path => [base path, language] */
+        $specs = [];
 
         foreach ($this->config->languages as $language) {
             if ($language === $this->config->defaultLanguage()) {
@@ -38,10 +43,12 @@ final class LanguageMirror
                     continue;
                 }
 
+                $path = (string) $path;
+
                 if ($directory->virtual) {
-                    foreach ($index->recordsAt((string) $path) ?? [] as $record) {
+                    foreach ($index->recordsAt($path) ?? [] as $record) {
                         if (isset($record->translations[$language])) {
-                            $this->addMirror($mirrors, $directories, $language, (string) $path);
+                            $this->addAncestors($specs, $directories, $language, $path);
                             break;
                         }
                     }
@@ -50,23 +57,39 @@ final class LanguageMirror
                 }
 
                 if (isset($directory->translations[$language])) {
-                    $this->addMirror($mirrors, $directories, $language, (string) $path);
+                    $this->addAncestors($specs, $directories, $language, $path);
                 }
             }
+        }
+
+        $mirrors = [];
+
+        foreach ($specs as $mirror => [$base, $language]) {
+            $children = [];
+
+            foreach ($directories[$base]->children as $name) {
+                $child = $language . '/' . ($base === '' ? $name : $base . '/' . $name);
+
+                if (isset($specs[$child])) {
+                    $children[] = $name;
+                }
+            }
+
+            $mirrors[$mirror] = $directories[$base]->mirror($language, $children);
         }
 
         return $mirrors;
     }
 
     /**
-     * Adds a mirror and the mirrors of its ancestors, each built from the directory of the
+     * Collects a mirror and the mirrors of its ancestors, each built from the directory of the
      * same path: "/en/blog/hello" needs "/en/blog" and "/en", which may have no translation
      * of their own and fall back to their base fields (section 27.4).
      *
-     * @param array<string, ContentDirectory> $mirrors
-     * @param array<string, ContentDirectory> $directories
+     * @param array<string, array{string, string}> $specs
+     * @param array<string, ContentDirectory>      $directories
      */
-    private function addMirror(array &$mirrors, array $directories, string $language, string $path): void
+    private function addAncestors(array &$specs, array $directories, string $language, string $path): void
     {
         $segments = $path === '' ? [] : explode('/', $path);
 
@@ -74,11 +97,11 @@ final class LanguageMirror
             $base = implode('/', array_slice($segments, 0, $length));
             $mirror = $language . ($base === '' ? '' : '/' . $base);
 
-            if (isset($mirrors[$mirror]) || !isset($directories[$base])) {
+            if (isset($specs[$mirror]) || !isset($directories[$base])) {
                 continue;
             }
 
-            $mirrors[$mirror] = $directories[$base]->mirror($language);
+            $specs[$mirror] = [$base, $language];
         }
     }
 }

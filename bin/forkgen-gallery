@@ -1,0 +1,54 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use ForkGen\Gallery\GalleryApplication;
+
+$autoloaders = [
+    __DIR__ . '/../vendor/autoload.php', // repository checkout
+    __DIR__ . '/../../../autoload.php',  // installed as a composer dependency
+];
+
+foreach ($autoloaders as $autoloader) {
+    if (is_file($autoloader)) {
+        require $autoloader;
+        break;
+    }
+}
+
+if (!class_exists(GalleryApplication::class)) {
+    fwrite(STDERR, 'forkgen-gallery: dependencies are not installed, run "composer install" first.' . PHP_EOL);
+    exit(1);
+}
+
+set_exception_handler(static function (Throwable $error): void {
+    fwrite(STDERR, sprintf(
+        'forkgen-gallery: Unhandled %s: %s in "%s" (line %d).' . PHP_EOL,
+        $error::class,
+        $error->getMessage(),
+        $error->getFile(),
+        $error->getLine(),
+    ));
+
+    exit(1);
+});
+
+register_shutdown_function(static function (): void {
+    $error = error_get_last();
+
+    if ($error === null || ($error['type'] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR)) === 0) {
+        return;
+    }
+
+    fwrite(STDERR, sprintf(
+        'forkgen-gallery: Fatal error: %s in "%s" (line %d).' . PHP_EOL,
+        $error['message'],
+        $error['file'],
+        $error['line'],
+    ));
+
+    exit(1);
+});
+
+exit((new GalleryApplication())->run($_SERVER['argv']));

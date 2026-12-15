@@ -248,4 +248,23 @@ final class TemplateScanner
 
         return false;
     }
+
+    /**
+     * True when a template renders the number of subdirectories of a directory: `dir.count`
+     * or `page.dir.count` (docs/spec.md, sections 8 and 19.3). The incremental build adds
+     * the names of the subdirectories to the material of such a page only, so adding an
+     * empty subdirectory does not rebuild pages that never count them.
+     */
+    public static function usesDirectoryCount(string $source): bool
+    {
+        foreach (self::placeholders($source) as $body) {
+            $placeholder = self::parsePlaceholder($body);
+
+            if ($placeholder !== null && in_array($placeholder[0], ['dir.count', 'page.dir.count'], true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

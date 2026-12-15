@@ -1,7 +1,7 @@
 # ForkGen — developer guide
 
 How the code is organized, why the specification makes the decisions it makes, what the
-limitations are, and how to add functionality. Version 1.7.0. The normative source is
+limitations are, and how to add functionality. Version 1.8.0. The normative source is
 [`spec.md`](spec.md) (in Russian); [`../CHANGELOG.md`](../CHANGELOG.md) lists the releases.
 
 ## 1. Architecture overview
@@ -11,7 +11,11 @@ about the layers above it.
 
 ```
 bin/forkgen                  CLI entry point, finds the autoloader
+bin/forkgen-gallery          gallery loader CLI (section 34), finds the autoloader
 src/Console/Application.php  build/serve/mockups/help/version, option parsing, exit codes 0/1/2
+src/Gallery/                 gallery loader: Plan, PlanLoader, GalleryImporter, ImageDriver,
+                             GdDriver, ImagickDriver, DriverFactory, ImageFile, Exif, Frame,
+                             ImportReport, RoutesSnippet, GalleryApplication
 src/Config/                  SiteConfig (config loading/validation), UrlStyle
 src/Schema/                  SchemaLoader, CollectionLoader, BlockLoader, Schema, Route,
                              BlockDefinition, Collection
@@ -44,7 +48,8 @@ real work.
    does not wipe the previous build.
 2. **Page keys** — `PageFingerprint` gives each page a SHA-256 over its material (fields,
    repeater items, templates with their include closure, `routes.yaml`, `env`-allowlist
-   values, and the `|links` lines of the collection values the page prints).
+   values, the `|links` lines of the collection values the page prints, the alt fields of
+   image fields printed by site blocks and the `children` lines of counted subdirectories).
 3. **Cache reuse** — `BuildCache` compares the key and the existing `index.html`; a matching
    page is not rendered (`reused`).
 4. **Forks** — `ForkJoin::all()` renders the remaining pages in parallel.
@@ -75,9 +80,12 @@ real work.
   no `group`), and keeps a value the index does not know as plain text. The index comes from
   `SiteTree::$collections`; `null` makes the filter fail instead of printing unchecked links.
   An image field (section 33) renders as an `<img>` tag: `FieldFile::isImage()` marks the
-  format, `image()` reads the size with `getimagesize()` once per file and `imageUrl()`
+  format, `image()` reads the size with `getimagesize()` once per file, writes `loading="lazy"
+  decoding="async"` and takes `alt` from the text field `<name>-alt` or `alt` (`alt()`:
+  translation, base file, fenced div; plain text, collapsed and escaped), and `imageUrl()`
   converts the file URL from the page address like `dir.url`; the text form of an image field
-  is its URL.
+  is its URL. `dir.count` of an ordinary directory is `count($directory->children)` — the
+  subdirectories of its own language, a virtual value directory keeps its record count.
 - **`TemplateRenderer`** — text templates `{{ name }}` with the filters of `TemplateScanner`
   (`FILTER_NONE`, `FILTER_TEXT`, `FILTER_LINKS`); the scanner also checks includes and
   `usesBuildTime` during schema validation, and the mockup check uses the same parser.
@@ -91,7 +99,18 @@ real work.
   from the templates of the page and adds a `links <collection> <slug> in` (or `<value> out`)
   line per value, because the composition of a collection decides whether the value is a link
   (section 30.6). Image fields enter the page material as `content <path> <sha256>` lines like
-  any other field of the directory (section 33.5); `VERSION` is 9.
+  any other field of the directory (section 33.5); a site block adds the alt fields of the
+  image fields its item template prints, and a template closure that prints `dir.count` or
+  `page.dir.count` (`TemplateScanner::usesDirectoryCount()`) adds `children <path> <names>`
+  lines per counted directory (section 8). `VERSION` is 10.
+- **`GalleryApplication`/`PlanLoader`/`GalleryImporter`** — the gallery loader of section 34:
+  `PlanLoader` parses a YAML plan into the immutable `Plan` (closed key set, templates,
+  regexes, album rules), `GalleryImporter` collects and sorts the sources, resolves fields and
+  sidecars, plans every output path (collisions, field names, validate-then-write) and calls
+  `ImageDriver::render()` per picture; `GdDriver`/`ImagickDriver` live behind `ImageDriver`
+  and `DriverFactory` chooses one (`auto`: Imagick, then GD; no extension is an error), `Exif`
+  flattens tags, reads the orientation and turns EXIF dates into `YYYY-MM-DD`, `RoutesSnippet`
+  prints the schema block of the layout. The build never touches `src/Gallery/`.
 - **`DevServer`/`TreeWatcher`** — dev mode: `php -S` as a child process + change polling.
 - **`MockupCompiler`/`MockupReport`** — the `mockups` command: cuts the regions of
   `mockups/<name>.html` into `templates/<name>/<region>.html`, compares the tree for `--check`
@@ -142,8 +161,18 @@ real work.
 - **Image fields** (`cover.jpg` is a field and an asset at once): the size is read by
   `getimagesize()` at render time, so the build needs no GD and the tree never opens binary
   files; a broken picture is an error of the page that prints it (section 33). The tag is
-  `src`, `width`, `height`, `alt` (empty): the generator invents no descriptions, and a
-  hand-written tag takes `{{ cover|text }}` for attributes and `alt`.
+  `src`, `width`, `height`, `alt`, `loading="lazy"`, `decoding="async"`; the description is
+  the text field `<name>-alt` or `alt` of the directory — content describes the picture, the
+  template writes markup.
+- **`dir.count` of every directory** (section 8): a subdirectory is a list item in the content
+  model already, so counting them is no new idea; files never count. The fingerprint adds
+  `children` lines only where a template prints the count, so an empty subdirectory rebuilds
+  the pages that count it and nothing else.
+- **Galleries are recipes, not an engine** (user guide section 16): frames are subdirectories
+  and images are fields — the same repeaters, sorting and `where` filter already do the work.
+  Resizing, thumbnails and EXIF stay in the separate loader (`bin/forkgen-gallery`, section 34)
+  so the build remains free of PHP extensions; the loader writes plain directories and files
+  of the content tree and never runs during `build`.
 - **Content-based incremental builds**, not mtime: the key is a SHA-256 over the page
   material, the cache does not travel between machines.
 - **A mockup is a design reference, not a layout**: `forkgen mockups` is a separate command
@@ -162,8 +191,11 @@ real work.
 - **No conditions or loops in templates** (see §5); includes take no arguments and have no
   fields of their own.
 - **No nested repeaters** — blocks are flat, an item template contains no other blocks.
-- **No image processing in the build** — no resize, thumbnails, `srcset`, EXIF orientation or
-  descriptions (`alt`): an image field prints the file as is (specification, section 33.7).
+- **No image processing in the build** — no resize, thumbnails, `srcset` or EXIF orientation:
+  an image field prints the file as is; resizing and thumbnails belong to the separate loader
+  `bin/forkgen-gallery` (specification, sections 33.7 and 34).
+- **No gallery engine** — frames are subdirectories and lists are repeaters; the two recipes
+  live in the user guide (section 16) and are pinned by `tests/Fixtures/gallery`.
 - **No live reload** in `serve` — refresh the page manually; orphaned `index.html` files are
   cleaned only by `build --clean`.
 - **No auto-generated menus** — navigation is a partial with hand-written links.
@@ -180,7 +212,11 @@ real work.
 - PHPUnit 10; run `composer test` (a single `tests` suite, 3 symlink skips on Windows).
 - Temporary directories via the `tests/Support/TempDirectory.php` and `FixtureDirectory.php`
   traits; fixture sites live in `tests/Fixtures` (`demo` — a copy of the demo, `failing` —
-  deliberately broken cases, `images` — image fields).
+  deliberately broken cases, `images` — image fields, `gallery` — the gallery recipes).
+- `tests/Gallery/` covers the loader with a fake driver (`FakeDriver`: a picture is a text
+  file `WxH` and `render()` echoes the parameters), so the importer is tested without GD,
+  Imagick or exif; the tests of the real drivers call `markTestSkipped` when the extension is
+  not loaded (the same for the symlink tests on Windows).
 - Tests assert error messages verbatim (per §12.3), so any wording change must also update
   the test and the message catalog.
 - `tests/Docs/MarkdownLinksTest.php` checks every relative link and anchor of the tracked

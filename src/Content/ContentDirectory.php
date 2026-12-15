@@ -21,6 +21,12 @@ namespace ForkGen\Content;
  * assets, the source and the mtime of the directory it mirrors, plus the language code in
  * "lang" and in "relative" ("en/blog/hello"). Its translations are kept apart, so a
  * "<field>.<lang>.<ext>" file never shadows the base field of the default language.
+ *
+ * "children" lists the direct subdirectories of the directory in the tree and is the count
+ * of the "dir.count" built-in for an ordinary directory (section 8): the subdirectories of
+ * its own language without service ("_") ones, and for a mirror only those subdirectories
+ * that have a version in the language. A file never counts, and a virtual directory has no
+ * subdirectories: its "dir.count" is the number of records of its value (section 26.6).
  */
 final class ContentDirectory
 {
@@ -37,6 +43,8 @@ final class ContentDirectory
      * @param string|null                                 $lang         language code of a mirror, null for the
      *                                                                   default language (section 27.4)
      * @param array<string, array<string, FieldFile>>      $translations language code => field name => file
+     * @param list<string>                                $children     names of the direct subdirectories of this
+     *                                                                   directory in the tree (section 8)
      */
     public function __construct(
         public readonly string $relative,
@@ -50,6 +58,7 @@ final class ContentDirectory
         public readonly ?int $count = null,
         public readonly ?string $lang = null,
         public readonly array $translations = [],
+        public readonly array $children = [],
     ) {}
 
     /**
@@ -129,8 +138,12 @@ final class ContentDirectory
      * timestamp under the prefix "<lang>/", with the language code set. Everything else stays
      * as it is, so a mirror reads the translations of the directory it mirrors and falls back
      * to its base fields (section 27.6).
+     *
+     * @param list<string> $children names of the direct subdirectories of the version: the
+     *                               subdirectories of the base directory that have a mirror in
+     *                               the language (section 8)
      */
-    public function mirror(string $lang): self
+    public function mirror(string $lang, array $children = []): self
     {
         return new self(
             relative: $lang . ($this->relative === '' ? '' : '/' . $this->relative),
@@ -144,6 +157,7 @@ final class ContentDirectory
             count: $this->count,
             lang: $lang,
             translations: $this->translations,
+            children: $children,
         );
     }
 }

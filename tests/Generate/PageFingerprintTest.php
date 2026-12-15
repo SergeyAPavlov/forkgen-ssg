@@ -229,7 +229,7 @@ final class PageFingerprintTest extends TestCase
         self::assertSame($php, $this->fingerprintOf('tags/php'));
         self::assertNotSame($php['key'], $tools['key']);
         // 9 since the image fields of section 33 are fields of their directory
-        self::assertSame(9, PageFingerprint::VERSION);
+        self::assertSame(10, PageFingerprint::VERSION);
     }
 
     /**
@@ -414,6 +414,95 @@ final class PageFingerprintTest extends TestCase
         $this->write('content/blog/hello/cover.jpg', 'other jpeg');
 
         self::assertNotSame($before, $this->fingerprintOf('blog/hello')['key']);
+    }
+
+    /**
+     * The "alt" of an image field is the text field "<name>-alt" or "alt" of the same
+     * directory (docs/spec.md, section 33.3): the route block hashes every field of its
+     * directory, but a site block hashes only the fields its item template names, so the two
+     * description names of an image it prints are added to the material of the item.
+     */
+    public function testKeyOfASiteBlockCoversTheAltOfAnImageField(): void
+    {
+        $this->writeMenuSite();
+        $this->write('templates/menu-item.html', '{{ cover }}');
+        $this->write('content/about/cover.jpg', 'jpeg');
+        $this->write('content/about/alt.md', 'About picture');
+
+        $before = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('content/about/alt.md', 'About picture again');
+
+        self::assertNotSame($before, $this->fingerprintOf('blog/hello')['key']);
+
+        $withAlt = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('content/about/cover-alt.md', 'Cover of about');
+
+        self::assertNotSame($withAlt, $this->fingerprintOf('blog/hello')['key']);
+    }
+
+    /**
+     * "dir.count" of an ordinary directory counts its direct subdirectories (docs/spec.md,
+     * section 8): an empty subdirectory has no field to hash, so a page whose templates print
+     * the value adds the names of the children to the material. A page that never counts them
+     * keeps its key when a subdirectory appears.
+     */
+    public function testKeyCoversTheSubdirectoriesTheTemplateCounts(): void
+    {
+        $this->writeSite();
+
+        $before = $this->fingerprintOf('about')['key'];
+
+        $this->write('content/about/notes/note.md', "A note\n");
+
+        self::assertSame($before, $this->fingerprintOf('about')['key']);
+
+        $this->write('templates/page.html', '{{ dir.count }}');
+        $counted = $this->fingerprintOf('about')['key'];
+
+        $this->write('content/about/more/note.md', "More\n");
+
+        self::assertNotSame($counted, $this->fingerprintOf('about')['key']);
+    }
+
+    /**
+     * A site block whose item template counts subdirectories depends on them as well: the
+     * "children" lines of every item are material of every page that renders the block.
+     */
+    public function testKeyOfASiteBlockCoversTheSubdirectoriesItCounts(): void
+    {
+        $this->writeMenuSite();
+        $this->write('templates/menu-item.html', '{{ dir.count }}');
+
+        $before = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('content/about/sub/note.md', "Sub\n");
+
+        self::assertNotSame($before, $this->fingerprintOf('blog/hello')['key']);
+    }
+
+    /**
+     * The description fields of an image field are ordinary fields of the directory of a
+     * route block (section 33.3): editing "alt.md" or "cover-alt.md" rebuilds the page.
+     */
+    public function testEditingTheAltFieldChangesTheKey(): void
+    {
+        $this->writeSite();
+        $this->write('content/blog/hello/cover.jpg', 'jpeg');
+        $this->write('content/blog/hello/alt.md', 'Hello picture');
+
+        $before = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('content/blog/hello/alt.md', 'Hello picture again');
+
+        self::assertNotSame($before, $this->fingerprintOf('blog/hello')['key']);
+
+        $withAlt = $this->fingerprintOf('blog/hello')['key'];
+
+        $this->write('content/blog/hello/cover-alt.md', 'Cover of hello');
+
+        self::assertNotSame($withAlt, $this->fingerprintOf('blog/hello')['key']);
     }
 
     /**
