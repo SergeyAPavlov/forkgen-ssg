@@ -26,6 +26,11 @@ use ForkGen\Schema\Schema;
  * (section 30): a value in the index becomes a link to its page, a value outside it stays
  * plain text. Without the index (null) the filter fails, so a resolver built for a test
  * never prints a link it cannot check.
+ *
+ * A field file of an image format (section 33) renders as an "<img>" tag with the size of
+ * the file itself, read by getimagesize(): the HTML form is the tag, the text form is the URL
+ * of the file converted from the page address, like "dir.url". The size is read once per
+ * file; a file that is not a readable image fails only the page whose template prints it.
  */
 final class FieldResolver
 {
@@ -34,6 +39,9 @@ final class FieldResolver
 
     /** @var array<string, array<string, string>> directory source => div name => html */
     private array $divs = [];
+
+    /** @var array<string, array{int, int}|null> field file => width and height, null when unreadable */
+    private array $images = [];
 
     private readonly UrlConverter $urls;
 
@@ -66,7 +74,7 @@ final class FieldResolver
         $field = self::field($scope->directory, $name, $lang);
 
         if ($field !== null) {
-            return $this->document($field)['html'];
+            return $field->isImage() ? $this->image($field, $scope) : $this->document($field)['html'];
         }
 
         if (isset($divs[$name])) {
@@ -82,19 +90,32 @@ final class FieldResolver
     }
 
     /**
-     * Plain text of a field: tags stripped, entities decoded, "& < > \"" escaped.
+     * Plain text of a field: tags stripped, entities decoded, "& < > \"" escaped. An image
+     * field has no text: its text form is the URL of the file (section 33).
      */
     public function text(string $name, FieldScope $scope): string
     {
+        $field = $this->fieldOf($name, $scope);
+
+        if ($field !== null && $field->isImage()) {
+            return self::escape($this->imageUrl($field, $scope));
+        }
+
         return self::plain($this->html($name, $scope));
     }
 
     /**
      * Plain text without escaping, trimmed: the value a "sort" key compares
-     * (docs/spec.md, section 9.3).
+     * (docs/spec.md, section 9.3). An image field is compared by its URL (section 33).
      */
     public function plainText(string $name, FieldScope $scope): string
     {
+        $field = $this->fieldOf($name, $scope);
+
+        if ($field !== null && $field->isImage()) {
+            return $this->imageUrl($field, $scope);
+        }
+
         return self::unplain($this->html($name, $scope));
     }
 
@@ -162,6 +183,13 @@ final class FieldResolver
                 $name,
                 $this->displayDirectory($scope->directory),
                 implode(', ', $this->known($scope)),
+            ));
+        }
+
+        if ($field->isImage()) {
+            throw new ForkGenException(sprintf(
+                'Field "%s" is an image: the filter "links" needs a value field.',
+                $name,
             ));
         }
 
@@ -682,6 +710,78 @@ final class FieldResolver
         }
 
         return $value;
+    }
+
+    /**
+     * Field file of a name in a scope, or null when the name is a built-in value or has no
+     * field file (a fenced div or an unknown name). The text forms of an image field ask
+     * here before they call html(), which builds the tag (section 33).
+     */
+    private function fieldOf(string $name, FieldScope $scope): ?FieldFile
+    {
+        return self::isBuiltin($name) ? null : self::field($scope->directory, $name, $scope->lang());
+    }
+
+    /**
+     * HTML of an image field (docs/spec.md, section 33): the tag with the size of the file
+     * itself, so the browser reserves the place before the picture loads and the page does
+     * not jump. "alt" stays empty: the generator does not write descriptions, an empty "alt"
+     * is a decorative image, and a meaningful one is written by hand where the template
+     * prints the picture in article text. The URL is converted from the page address, like
+     * "dir.url", so "url_style", "base_path" and a language version behave the same way.
+     */
+    private function image(FieldFile $field, FieldScope $scope): string
+    {
+        [$width, $height] = $this->size($field);
+
+        return sprintf(
+            '<img src="%s" width="%d" height="%d" alt="">',
+            self::escape($this->imageUrl($field, $scope)),
+            $width,
+            $height,
+        );
+    }
+
+    /**
+     * URL of an image field: the directory of the scope (the block directory, which may be a
+     * repeater item) and the file name, converted from the page address — never with
+     * "index.html", which a file URL does not need in the "file" style (section 22.5). The
+     * file is copied to the output under the same path, next to the page (section 10.2).
+     */
+    private function imageUrl(FieldFile $field, FieldScope $scope): string
+    {
+        return $this->urls->directory($scope->directory->url() . basename($field->file), $scope->pageUrl());
+    }
+
+    /**
+     * Width and height of an image field as the file itself stores them (getimagesize()
+     * needs no extension and no GD). A file that is not a readable image fails only the page
+     * whose template prints it: whether an image field is used is known to the template, not
+     * to the tree (section 33.4), so a broken picture in a directory no template reads is not
+     * an error of the build.
+     *
+     * @return array{int, int}
+     */
+    private function size(FieldFile $field): array
+    {
+        if (!array_key_exists($field->file, $this->images)) {
+            $size = @getimagesize($field->file);
+
+            $this->images[$field->file] = $size === false || $size[0] <= 0 || $size[1] <= 0
+                ? null
+                : [(int) $size[0], (int) $size[1]];
+        }
+
+        $size = $this->images[$field->file];
+
+        if ($size === null) {
+            throw new ForkGenException(sprintf(
+                'Image "%s" is not a readable image file.',
+                $this->displayFile($field->file),
+            ));
+        }
+
+        return $size;
     }
 
     /**

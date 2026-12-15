@@ -20,6 +20,15 @@ final class FieldResolverTest extends TestCase
 {
     use TempDirectory;
 
+    /** A 2x3 grayscale PNG: getimagesize() reads the size from the header, no GD needed. */
+    private const PNG_2X3 = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAAAAACcgYFdAAAAC0lEQVR4nGNggAIAAAkAAftSuKkAAAAASUVORK5CYII=';
+
+    private const GIF_1X1 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+    private const JPEG_1X1 = '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==';
+
+    private const WEBP_1X1 = 'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
+
     private ?SiteTree $tree = null;
 
     protected function tearDown(): void
@@ -998,6 +1007,183 @@ final class FieldResolverTest extends TestCase
         );
 
         $resolver->links('tags', $this->scope('blog/a'));
+    }
+
+    /**
+     * An image field of section 33 prints the tag with the size of the file itself, and its
+     * text form is the URL of the file: the scheme knows the field by its file name alone,
+     * without reading the picture (has() and known() do not open it).
+     */
+    public function testImageFieldRendersAnImgTagWithTheFileSize(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/cover.png', self::bytes(self::PNG_2X3));
+        $resolver = $this->resolver();
+        $scope = $this->scope('blog/hello');
+
+        self::assertTrue($resolver->has('cover', $scope));
+        self::assertContains('cover', $resolver->known($scope));
+        self::assertSame(
+            '<img src="/blog/hello/cover.png" width="2" height="3" alt="">',
+            $resolver->html('cover', $scope),
+        );
+        self::assertSame('/blog/hello/cover.png', $resolver->text('cover', $scope));
+        self::assertSame('/blog/hello/cover.png', $resolver->plainText('cover', $scope));
+    }
+
+    /**
+     * The size comes from the file, whatever its format: JPEG, PNG, GIF and WebP are the
+     * formats of section 33, and getimagesize() reads each of them without GD.
+     *
+     * @dataProvider imageFormats
+     */
+    public function testImageFieldReadsTheSizeOfEveryFormat(string $file, string $bytes, string $size): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/' . $file, self::bytes($bytes));
+        $resolver = $this->resolver();
+
+        self::assertSame(
+            sprintf('<img src="/blog/hello/%s" width="%d" height="%d" alt="">', $file, ...self::dimensions($size)),
+            $resolver->html('cover', $this->scope('blog/hello')),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function imageFormats(): iterable
+    {
+        yield 'jpeg' => ['cover.jpg', self::JPEG_1X1, '1x1'];
+        yield 'png' => ['cover.png', self::PNG_2X3, '2x3'];
+        yield 'gif' => ['cover.gif', self::GIF_1X1, '1x1'];
+        yield 'webp' => ['cover.webp', self::WEBP_1X1, '1x1'];
+    }
+
+    /**
+     * The URL of an image is converted from the page address, like "dir.url" (section 22):
+     * the same field under "relative", "base_path" and "file", where a file URL gets no
+     * "index.html" (section 22.5).
+     */
+    public function testImageFieldFollowsTheLinkAddressing(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/cover.png', self::bytes(self::PNG_2X3));
+        $this->write('site/content/about/title.md', 'About');
+
+        $relative = $this->resolver([], ["'url_style' => 'relative',"]);
+        $file = $this->resolver([], ["'url_style' => 'file',"]);
+        $prefixed = $this->resolver([], ["'base_path' => '/my-site/',"]);
+
+        $page = $this->scope('blog/hello', 'about');
+
+        self::assertSame(
+            '<img src="../blog/hello/cover.png" width="2" height="3" alt="">',
+            $relative->html('cover', $page),
+        );
+        self::assertSame('../blog/hello/cover.png', $relative->text('cover', $page));
+
+        self::assertSame(
+            '<img src="../../blog/hello/cover.png" width="2" height="3" alt="">',
+            $file->html('cover', $this->scope('blog/hello')),
+        );
+
+        self::assertSame(
+            '<img src="/my-site/blog/hello/cover.png" width="2" height="3" alt="">',
+            $prefixed->html('cover', $page),
+        );
+    }
+
+    /**
+     * A card of a repeater prints the image of its item directory, but the address is still
+     * counted from the page: the same rule as for "|links" (section 30.4).
+     */
+    public function testImageFieldOfARepeaterItemUsesThePageAddress(): void
+    {
+        $this->write('site/content/blog/title.md', 'Blog');
+        $this->write('site/content/blog/a/title.md', 'A');
+        $this->write('site/content/blog/a/cover.png', self::bytes(self::PNG_2X3));
+        $resolver = $this->resolver([], ["'url_style' => 'relative',"]);
+
+        self::assertSame(
+            '<img src="../blog/a/cover.png" width="2" height="3" alt="">',
+            $resolver->html('cover', $this->scope('blog/a', 'blog', 1, 2)),
+        );
+    }
+
+    /**
+     * A language version keeps the image under its prefix (section 27.8): the file is copied
+     * with the assets of the mirror, and the tag points at the copy of its own version.
+     */
+    public function testImageFieldCarriesTheLanguagePrefix(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/title.de.md', 'Hallo');
+        $this->write('site/content/blog/hello/cover.png', self::bytes(self::PNG_2X3));
+        $resolver = $this->resolver([], ["'languages' => ['en', 'de'],"]);
+        $scope = $this->scope('de/blog/hello');
+
+        self::assertTrue($resolver->has('cover', $scope));
+        self::assertSame(
+            '<img src="/de/blog/hello/cover.png" width="2" height="3" alt="">',
+            $resolver->html('cover', $scope),
+        );
+        self::assertSame('/de/blog/hello/cover.png', $resolver->text('cover', $scope));
+    }
+
+    /**
+     * A file that is not a readable image fails the page whose template prints it, not the
+     * tree: the field is known by its name, and its bytes are read only by the render
+     * (section 33.4).
+     */
+    public function testABrokenImageFailsWhenTheTemplatePrintsIt(): void
+    {
+        $this->write('site/content/blog/hello/title.md', 'Hello');
+        $this->write('site/content/blog/hello/cover.jpg', 'not a jpeg');
+        $resolver = $this->resolver();
+        $scope = $this->scope('blog/hello');
+
+        self::assertTrue($resolver->has('cover', $scope));
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Image "content/blog/hello/cover.jpg" is not a readable image file.');
+
+        $resolver->html('cover', $scope);
+    }
+
+    /**
+     * An image has no values to link: "|links" refuses it like a built-in value (section 33.5).
+     */
+    public function testLinksOfAnImageFieldThrows(): void
+    {
+        $resolver = $this->collectionResolver([
+            'content/blog/a/cover.png' => self::bytes(self::PNG_2X3),
+        ]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(
+            'Field "cover" is an image: the filter "links" needs a value field.',
+        );
+
+        $resolver->links('cover', $this->scope('blog/a'));
+    }
+
+    /**
+     * Bytes of a test image from its base64 form of the constants of the class.
+     */
+    private static function bytes(string $base64): string
+    {
+        return base64_decode($base64, true) ?: '';
+    }
+
+    /**
+     * @return array{int, int}
+     */
+    private static function dimensions(string $size): array
+    {
+        [$width, $height] = explode('x', $size);
+
+        return [(int) $width, (int) $height];
     }
 
     /**

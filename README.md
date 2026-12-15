@@ -12,7 +12,7 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `1.6.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `1.7.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
@@ -38,6 +38,10 @@ names the block and the source file, and the CLI exits with code `1`.
 > defines named blocks (a menu, a shared header) rendered once per page and inserted as
 > `{{ block.<name> }}`; `where: { field: menu }` keeps only the directories that carry the
 > field, so the menu is data of the content tree, not hardcoded markup (section 32).
+> 1.7 adds image fields: a graphic file named as a field (`cover.jpg`) is a field of its
+> directory and an asset at once — `{{ cover }}` prints `<img src width height alt>` with the
+> size of the file itself, `{{ cover|text }}` is the URL for attributes and a hand-written
+> `alt` (section 33).
 > The full specification is in [docs/spec.md](docs/spec.md) (Russian).
 
 ## Documentation
@@ -254,6 +258,9 @@ the navigation and `</html>` into partials, so the blocks above only name the co
   and fenced divs (`::: note`), which also become fields. A broken div — unclosed,
   malformed, reserved or colliding with a field — fails validation before the build, so
   a typo in one div does not leave the rest of the site half-built.
+- A graphic file named as a field (`cover.jpg`) is an image field **and** an asset:
+  `{{ cover }}` prints `<img src width height alt>` with the size the file itself stores,
+  `{{ cover|text }}` is the URL for attributes and a hand-written tag (section 33).
 - Directories starting with `_` are service directories: they are never routed or copied,
   but a block can point at them with `path`.
 - Any other file in the tree is an asset and is copied as is.
@@ -351,8 +358,9 @@ arrive. `values` is not allowed with `group` — a date group exists only throug
 Templates are `.html` files in `templates_dir`, referenced without the extension.
 Placeholders: `{{ name }}` inserts a value as HTML, `{{ name|text }}` inserts plain text
 (for attributes and inline text), `{{ name|links }}` inserts the values of a collection field
-as links to their pages, `\{{` is a literal `{{`. PHP is never executed.
-Unknown placeholders and unclosed `{{` are errors.
+as links to their pages, `\{{` is a literal `{{`. An image field (`cover.jpg`) prints a ready
+`<img>` tag with the size of the file, and `{{ cover|text }}` is its URL (section 33). PHP is
+never executed. Unknown placeholders and unclosed `{{` are errors.
 
 `{{ include "partials/site-head" }}` renders another template in a child fork of the page,
 so layouts and partials produce a real fork tree and `forkCount` counts the work. A partial

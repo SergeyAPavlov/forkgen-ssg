@@ -1,0 +1,11 @@
+vars:
+  title: Image fields
+
+routes:
+  - path: /
+    blocks:
+      - { name: body, template: page }
+
+  - path: /post
+    blocks:
+      - { name: post, template: post }

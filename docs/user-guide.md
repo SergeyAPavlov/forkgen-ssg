@@ -1,7 +1,7 @@
 # ForkGen — user guide
 
 How to build a static site **without changing any code**: the content model, the routing
-schema, templates, configuration and commands. Version 1.6.0. This is a user-facing document;
+schema, templates, configuration and commands. Version 1.7.0. This is a user-facing document;
 the full normative specification is [`spec.md`](spec.md) (in Russian).
 
 ## 1. What it is and what you need
@@ -222,6 +222,7 @@ directory:
 | `.md` | field: Markdown (CommonMark + GFM: tables, `~~strikethrough~~`, autolinks) |
 | `.html` | field: markup as is, byte for byte |
 | `.txt` | field: plain text, paragraphs in `<p>`, escaping `& < > "` |
+| `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp` | field: image (section 5.6) **and** an asset |
 | anything else | asset: copied to the output with the same relative path |
 
 The base name of a file is the field name: `content/about/title.md` → field `title`. A field
@@ -264,7 +265,38 @@ listed in `skipped`, and never copied. A block may point at it explicitly via `p
 
 Every content file other than `md`/`html`/`txt` is copied to the output with the same path
 (`content/blog/hello/cover.jpg` → `build/blog/hello/cover.jpg`). Hidden files and directories
-(starting with `.`) are ignored.
+(starting with `.`) are ignored. A graphic file whose base name is a field name is also a
+field — see section 5.6.
+
+### 5.6 Image fields
+
+A graphic file whose base name is a field name is a field of its directory **and** an asset
+(specification, section 33):
+
+| Form | Result |
+|---|---|
+| `{{ cover }}` | `<img src="URL" width="W" height="H" alt="">` |
+| `{{ cover\|text }}` | `URL` — for attributes, `<title>` and a hand-written tag |
+
+- `{{ cover }}` prints a ready `<img>` tag with the real width and height of the file (read by
+  `getimagesize()`, no GD needed), so the browser reserves the place and the page does not jump
+  while the picture loads. The attribute order is fixed: `src`, `width`, `height`, `alt`. The
+  description stays empty: the generator invents no `alt`, and a hand-written tag takes the
+  text from the template: `<img src="{{ cover|text }}" width="1680" height="945" alt="Cover">`.
+- `{{ cover|text }}` is the URL of the file: `<img src="{{ cover|text }}" alt="Cover">`. The
+  address is converted from the page like `dir.url` (`url_style`, `base_path` and the language
+  prefix of a version all work), and a file URL never gets `index.html`.
+- Only a field name (§5.3) makes a picture a field: `cover.de.jpg`, `my.photo.png`, `page.png`
+  and `logo.svg` stay plain assets, and two files with one field name (`cover.jpg` next to
+  `cover.md` or `cover.png`) are a `Duplicate field` error.
+- There are no translations of an image: `cover.de.jpg` is an asset; in a language version the
+  same file is copied under the prefix and the tag points at that copy.
+- A broken picture is an error of the page whose template prints it
+  (`Image "content/…/cover.jpg" is not a readable image file.`); a directory is loaded without
+  reading binary files, so a broken picture no template prints fails nothing.
+- `|links` needs a value field: on an image it is an error
+  (`Field "cover" is an image: the filter "links" needs a value field.`), and a collection
+  cannot take an image field as its `field`.
 
 ## 6. The `site/routes.yaml` schema
 

@@ -138,11 +138,17 @@ final class SiteTreeLoader
                 continue;
             }
 
-            $field = $this->field($entry, $absolute, $relative);
+            $field = $this->field($entry, $absolute, $relative, $service);
 
             if ($field === null) {
                 $assets[] = $absolute;
                 continue;
+            }
+
+            // An image field is copied as an asset as well (section 33): the file defines the
+            // field and stays next to the page its template prints the tag on.
+            if ($field->isImage()) {
+                $assets[] = $absolute;
             }
 
             if ($field->lang === null) {
@@ -186,10 +192,17 @@ final class SiteTreeLoader
      * with ".<code>" of a configured language names a translation of the field (section
      * 27.3): "title.en.md" translates "title". The default language keeps the base files, so
      * "title.ru.md" is an error rather than a file nothing reads.
+     *
+     * A graphic file is an image field (section 33) only when its base name is a field name
+     * of section 6.1: everything else stays an asset, like every file of a service directory.
      */
-    private function field(string $entry, string $absolute, string $relative): ?FieldFile
+    private function field(string $entry, string $absolute, string $relative, bool $service): ?FieldFile
     {
         $extension = pathinfo($entry, PATHINFO_EXTENSION);
+
+        if (in_array($extension, FieldFile::IMAGE_FORMATS, true)) {
+            return $this->imageField($entry, $absolute, $service);
+        }
 
         if (!in_array($extension, self::FIELD_FORMATS, true)) {
             return null;
@@ -266,6 +279,29 @@ final class SiteTreeLoader
         }
 
         return new FieldFile($name, $absolute, $extension, $lang);
+    }
+
+    /**
+     * Graphic file as a field (section 33): "cover.jpg" is the field "cover" and its file is
+     * copied as an asset. The base name has to be a field name of section 6.1 — no dots, no
+     * reserved words — so "cover.de.jpg", "my.photo.jpg" and "page.png" stay plain assets, and
+     * an image is never translated: "cover.en.jpg" does not translate "cover". A service
+     * directory keeps its graphics as assets as well: the directory is not copied to the
+     * output (section 10.2), and a tag pointing at a missing file is worse than no field.
+     */
+    private function imageField(string $entry, string $absolute, bool $service): ?FieldFile
+    {
+        if ($service) {
+            return null;
+        }
+
+        $name = pathinfo($entry, PATHINFO_FILENAME);
+
+        if (!FieldNames::isValid($name) || FieldNames::isReserved($name)) {
+            return null;
+        }
+
+        return new FieldFile($name, $absolute, pathinfo($entry, PATHINFO_EXTENSION), null);
     }
 
     /**

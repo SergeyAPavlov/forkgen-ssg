@@ -568,7 +568,6 @@ final class SiteTreeLoaderTest extends TestCase
         $this->write('site/content/title.md', 'Home');
         $this->write('site/content/body.txt', 'Body');
         $this->write('site/content/raw.html', '<p>Raw</p>');
-        $this->write('site/content/cover.jpg', 'jpeg');
         $this->write('site/content/readme', 'readme');
         $this->write('site/content/logo.svg', '<svg/>');
 
@@ -578,12 +577,103 @@ final class SiteTreeLoaderTest extends TestCase
         self::assertSame(
             [
                 '' => [
-                    $this->contentPath('cover.jpg'),
                     $this->contentPath('logo.svg'),
                     $this->contentPath('readme'),
                 ],
             ],
             $tree->assets(),
+        );
+    }
+
+    /**
+     * A graphic file whose base name is a field name of section 6.1 is an image field
+     * (docs/spec.md, section 33) and stays an asset: the page prints the tag of the field
+     * and the file is copied next to its HTML.
+     */
+    public function testImageFieldIsAlsoAnAsset(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/cover.jpg', 'jpeg');
+
+        $tree = $this->tree($this->rootRoute());
+        $directory = $tree->directory('');
+        $field = $directory?->field('cover');
+
+        self::assertNotNull($field);
+        self::assertSame(['cover', 'title'], array_keys($directory?->fields ?? []));
+        self::assertSame('jpg', $field->format);
+        self::assertNull($field->lang);
+        self::assertTrue($field->isImage());
+        self::assertSame($this->contentPath('cover.jpg'), $field->file);
+        self::assertSame([$this->contentPath('cover.jpg')], $directory?->assets);
+        self::assertSame(['' => [$this->contentPath('cover.jpg')]], $tree->assets());
+    }
+
+    /**
+     * Only a field name makes a graphic file a field: a dotted name, a reserved word and a
+     * language suffix leave the file a plain asset, and "cover.jpg" next to "cover.md" is a
+     * duplicate field (docs/spec.md, section 33).
+     */
+    public function testImageFieldNamesFollowTheFieldRules(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/cover.de.jpg', 'jpeg');
+        $this->write('site/content/my.photo.png', 'png');
+        $this->write('site/content/page.png', 'png');
+        $this->write('site/content/logo.svg', '<svg/>');
+
+        $tree = $this->tree($this->rootRoute());
+
+        self::assertSame(['title'], array_keys($tree->directory('')?->fields ?? []));
+        self::assertSame(
+            [
+                $this->contentPath('cover.de.jpg'),
+                $this->contentPath('logo.svg'),
+                $this->contentPath('my.photo.png'),
+                $this->contentPath('page.png'),
+            ],
+            $tree->directory('')?->assets,
+        );
+    }
+
+    public function testRejectsAnImageAndATextFieldWithTheSameName(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/cover.jpg', 'jpeg');
+        $this->write('site/content/cover.md', 'Cover');
+        $this->write('site/content/photo.png', 'png');
+        $this->write('site/content/photo.webp', 'webp');
+
+        self::assertSame(
+            [
+                'Duplicate field "cover" in "content".',
+                'Duplicate field "photo" in "content".',
+            ],
+            $this->errors($this->rootRoute()),
+        );
+    }
+
+    /**
+     * An image is never translated: "cover.de.jpg" is not the German cover and not a field
+     * of its own, it stays an asset of the directory (docs/spec.md, sections 27.3 and 33).
+     */
+    public function testAnImageIsNeverATranslation(): void
+    {
+        $this->write('site/content/title.md', 'Home');
+        $this->write('site/content/cover.jpg', 'jpeg');
+        $this->write('site/content/cover.de.jpg', 'jpeg');
+
+        $tree = $this->tree($this->rootRoute(), null, ['en', 'de']);
+        $directory = $tree->directory('');
+
+        self::assertSame(['cover', 'title'], array_keys($directory?->fields ?? []));
+        self::assertSame([], $directory?->translations ?? []);
+        self::assertSame(
+            [
+                $this->contentPath('cover.de.jpg'),
+                $this->contentPath('cover.jpg'),
+            ],
+            $directory?->assets,
         );
     }
 

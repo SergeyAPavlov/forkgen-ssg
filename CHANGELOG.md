@@ -5,6 +5,40 @@ All notable changes to ForkGen are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-16
+
+### Added
+
+- Image fields (`docs/spec.md`, section 33): a graphic file whose base name is a field name
+  (`cover.jpg`, `photo.png`, `pic.gif`, `shot.webp`, `cover.jpeg`) is a field of its directory
+  **and** an asset. `{{ cover }}` prints `<img src="/blog/hello/cover.jpg" width="W" height="H"
+  alt="">` with the size of the file itself (read by `getimagesize()`, no GD needed), so the
+  page does not jump while the picture loads; `{{ cover|text }}` is the URL of the file for
+  attributes, `<title>` and hand-written `alt` (`<img src="{{ cover|text }}" alt="Cover">`).
+  The URL is converted from the page address like `dir.url` (`url_style`, `base_path` and the
+  language prefix all work, a file URL never gets `index.html`), and the field of a repeater
+  item keeps the address of the page. The file stays in `assets` and is copied next to the page
+  (and under the language prefix of a mirror).
+- Image field rules: only a field name of section 6.1 makes a picture a field — `cover.de.jpg`,
+  `my.photo.png`, `page.png` and `logo.svg` stay plain assets, a service directory keeps its
+  graphics as assets (it is never copied), and `cover.jpg` next to `cover.md` or `cover.png` is
+  `Duplicate field "cover"`. There are no translations of an image: `cover.de.jpg` is an asset.
+  A broken picture is an error of the page whose template prints it (`Image "<file>" is not a
+  readable image file.`), not of the tree: a directory is loaded without reading binary files.
+- The collection index rejects an image field that a collection names as its `field`
+  (`Collection "tags": field "cover" in "blog/a/cover.jpg" is an image, not a value field.`),
+  and `|links` refuses an image (`Field "cover" is an image: the filter "links" needs a value
+  field.`).
+
+### Changed
+
+- The incremental fingerprint (version 9) covers image fields: a graphic file is a field of its
+  directory, so its hash enters the page material as a `content <path> <sha256>` line and a
+  replacement of the picture rebuilds the pages that read the directory; the `links` lines of
+  section 30.6 skip images. `FieldFile` gains `IMAGE_FORMATS` and `isImage()`.
+- The demo site is unchanged: `cover.jpg` of `blog/hello` is now the field `cover`, but no demo
+  template prints it, and the output stays byte for byte the same.
+
 ## [1.6.0] - 2026-12-16
 
 ### Added

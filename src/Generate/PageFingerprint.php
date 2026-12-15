@@ -53,18 +53,25 @@ use ForkGen\Schema\Schema;
  * with the slug when the index has the value, "out" with the value itself when it does not.
  * A record that joins the collection turns "out" into "in" and rebuilds the pages that
  * printed the value as text.
+ *
+ * An image field of section 33 is a field of its directory like any other: the tag of the
+ * template depends on the size of the file, and the directory fields enter the material with
+ * the hash of the file, so replacing the picture or its size changes the key without a line
+ * of its own.
  */
 final class PageFingerprint
 {
     /**
-     * Version of the material; raising it invalidates every cached key. 8 — the "links"
-     * lines of section 30.6; 7 — the site blocks of section 32; 6 — the spelling of a
-     * collection value (section 26.4: a declared value has no records, so "page.value" needs
-     * its own material line); 5 — the language versions of section 27 (languages,
-     * translations, alternates); 4 — the records of a collection value (section 26.8);
-     * 3 — the "env" allowlist values of section 23.3; 2 — the link addressing of section 22.
+     * Version of the material; raising it invalidates every cached key. 9 — the image fields
+     * of section 33 (a graphic file is a field of its directory and enters the material as a
+     * field); 8 — the "links" lines of section 30.6; 7 — the site blocks of section 32;
+     * 6 — the spelling of a collection value (section 26.4: a declared value has no records,
+     * so "page.value" needs its own material line); 5 — the language versions of section 27
+     * (languages, translations, alternates); 4 — the records of a collection value (section
+     * 26.8); 3 — the "env" allowlist values of section 23.3; 2 — the link addressing of
+     * section 22.
      */
-    public const VERSION = 8;
+    public const VERSION = 9;
 
     /**
      * Include nesting limit of section 19.2; a cycle stops at the same depth.
@@ -480,7 +487,9 @@ final class PageFingerprint
             $field = $lang === null ? null : $directory->translation($name, $lang);
             $field ??= $directory->field($name);
 
-            if ($field === null) {
+            // An image has no values: "|links" refuses it (section 33.5), so the page has
+            // no links to depend on.
+            if ($field === null || $field->isImage()) {
                 continue;
             }
 
@@ -634,7 +643,8 @@ final class PageFingerprint
      * Material of a directory: its base fields and the translations of the language the page
      * is rendered in (section 27.10). The base page cannot read a translation, so it keeps its
      * key when a translation changes; a language version falls back to the base fields, so
-     * both sets are part of its material.
+     * both sets are part of its material. A field of an image format is a field of the
+     * directory too (section 33): its file enters the material by its hash, like any other.
      *
      * @param list<string> $lines
      */

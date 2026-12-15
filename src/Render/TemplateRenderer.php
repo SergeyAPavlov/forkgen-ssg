@@ -18,8 +18,11 @@ use SergeyAPavlov\PhpForkJoin\Result\ForkKey;
  *
  * A template is a plain ".html" file with placeholders: "{{ name }}" inserts a value as
  * HTML, "{{ name|text }}" inserts plain text for attributes, "{{ name|links }}" inserts the
- * values of a value field as links to their collection pages (section 30) and "\{{" is the
- * literal "{{". PHP is never executed: everything except placeholders is copied byte for byte.
+ * values of a value field as links to their collection pages (section 30); a field of an
+ * image format is the exception in both forms: "{{ cover }}" is the "img" tag with the size
+ * of the file and "{{ cover|text }}" is its URL (section 33). The escaped brace "\{{" of section 7.2
+ * is a backslash before the braces: it prints them instead of a placeholder. PHP is never
+ * executed: everything except placeholders is copied byte for byte.
  *
  * The directive "{{ include "partials/x" }}" renders another template in a child fork in
  * the context of the current page (section 19.2). Includes may nest 16 levels deep; deeper

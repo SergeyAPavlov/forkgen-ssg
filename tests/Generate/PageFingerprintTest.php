@@ -228,8 +228,8 @@ final class PageFingerprintTest extends TestCase
         self::assertTrue($php['cacheable']);
         self::assertSame($php, $this->fingerprintOf('tags/php'));
         self::assertNotSame($php['key'], $tools['key']);
-        // 8 since the "|links" lines of section 30.6 are part of the material
-        self::assertSame(8, PageFingerprint::VERSION);
+        // 9 since the image fields of section 33 are fields of their directory
+        self::assertSame(9, PageFingerprint::VERSION);
     }
 
     /**
@@ -395,6 +395,25 @@ final class PageFingerprintTest extends TestCase
         // "rust" now has a record: "links tags rust out" became "links tags rust in".
         self::assertNotSame($plain, $this->fingerprintOf('about')['key']);
         self::assertSame($linked, $this->fingerprintOf('blog/hello')['key']);
+    }
+
+    /**
+     * An image field is a field of its directory (docs/spec.md, section 33): the hash of the
+     * picture is part of the material of every page that reads the directory, so replacing
+     * the file or its size changes the key without a line of its own.
+     */
+    public function testEditingAnImageFieldChangesTheKey(): void
+    {
+        $this->writeSite();
+        $this->write('content/blog/hello/cover.jpg', 'jpeg');
+
+        $before = $this->fingerprintOf('blog/hello')['key'];
+
+        self::assertSame($before, $this->fingerprintOf('blog/hello')['key']);
+
+        $this->write('content/blog/hello/cover.jpg', 'other jpeg');
+
+        self::assertNotSame($before, $this->fingerprintOf('blog/hello')['key']);
     }
 
     /**

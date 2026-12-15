@@ -867,6 +867,57 @@ final class SiteBuildTest extends TestCase
     }
 
     /**
+     * Image fields of section 33 in a real build: a graphic file is a field of its directory
+     * and an asset, so the template prints the tag with the size of the file itself and the
+     * file lies next to the page. "{{ cover|text }}" is the URL of the file, which is how a
+     * template writes its own "alt" or a link to the picture.
+     */
+    public function testImageFixturePrintsTagsWithTheSizeOfTheFiles(): void
+    {
+        $this->copyFixture('images', $this->path('site'));
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertFalse($report->hasFailures(), implode("\n", $report->failures));
+        self::assertSame(['/', '/post/'], $report->written);
+        self::assertSame([], $report->notices);
+
+        $post = $this->read('site/build/post/index.html');
+
+        self::assertStringContainsString('<h1>A post</h1>', $post);
+        self::assertStringContainsString('<img src="/post/cover.png" width="2" height="3" alt="">', $post);
+        self::assertStringContainsString('<img src="/post/cover.png" alt="Cover">', $post);
+        self::assertStringContainsString('<p>Text of the post.</p>', $post);
+        self::assertFileExists($this->path('site/build/post/cover.png'));
+
+        $home = $this->read('site/build/index.html');
+
+        self::assertStringContainsString('<h1>Image fields</h1>', $home);
+        self::assertFileDoesNotExist($this->path('site/build/cover.png'));
+    }
+
+    /**
+     * A picture that is not a readable image fails only the page whose template prints it:
+     * the tree does not read the bytes, so the page that never names the field is written
+     * (section 33.4).
+     */
+    public function testABrokenImageFailsOnlyThePageThatPrintsIt(): void
+    {
+        $this->copyFixture('images', $this->path('site'));
+        $this->write('site/content/post/cover.png', 'not a png');
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame(['/'], $report->written);
+        self::assertArrayHasKey('/post/', $report->failures);
+        self::assertStringContainsString(
+            'Image "content/post/cover.png" is not a readable image file.',
+            $report->failures['/post/']->getMessage(),
+        );
+        self::assertStringNotContainsString('<img', $this->read('site/build/index.html'));
+    }
+
+    /**
      * SHA-256 of every built page, keyed by its path inside "site/build": a rebuild that
      * changes nothing must keep every hash.
      *

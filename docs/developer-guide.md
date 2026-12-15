@@ -1,7 +1,7 @@
 # ForkGen — developer guide
 
 How the code is organized, why the specification makes the decisions it makes, what the
-limitations are, and how to add functionality. Version 1.6.0. The normative source is
+limitations are, and how to add functionality. Version 1.7.0. The normative source is
 [`spec.md`](spec.md) (in Russian); [`../CHANGELOG.md`](../CHANGELOG.md) lists the releases.
 
 ## 1. Architecture overview
@@ -74,6 +74,10 @@ real work.
   with `CollectionIndex::names()`, finds the one collection whose `field` is the name (a route,
   no `group`), and keeps a value the index does not know as plain text. The index comes from
   `SiteTree::$collections`; `null` makes the filter fail instead of printing unchecked links.
+  An image field (section 33) renders as an `<img>` tag: `FieldFile::isImage()` marks the
+  format, `image()` reads the size with `getimagesize()` once per file and `imageUrl()`
+  converts the file URL from the page address like `dir.url`; the text form of an image field
+  is its URL.
 - **`TemplateRenderer`** — text templates `{{ name }}` with the filters of `TemplateScanner`
   (`FILTER_NONE`, `FILTER_TEXT`, `FILTER_LINKS`); the scanner also checks includes and
   `usesBuildTime` during schema validation, and the mockup check uses the same parser.
@@ -86,7 +90,8 @@ real work.
   div name cache (the `divs` section). The fingerprint reads the fields printed with `|links`
   from the templates of the page and adds a `links <collection> <slug> in` (or `<value> out`)
   line per value, because the composition of a collection decides whether the value is a link
-  (section 30.6); `VERSION` is 8.
+  (section 30.6). Image fields enter the page material as `content <path> <sha256>` lines like
+  any other field of the directory (section 33.5); `VERSION` is 9.
 - **`DevServer`/`TreeWatcher`** — dev mode: `php -S` as a child process + change polling.
 - **`MockupCompiler`/`MockupReport`** — the `mockups` command: cuts the regions of
   `mockups/<name>.html` into `templates/<name>/<region>.html`, compares the tree for `--check`
@@ -134,6 +139,11 @@ real work.
   stronger (no state leaks between pages).
 - **Portable addressing** (`url_style`/`base_path`): the model keeps canonical URLs, and the
   conversion happens only in `FieldResolver` at the render boundary.
+- **Image fields** (`cover.jpg` is a field and an asset at once): the size is read by
+  `getimagesize()` at render time, so the build needs no GD and the tree never opens binary
+  files; a broken picture is an error of the page that prints it (section 33). The tag is
+  `src`, `width`, `height`, `alt` (empty): the generator invents no descriptions, and a
+  hand-written tag takes `{{ cover|text }}` for attributes and `alt`.
 - **Content-based incremental builds**, not mtime: the key is a SHA-256 over the page
   material, the cache does not travel between machines.
 - **A mockup is a design reference, not a layout**: `forkgen mockups` is a separate command
@@ -152,6 +162,8 @@ real work.
 - **No conditions or loops in templates** (see §5); includes take no arguments and have no
   fields of their own.
 - **No nested repeaters** — blocks are flat, an item template contains no other blocks.
+- **No image processing in the build** — no resize, thumbnails, `srcset`, EXIF orientation or
+  descriptions (`alt`): an image field prints the file as is (specification, section 33.7).
 - **No live reload** in `serve` — refresh the page manually; orphaned `index.html` files are
   cleaned only by `build --clean`.
 - **No auto-generated menus** — navigation is a partial with hand-written links.
@@ -168,7 +180,7 @@ real work.
 - PHPUnit 10; run `composer test` (a single `tests` suite, 3 symlink skips on Windows).
 - Temporary directories via the `tests/Support/TempDirectory.php` and `FixtureDirectory.php`
   traits; fixture sites live in `tests/Fixtures` (`demo` — a copy of the demo, `failing` —
-  deliberately broken cases).
+  deliberately broken cases, `images` — image fields).
 - Tests assert error messages verbatim (per §12.3), so any wording change must also update
   the test and the message catalog.
 - `tests/Docs/MarkdownLinksTest.php` checks every relative link and anchor of the tracked

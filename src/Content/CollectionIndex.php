@@ -333,6 +333,19 @@ final class CollectionIndex
                 continue;
             }
 
+            // An image field is a picture, not a list of values (section 33): reading the
+            // bytes of a JPEG as tags would print garbage instead of stopping the build.
+            if ($field->isImage()) {
+                $errors[] = sprintf(
+                    'Collection "%s": field "%s" in "%s" is an image, not a value field.',
+                    $collection->name,
+                    $collection->field,
+                    self::displayFile($contentRoot, $field->file),
+                );
+
+                continue;
+            }
+
             $contents = is_file($field->file) ? file_get_contents($field->file) : false;
             $file = self::displayFile($contentRoot, $field->file);
 

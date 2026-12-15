@@ -25,7 +25,9 @@ namespace ForkGen\Content;
 final class ContentDirectory
 {
     /**
-     * @param array<string, FieldFile>                    $fields       field name => file
+     * @param array<string, FieldFile>                    $fields       field name => file; a field of an image
+     *                                                                  format is listed in "assets" as well (section
+     *                                                                  33)
      * @param list<string>                                $assets       absolute paths of files to copy as is
      * @param string|null                                 $mtime        modification time in UTC; null means the
      *                                                                   timestamp of "source", a virtual directory

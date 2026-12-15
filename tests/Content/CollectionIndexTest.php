@@ -353,6 +353,35 @@ final class CollectionIndexTest extends TestCase
         );
     }
 
+    /**
+     * A collection reads the field of every record as text: an image field with the same name
+     * is a content error, not tags made of the bytes of a picture (docs/spec.md, section 33).
+     */
+    public function testAnImageFieldIsNotAValueField(): void
+    {
+        $this->write('site/content/blog/a/cover.jpg', 'jpeg');
+
+        $yaml = <<<'YAML'
+            collections:
+              tags:
+                source: /blog/*
+                field: cover
+            routes:
+              - path: /**
+                blocks:
+                  - { name: body }
+              - path: /tags/*
+                collection: tags
+                blocks:
+                  - { name: posts, collection: tags, repeat: all }
+            YAML;
+
+        self::assertSame(
+            'Collection "tags": field "cover" in "blog/a/cover.jpg" is an image, not a value field.',
+            $this->errors($yaml),
+        );
+    }
+
     private function tree(): SiteTree
     {
         return $this->load($this->tagsYaml());
