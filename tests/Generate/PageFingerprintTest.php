@@ -10,6 +10,7 @@ use ForkGen\Content\Data;
 use ForkGen\Content\Page;
 use ForkGen\Content\SiteTreeLoader;
 use ForkGen\Generate\PageFingerprint;
+use ForkGen\Hook\Asset;
 use ForkGen\Hook\FieldText;
 use ForkGen\Hook\Hooks;
 use ForkGen\Hook\PageResult;
@@ -579,6 +580,9 @@ final class PageFingerprintTest extends TestCase
         self::assertNotSame($fieldText, $this->fingerprintOf('blog/hello', hooks: $this->hooks('h3'))['key']);
         // "after_build" is not part of the material of a page
         self::assertSame($pageRendered, $this->fingerprintOf('blog/hello', hooks: $this->hooks('h1', 'h2', true))['key']);
+        // "asset" is not either: the HTML of a page never depends on the bytes of an asset
+        // (docs/spec.md, section 38.6)
+        self::assertSame($pageRendered, $this->fingerprintOf('blog/hello', hooks: $this->hooks('h1', 'h2', asset: true))['key']);
     }
 
     /**
@@ -612,14 +616,19 @@ final class PageFingerprintTest extends TestCase
      * Hooks object of the fingerprint tests: a hash stands for the file, the closures do
      * nothing, because the fingerprint hashes files and never calls a hook.
      */
-    private function hooks(?string $fieldText = null, ?string $pageRendered = null, bool $afterBuild = false): Hooks
-    {
+    private function hooks(
+        ?string $fieldText = null,
+        ?string $pageRendered = null,
+        bool $afterBuild = false,
+        bool $asset = false,
+    ): Hooks {
         return new Hooks(
             Logger::silent(),
             $fieldText === null ? null : static fn(FieldText $field, Logger $logger): string => $field->text,
             $fieldText,
             $pageRendered === null ? null : static function (PageResult $page, Logger $logger): void {},
             $pageRendered,
+            $asset ? static function (Asset $asset, Logger $logger): void {} : null,
             $afterBuild ? static function (SiteConfig $config, Logger $logger): void {} : null,
         );
     }

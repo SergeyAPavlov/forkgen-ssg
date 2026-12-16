@@ -54,6 +54,9 @@ names the block and the source file, and the CLI exits with code `1`.
 > `after_build` to PHP files that return an anonymous function (section 36), and `data_dir`
 > turns `.md`, `.html` and `.txt` files outside the content tree into the built-in values
 > `data.<path>` (section 37). The name `data` is reserved since 2.0.
+> 2.1 adds the `asset` hook: it replaces the copy of every asset of the content tree and of
+> `assets_dir` and decides what the output file becomes — other bytes, several files or
+> nothing at all (section 38).
 > The full specification is in [docs/spec.md](docs/spec.md) (Russian).
 
 ## Documentation
@@ -436,9 +439,10 @@ changes nothing. See [Link addressing](#link-addressing) for the other modes.
 
 `'hooks' => ['field_text' => __DIR__ . '/hooks/field-text.php', ...]` adds PHP callbacks to a
 build (section 36). Each file returns an anonymous function; the names are `field_text`,
-`page_rendered`, `after_build`. Hooks are required at the start of every build, before the
-schema, the data directory and `--clean`, so a missing or broken hook stops the build before
-anything is deleted or written. Each hook receives the build `Logger` as its second argument.
+`page_rendered`, `asset`, `after_build`. Hooks are required at the start of every build, before
+the schema, the data directory and `--clean`, so a missing or broken hook stops the build
+before anything is deleted or written. Each hook receives the build `Logger` as its second
+argument.
 
 ```php
 // hooks/field-text.php — the text of a field before Markdown and fenced divs
@@ -458,13 +462,21 @@ return static function (FieldText $field, Logger $logger): string {
   fork and before the file is written: `url`, `file` (relative to `output_dir`), `lang` and
   the mutable `html`. A failure fails only that page; a page reused from the cache skips the
   hook.
+- `asset(Asset $asset, Logger $logger): void` replaces the copy of every asset — a file of the
+  content tree or of `assets_dir` (section 38). `$asset` has `from` (the source), `to` (the
+  output path, whose directory already exists), `file` (the output file relative to
+  `output_dir`), `kind` (`content` or `assets`) and `lang` (the language code of a language
+  copy, `null` otherwise); what ends up in the output is the hook's business: it writes the
+  file itself, other bytes, extra files next to it or nothing at all. Without the hook the file
+  is copied. A failure is a build error with no rollback.
 - `after_build(SiteConfig $config, Logger $logger): void` runs once after the pages, the
   sitemap and the assets, only when no page failed (a build that reuses every page calls it
   too). A failure is a build error with no rollback.
 - A hook file is self-contained: it returns a closure with its settings captured by `use` and
   declares no named functions or classes (a rebuild of `serve` requires the file again). Only
   the hook file is hashed: editing `field_text` or `page_rendered` rebuilds the whole site,
-  editing `after_build` leaves every page reused and runs the new hook.
+  editing `asset` or `after_build` leaves every page reused and the new hook runs on the same
+  build.
 - `serve` watches the hook files: editing an existing hook works without a restart; adding a
   hook name is a config change and needs one.
 
@@ -581,8 +593,10 @@ With `'incremental' => true` the generator keeps a content key per page in
 - `routes.yaml`: routes, `vars`, sort keys and pagination;
 - the hook files of `hooks` (`field_text` and `page_rendered`, by hash) and every file of
   `data_dir` — any template may print `data.<path>`, so every page depends on all of them
-  (sections 36.7 and 37.6). `after_build` has no line: editing it leaves every page reused
-  and runs the new hook. The fenced div cache key carries the `field_text` hash as well.
+  (sections 36.7 and 37.6). `asset` has no line — the HTML of a page never depends on the bytes
+  of an asset, so editing it leaves every page reused and the new hook processes the assets
+  again (section 38.6) — and `after_build` has none either. The fenced div cache key carries
+  the `field_text` hash as well.
 
 The key is a SHA-256 over sorted `path = sha256(content)` lines with paths relative to the
 content root, so moving the site does not change it. A page is reused when its key matches
@@ -718,8 +732,8 @@ src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefin
 src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, CollectionIndex,
                             Page, Markdown, FieldResolver, UrlConverter, CanonicalUrl,
                             Mockup, Data (data_dir values)
-src/Hook/                   Hooks (field_text, page_rendered, after_build), HookLoader,
-                            FieldText, PageResult
+src/Hook/                   Hooks (field_text, page_rendered, asset, after_build), HookLoader,
+                            FieldText, PageResult, Asset
 src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                             BlockRenderException, IncludeRenderException
 src/Generate/               SiteGenerator (forks, assets, sitemap, cache, --clean),

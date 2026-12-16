@@ -149,10 +149,12 @@ final class DevServerTest extends TestCase
     }
 
     /**
-     * "serve" watches the data directory and the hook files (sections 23.2, 36.8 and 37.7):
-     * the watcher is built from Application::watchedPaths(), so a hook file and a data file
-     * are part of the snapshot. An edited hook is required again by the fresh SiteGenerator
-     * of the rebuild and its new hash rebuilds every page; an edited data file does the same.
+     * "serve" watches the data directory and the hook files (sections 23.2, 36.8, 37.7 and
+     * 38.8): the watcher is built from Application::watchedPaths(), so a hook file and a data
+     * file are part of the snapshot. An edited hook is required again by the fresh
+     * SiteGenerator of the rebuild and its new hash rebuilds every page; an edited data file
+     * does the same, and the "asset" hook has no hash but its file brings the rebuild on its
+     * own.
      */
     public function testServeWatchesHookFilesAndTheDataDirectoryAndReloadsAHook(): void
     {
@@ -168,6 +170,7 @@ final class DevServerTest extends TestCase
 
         self::assertContains($this->path('site/data'), $watched);
         self::assertContains($this->path('site/hooks/field-text.php'), $watched);
+        self::assertContains($this->path('site/hooks/asset.php'), $watched);
         self::assertContains($this->path('site/hooks/after-build.php'), $watched);
 
         $server = new DevServer(
@@ -200,6 +203,21 @@ final class DevServerTest extends TestCase
             (string) file_get_contents($this->path('site/build/index.html')),
         );
         self::assertFalse($server->tick());
+
+        $this->write(
+            'site/hooks/asset.php',
+            str_replace(
+                'file_put_contents($asset->to, trim(',
+                "file_put_contents(\$asset->to, 'v2 ' . trim(",
+                (string) file_get_contents($this->path('site/hooks/asset.php')),
+            ),
+        );
+
+        self::assertTrue($server->tick());
+        self::assertSame(
+            'v2 body { margin: 0; }',
+            (string) file_get_contents($this->path('site/build/static/css/site.css')),
+        );
     }
 
     private function server(LogLevel $level = LogLevel::Report): DevServer

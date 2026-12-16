@@ -58,6 +58,9 @@
 > и `after_build` PHP-файлам, возвращающим анонимную функцию (раздел 36), а `data_dir`
 > превращает файлы `.md`, `.html` и `.txt` вне дерева контента во встроенные значения
 > `data.<path>` (раздел 37). Имя `data` с 2.0 зарезервировано.
+> 2.1 добавляет хук `asset`: он заменяет копирование каждого ассета дерева контента и
+> `assets_dir` и сам решает, чем станет файл в выводе, — другими байтами, несколькими файлами
+> или ничем (раздел 38).
 > Полная спецификация — в [docs/spec.md](docs/spec.md) (на русском).
 
 ## Документация
@@ -433,9 +436,10 @@ UTC, переопределяется `--now`). При `url_style: absolute` (п
 
 `'hooks' => ['field_text' => __DIR__ . '/hooks/field-text.php', ...]` добавляет в сборку
 PHP-колбэки (раздел 36). Каждый файл возвращает анонимную функцию; имена — `field_text`,
-`page_rendered`, `after_build`. Хуки подключаются в начале каждой сборки, до схемы, каталога
-данных и `--clean`, поэтому отсутствующий или битый хук останавливает сборку до того, как
-что-либо удалено или записано. Вторым аргументом каждый хук получает `Logger` сборки.
+`page_rendered`, `asset`, `after_build`. Хуки подключаются в начале каждой сборки, до схемы,
+каталога данных и `--clean`, поэтому отсутствующий или битый хук останавливает сборку до
+того, как что-либо удалено или записано. Вторым аргументом каждый хук получает `Logger`
+сборки.
 
 ```php
 // hooks/field-text.php — текст поля до Markdown и fenced div'ов
@@ -454,13 +458,20 @@ return static function (FieldText $field, Logger $logger): string {
 - `page_rendered(PageResult $page, Logger $logger): void` меняет HTML страницы после её
   форка и до записи файла: `url`, `file` (относительно `output_dir`), `lang` и изменяемый
   `html`. Ошибка валит только эту страницу; страница из кэша хук пропускает.
+- `asset(Asset $asset, Logger $logger): void` заменяет копирование каждого ассета — файла
+  дерева контента или `assets_dir` (раздел 38). У `$asset` есть `from` (источник), `to`
+  (путь в выводе, каталог которого уже создан), `file` (файл вывода относительно `output_dir`),
+  `kind` (`content` или `assets`) и `lang` (код языка языковой копии, иначе `null`); чем станет
+  файл в выводе, решает хук: он пишет сам файл, другие байты, дополнительные файлы рядом или
+  не пишет ничего. Без хука файл копируется. Ошибка — ошибка сборки без отката.
 - `after_build(SiteConfig $config, Logger $logger): void` вызывается один раз после страниц,
   sitemap и ассетов, только когда ни одна страница не упала (сборка, где все страницы взяты
   из кэша, его тоже зовёт). Ошибка — ошибка сборки без отката.
 - Файл хука самоценен: он возвращает замыкание с настройками через `use` и не объявляет
   именованных функций и классов (пересборка `serve` подключает файл заново). Хэшируется
   только файл хука: правка `field_text` или `page_rendered` пересобирает весь сайт, правка
-  `after_build` оставляет все страницы `reused` и запускает новый хук.
+  `asset` или `after_build` оставляет все страницы `reused`, и новый хук работает в той же
+  сборке.
 - `serve` наблюдает файлы хуков: правка существующего хука работает без перезапуска, новое
   имя хука — правка конфига, ей перезапуск и нужен.
 
@@ -576,8 +587,10 @@ return static function (FieldText $field, Logger $logger): string {
 - `routes.yaml`: роуты, `vars`, ключи сортировки и пагинацию;
 - файлы хуков `hooks` (`field_text` и `page_rendered`, по хэшу) и каждый файл `data_dir` —
   любой шаблон может печатать `data.<path>`, поэтому каждая страница зависит от всех файлов
-  данных (разделы 36.7 и 37.6). У `after_build` строки нет: его правка оставляет страницы
-  `reused` и запускает новый хук. Ключ кэша fenced div'ов тоже несёт хэш `field_text`.
+  данных (разделы 36.7 и 37.6). У `asset` строки нет — HTML страницы никогда не зависит от
+  байтов ассета, поэтому его правка оставляет все страницы `reused`, а новый хук заново
+  обрабатывает ассеты (раздел 38.6); у `after_build` строки тоже нет. Ключ кэша fenced div'ов
+  тоже несёт хэш `field_text`.
 
 Ключ — SHA-256 по отсортированным строкам `path = sha256(content)` с путями относительно
 корня контента, поэтому перенос сайта его не меняет. Страница переиспользуется, когда её ключ
@@ -710,8 +723,8 @@ src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefin
 src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, CollectionIndex,
                             Page, Markdown, FieldResolver, UrlConverter, CanonicalUrl,
                             Mockup, Data (значения data_dir)
-src/Hook/                   Hooks (field_text, page_rendered, after_build), HookLoader,
-                            FieldText, PageResult
+src/Hook/                   Hooks (field_text, page_rendered, asset, after_build), HookLoader,
+                            FieldText, PageResult, Asset
 src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                             BlockRenderException, IncludeRenderException
 src/Generate/               SiteGenerator (форки, ассеты, sitemap, кэш, --clean),

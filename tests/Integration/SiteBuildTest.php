@@ -1042,9 +1042,10 @@ final class SiteBuildTest extends TestCase
     }
 
     /**
-     * The hooks fixture of sections 36 and 37: "field_text" fills "{{year}}" in the fields and
-     * in the data files, "page_rendered" marks every page with its URL and "after_build"
-     * counts the builds in the output directory.
+     * The hooks fixture of sections 36, 37 and 38: "field_text" fills "{{year}}" in the fields
+     * and in the data files, "page_rendered" marks every page with its URL, "asset" minifies
+     * the style sheet of the assets directory and copies the content asset as it is, and
+     * "after_build" counts the builds in the output directory.
      */
     public function testHooksFixtureAppliesFieldTextPageRenderedAndAfterBuild(): void
     {
@@ -1066,14 +1067,17 @@ final class SiteBuildTest extends TestCase
 
         self::assertStringContainsString('<p>About since 2026</p>', $about);
         self::assertStringContainsString("<!-- /about/ -->\n</body>", $about);
+        self::assertSame('body { margin: 0; }', $this->read('site/build/static/css/site.css'));
+        self::assertSame('png', $this->read('site/build/about/photo.png'));
         self::assertSame('1', $this->read('site/build/after-build.txt'));
     }
 
     /**
-     * The incremental build with hooks (sections 36.7 and 37.6): an edited page is the only
-     * one rebuilt, a data file and the "field_text" and "page_rendered" hooks are material of
-     * every page, and the "after_build" hook runs on every build, including one that reuses
-     * every page and one whose hook file was edited.
+     * The incremental build with hooks (sections 36.7, 37.6 and 38.6): an edited page is the
+     * only one rebuilt, a data file and the "field_text" and "page_rendered" hooks are material
+     * of every page, the "asset" hook runs on every build without touching the fingerprints,
+     * and the "after_build" hook runs on every build, including one that reuses every page and
+     * one whose hook file was edited.
      */
     public function testHooksFixtureIncrementalBuildWithHooksAndData(): void
     {
@@ -1126,6 +1130,31 @@ final class SiteBuildTest extends TestCase
         self::assertStringContainsString("<!-- page / -->\n</body>", $this->read('site/build/index.html'));
         self::assertSame('6', $this->read('site/build/after-build.txt'));
 
+        // The "asset" hook has no fingerprint line (section 38.6): an edited style sheet and an
+        // edited hook are processed again on a build that reuses every page.
+        $this->write('site/static/css/site.css', "body {\n  color: #000;\n}\n");
+
+        $assetSource = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame([], $assetSource->written);
+        self::assertSame(2, $assetSource->reused);
+        self::assertSame('body { color: #000; }', $this->read('site/build/static/css/site.css'));
+
+        $this->write(
+            'site/hooks/asset.php',
+            str_replace(
+                'file_put_contents($asset->to, trim(',
+                "file_put_contents(\$asset->to, 'v2 ' . trim(",
+                $this->read('site/hooks/asset.php'),
+            ),
+        );
+
+        $assetHook = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame([], $assetHook->written);
+        self::assertSame(2, $assetHook->reused);
+        self::assertSame('v2 body { color: #000; }', $this->read('site/build/static/css/site.css'));
+
         $this->write('site/hooks/after-build.php', <<<'PHP'
             <?php
 
@@ -1144,6 +1173,35 @@ final class SiteBuildTest extends TestCase
         self::assertSame([], $afterHook->written);
         self::assertSame(2, $afterHook->reused);
         self::assertSame('done', $this->read('site/build/after-build.txt'));
+    }
+
+    /**
+     * A failure of the "asset" hook is an error of the build (section 38.5): the CLI returns 1,
+     * the message names the hook and the asset, and what was built before stays in place.
+     */
+    public function testABrokenAssetHookReturnsOneAndKeepsTheOutputOfTheBuild(): void
+    {
+        $this->copyFixture('hooks', $this->path('site'));
+        $this->write(
+            'site/hooks/asset.php',
+            str_replace(
+                'return static function (Asset $asset, Logger $logger): void {',
+                "return static function (Asset \$asset, Logger \$logger): void {\n"
+                    . "    if (str_ends_with(\$asset->file, '.css')) {\n"
+                    . "        throw new RuntimeException('no styles');\n"
+                    . '    }',
+                $this->read('site/hooks/asset.php'),
+            ),
+        );
+
+        [$exitCode, $stdout, $stderr] = $this->runCli('build');
+
+        self::assertSame(1, $exitCode);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('forkgen: Hook "asset" failed for "static/css/site.css": no styles', $stderr);
+        self::assertFileExists($this->path('site/build/index.html'));
+        self::assertSame('png', $this->read('site/build/about/photo.png'));
+        self::assertFileDoesNotExist($this->path('site/build/static/css/site.css'));
     }
 
     /**

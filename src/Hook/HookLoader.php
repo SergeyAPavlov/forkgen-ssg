@@ -14,10 +14,11 @@ use Throwable;
  * Loads the hooks of the "hooks" key of the config (docs/spec.md, section 36.3).
  *
  * The map itself is validated by SiteConfig (names, strings, ".php"); here the files are
- * required, each must return an anonymous function, and the sha256 of every file becomes the
- * material line of the fingerprint (section 36.7). The loader runs at the start of a build,
- * before the schema, the data directory and "--clean": a broken hook stops the build before
- * anything is deleted or written.
+ * required and each must return an anonymous function. The sha256 of the "field_text" and
+ * "page_rendered" files becomes the material line of the fingerprint (section 36.7); the
+ * "asset" (section 38) and "after_build" hooks have no line. The loader runs at the start of
+ * a build, before the schema, the data directory and "--clean": a broken hook stops the
+ * build before anything is deleted or written.
  *
  * A hook file is self-contained: it returns a closure with everything it needs captured by
  * "use", and declares no named functions or classes — a build of "serve" requires the file
@@ -76,6 +77,7 @@ final class HookLoader
             $hashes[Hooks::FIELD_TEXT] ?? null,
             $closures[Hooks::PAGE_RENDERED] ?? null,
             $hashes[Hooks::PAGE_RENDERED] ?? null,
+            $closures[Hooks::ASSET] ?? null,
             $closures[Hooks::AFTER_BUILD] ?? null,
         );
     }

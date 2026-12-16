@@ -6,6 +6,7 @@ namespace ForkGen\Tests\Hook;
 
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Hook\Asset;
 use ForkGen\Hook\FieldText;
 use ForkGen\Hook\HookLoader;
 use ForkGen\Hook\Hooks;
@@ -55,6 +56,18 @@ final class HookLoaderTest extends TestCase
                 $page->html .= '<!-- ' . $page->url . ' -->';
             };
             PHP);
+        $assetFile = $this->write('hooks/asset.php', <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            use ForkGen\Hook\Asset;
+            use ForkGen\Log\Logger;
+
+            return static function (Asset $asset, Logger $logger): void {
+                file_put_contents($asset->to, strtoupper((string) file_get_contents($asset->from)));
+            };
+            PHP);
         $buildFile = $this->write('hooks/after-build.php', <<<'PHP'
             <?php
 
@@ -67,10 +80,12 @@ final class HookLoaderTest extends TestCase
                 file_put_contents($config->outputDir . DIRECTORY_SEPARATOR . 'after.txt', 'done');
             };
             PHP);
+        $css = $this->write('static/site.css', "body {}\n");
 
         $config = $this->config([
             Hooks::FIELD_TEXT => $fieldFile,
             Hooks::PAGE_RENDERED => $pageFile,
+            Hooks::ASSET => $assetFile,
             Hooks::AFTER_BUILD => $buildFile,
         ]);
         $hooks = HookLoader::load($config);
@@ -85,7 +100,11 @@ final class HookLoaderTest extends TestCase
 
         self::assertSame('<h1>About</h1><!-- /about/ -->', $page->html);
 
-        mkdir($this->path('build'), 0777, true);
+        mkdir($this->path('build/static'), 0777, true);
+        $hooks->asset(new Asset($css, $this->path('build/static/site.css'), 'static/site.css', Asset::ASSETS));
+
+        self::assertSame("BODY {}\n", (string) file_get_contents($this->path('build/static/site.css')));
+
         $hooks->afterBuild($config);
 
         self::assertSame('done', (string) file_get_contents($this->path('build/after.txt')));
@@ -105,6 +124,14 @@ final class HookLoaderTest extends TestCase
         $hooks->afterBuild($this->config());
 
         self::assertSame('<h1>About</h1>', $page->html);
+
+        // without the "asset" hook an asset is a plain copy (section 38.3)
+        $css = $this->write('static/site.css', "body {}\n");
+
+        mkdir($this->path('build/static'), 0777, true);
+        $hooks->asset(new Asset($css, $this->path('build/static/site.css'), 'static/site.css', Asset::ASSETS));
+
+        self::assertSame("body {}\n", (string) file_get_contents($this->path('build/static/site.css')));
 
         $none = Hooks::none();
 
@@ -203,6 +230,9 @@ final class HookLoaderTest extends TestCase
                 throw new RuntimeException('boom');
             },
             'page',
+            static function (Asset $asset, Logger $logger): void {
+                throw new RuntimeException('boom');
+            },
             static function (SiteConfig $config, Logger $logger): void {
                 throw new RuntimeException('boom');
             },
@@ -223,6 +253,18 @@ final class HookLoaderTest extends TestCase
             self::fail('The page_rendered hook must throw.');
         } catch (ForkGenException $error) {
             self::assertSame('Hook "page_rendered" failed for "/about/": boom', $error->getMessage());
+        }
+
+        try {
+            $hooks->asset(new Asset(
+                $this->path('site/static/site.css'),
+                $this->path('site/build/static/site.css'),
+                'static/site.css',
+                Asset::ASSETS,
+            ));
+            self::fail('The asset hook must throw.');
+        } catch (ForkGenException $error) {
+            self::assertSame('Hook "asset" failed for "static/site.css": boom', $error->getMessage());
         }
 
         $this->expectException(ForkGenException::class);

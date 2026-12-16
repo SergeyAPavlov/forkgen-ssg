@@ -1,9 +1,10 @@
 vars:
   title: Hooks
 
-# The hooks fixture (docs/spec.md, sections 36 and 37): one page template that prints fields
-# and data values, a "field_text" hook that fills "{{year}}" in both, a "page_rendered" hook
-# that marks every page with its URL and an "after_build" hook that counts the builds.
+# The hooks fixture (docs/spec.md, sections 36, 37 and 38): one page template that prints
+# fields and data values, a "field_text" hook that fills "{{year}}" in both, a
+# "page_rendered" hook that marks every page with its URL, an "asset" hook that minifies the
+# style sheet and an "after_build" hook that counts the builds.
 routes:
   - path: /**
     blocks:

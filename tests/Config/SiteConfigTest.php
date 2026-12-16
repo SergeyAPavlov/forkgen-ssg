@@ -1424,7 +1424,7 @@ final class SiteConfigTest extends TestCase
 
         $this->expectException(ForkGenException::class);
         $this->expectExceptionMessage(sprintf(
-            'Unknown hook "on_build" in "%s" (known: field_text, page_rendered, after_build).',
+            'Unknown hook "on_build" in "%s" (known: field_text, page_rendered, asset, after_build).',
             $file,
         ));
 

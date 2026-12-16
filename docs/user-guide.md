@@ -144,7 +144,7 @@ The file returns an array. Relative paths are resolved against the directory of 
 | `mockups_dir` | no | mockups directory of the `mockups` command; the build never reads it |
 | `log` | no | logging: stderr threshold `level` (default `report`) and files `files` (path => list of levels), section 14 |
 | `data_dir` | no | directory of data files: `data.<path>` (section 18) |
-| `hooks` | no | map of hook name => `.php` file: `field_text`, `page_rendered`, `after_build` (section 19) |
+| `hooks` | no | map of hook name => `.php` file: `field_text`, `page_rendered`, `asset`, `after_build` (section 19) |
 
 Example (from the demo):
 
@@ -276,7 +276,8 @@ listed in `skipped`, and never copied. A block may point at it explicitly via `p
 Every content file other than `md`/`html`/`txt` is copied to the output with the same path
 (`content/blog/hello/cover.jpg` → `build/blog/hello/cover.jpg`). Hidden files and directories
 (starting with `.`) are ignored. A graphic file whose base name is a field name is also a
-field — see section 5.6.
+field — see section 5.6. The `asset` hook (section 19) replaces this copy, for the files of
+the content tree and for the files of `assets_dir` alike.
 
 ### 5.6 Image fields
 
@@ -682,8 +683,9 @@ values). If the key matches and `index.html` is in place, the page is not render
 report shows `reused: N`. Pages that read `now`/`dir.mtime` are never cached (`uses now`).
 A site block with `children` adds the fields and the templates of every submenu level to the
 key of every page (§15.1). Every file of `data_dir` and the `field_text` and `page_rendered`
-hook files enter the key of every page as well (§18, §19); `after_build` does not, so editing
-it leaves every page reused. `--clean` wipes both the output and the cache.
+hook files enter the key of every page as well (§18, §19); `asset` and `after_build` do not, so
+editing them leaves every page reused while the new hooks process the assets and run on the
+same build. `--clean` wipes both the output and the cache.
 
 `forkgen serve` builds incrementally, starts `php -S 127.0.0.1:<port> -t <output_dir>` and
 rebuilds when a source changes (polling every 250 ms): a content file, `data_dir`, a hook file.
@@ -1191,12 +1193,13 @@ site/data/legal/terms.html → {{ data.legal.terms }}
 
 ## 19. Build hooks (`hooks`)
 
-Three points where your own PHP changes what the build produces:
+Four points where your own PHP changes what the build produces:
 
 ```php
 'hooks' => [
     'field_text'    => __DIR__ . '/hooks/field-text.php',
     'page_rendered' => __DIR__ . '/hooks/page-rendered.php',
+    'asset'         => __DIR__ . '/hooks/asset.php',
     'after_build'   => __DIR__ . '/hooks/after-build.php',
 ],
 ```
@@ -1212,6 +1215,15 @@ a missing or broken hook stops the build before anything is deleted or written.
 - `page_rendered(ForkGen\Hook\PageResult $page, ForkGen\Log\Logger $logger): void` — the HTML of
   a page after its fork and before the file is written. `$page` has `url`, `file` (relative to
   `output_dir`), `lang` and the mutable `html`: `$page->html = str_replace(…, $page->html);`.
+- `asset(ForkGen\Hook\Asset $asset, ForkGen\Log\Logger $logger): void` — every asset instead of
+  the plain copy: a file next to a page (a cover, a gallery photo) and a file of `assets_dir`.
+  `$asset` has `from` (the absolute path of the source), `to` (the absolute path of the output
+  file, whose directory already exists), `file` (the output file relative to `output_dir`),
+  `kind` (`content` or `assets`) and `lang` (the code of a language copy of the content tree,
+  `null` for the base copy and for `assets_dir`). What ends up in the output is yours: write
+  `$asset->to` yourself, write other bytes, write extra files next to it or write nothing and
+  skip the asset. The collision with a page (`Output collision: "…" is already written by a
+  page.`) is checked before the hook is called, so `$asset->to` never belongs to a page.
 - `after_build(ForkGen\Config\SiteConfig $config, ForkGen\Log\Logger $logger): void` — once, after
   the pages, the sitemap and the assets, only when no page failed. A build that reuses every
   page calls it too. A failure is a build error (exit code 1) and nothing is rolled back.
@@ -1228,16 +1240,43 @@ return static function (FieldText $field, Logger $logger): string {
 };
 ```
 
+Example — a style sheet of `assets_dir` loses its comments and line breaks, a source map is
+not published at all, every other asset is copied as it is:
+
+```php
+// hooks/asset.php
+use ForkGen\Hook\Asset;
+use ForkGen\Log\Logger;
+
+return static function (Asset $asset, Logger $logger): void {
+    if (str_ends_with($asset->file, '.map')) {
+        return;
+    }
+
+    if ($asset->kind === Asset::ASSETS && str_ends_with($asset->file, '.css')) {
+        $css = (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($asset->from));
+        file_put_contents($asset->to, trim((string) preg_replace('/\s*\R\s*/', ' ', $css)));
+
+        return;
+    }
+
+    copy($asset->from, $asset->to);
+};
+```
+
 Rules and limits:
 
 - A hook file is self-contained: it returns a closure with its settings captured by `use` and
   declares no named functions or classes (`serve` loads it again on every rebuild). Only the
   hook file is hashed: editing `field_text` or `page_rendered` rebuilds the whole site; editing
-  `after_build` leaves every page reused and runs the new hook; a helper file included by a
-  hook needs `--clean` or a touch of the hook file.
+  `asset` or `after_build` leaves every page reused, while the new hooks process the assets and
+  run on the same build; a helper file included by a hook needs `--clean` or a touch of the hook
+  file.
 - A `field_text` failure stops validation for `.md` files, collection values and data files,
   and fails only the page for `.html` and `.txt` fields. A `page_rendered` failure fails only
-  that page. An `after_build` failure fails the build.
+  that page. An `asset` or `after_build` failure fails the build (`Hook "asset" failed for
+  "static/css/site.css": …`, exit code 1) and nothing is rolled back: the pages, the cache and
+  the assets already written stay where they are.
 - Hooks are loaded from the config on start: `forkgen serve` watches the hook files and reloads
   them per rebuild, but adding a hook name (or removing one) needs a restart.
-- There are no hooks for directories, computed fields or assets.
+- There are no hooks for directories or computed fields.

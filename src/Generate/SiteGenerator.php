@@ -14,7 +14,9 @@ use ForkGen\Content\Page;
 use ForkGen\Content\SiteTree;
 use ForkGen\Content\SiteTreeLoader;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Hook\Asset;
 use ForkGen\Hook\HookLoader;
+use ForkGen\Hook\Hooks;
 use ForkGen\Hook\PageResult;
 use ForkGen\Log\Logger;
 use ForkGen\Render\BlockRenderer;
@@ -81,6 +83,13 @@ use Throwable;
  * The data directory of section 37 is read after the schema, before the content tree: a
  * broken data file joins the validation errors and stops the build before the first fork,
  * and the data values reach the resolver as built-in values of section 8.
+ *
+ * The "asset" hook of section 38 replaces the copy of every asset of the content tree and of
+ * the assets directory: the collision with the pages is checked and the directory is created
+ * here, the bytes of the output file are the hook's — the file itself, other bytes, several
+ * files or nothing at all. Without the hook the asset is copied, exactly as in sections 10.2
+ * and 10.3. The hook has no fingerprint line: the HTML of a page never depends on the bytes
+ * of an asset.
  */
 final class SiteGenerator
 {
@@ -343,7 +352,7 @@ final class SiteGenerator
             $files = $this->writeSitemap($sitemapBase, $tree, $failures, $files);
         }
 
-        $this->copyAssets($tree, $files);
+        $this->copyAssets($tree, $files, $hooks);
 
         // "after_build" (section 36.6) runs once, after the assets and only when no page failed:
         // reused pages count as built, so a rebuild of "serve" calls it too. A failure is a
@@ -464,21 +473,27 @@ final class SiteGenerator
      * language version copies the assets of its directory under the language prefix
      * (section 27.8).
      *
+     * Every file goes through the "asset" hook of section 38: without the hook that is the
+     * plain copy, with it the hook decides what the asset becomes.
+     *
      * @param array<string, true> $files normalized paths written by pages
      */
-    private function copyAssets(SiteTree $tree, array $files): void
+    private function copyAssets(SiteTree $tree, array $files, Hooks $hooks): void
     {
         foreach ($tree->assets() as $relative => $sources) {
+            $lang = $tree->directory((string) $relative)?->lang;
+
             foreach ($sources as $source) {
                 $name = basename($source);
                 $path = $relative === '' ? $name : $relative . '/' . $name;
 
-                $this->copyFile(
+                $this->copyAsset(new Asset(
                     $source,
                     $this->config->outputDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $path),
                     $path,
-                    $files,
-                );
+                    Asset::CONTENT,
+                    $lang,
+                ), $files, $hooks);
             }
         }
 
@@ -493,14 +508,20 @@ final class SiteGenerator
             $this->config->outputDir . DIRECTORY_SEPARATOR . $name,
             $name,
             $files,
+            $hooks,
         );
     }
 
     /**
      * @param array<string, true> $files normalized paths written by pages
      */
-    private function copyDirectory(string $source, string $destination, string $display, array $files): void
-    {
+    private function copyDirectory(
+        string $source,
+        string $destination,
+        string $display,
+        array $files,
+        Hooks $hooks,
+    ): void {
         $entries = scandir($source);
 
         if ($entries === false) {
@@ -519,38 +540,36 @@ final class SiteGenerator
             $name = $display . '/' . $entry;
 
             if (is_dir($from)) {
-                $this->copyDirectory($from, $to, $name, $files);
+                $this->copyDirectory($from, $to, $name, $files, $hooks);
 
                 continue;
             }
 
-            $this->copyFile($from, $to, $name, $files);
+            $this->copyAsset(new Asset($from, $to, $name, Asset::ASSETS), $files, $hooks);
         }
     }
 
     /**
+     * One asset (section 38): the collision with the pages is checked and the directory of
+     * "to" is created here, so a broken hook cannot be mistaken for a collision; what ends up
+     * in the output is the hook's business — the file itself, other bytes or nothing.
+     *
      * @param array<string, true> $files normalized paths written by pages
      */
-    private function copyFile(string $source, string $destination, string $display, array $files): void
+    private function copyAsset(Asset $asset, array $files, Hooks $hooks): void
     {
-        if (isset($files[Path::comparable($destination)]) || is_dir($destination)) {
+        if (isset($files[Path::comparable($asset->to)]) || is_dir($asset->to)) {
             throw new ForkGenException(sprintf(
                 'Output collision: "%s" is already written by a page.',
-                $display,
+                $asset->file,
             ));
         }
 
-        $this->prepareDirectory(dirname($destination));
+        $this->prepareDirectory(dirname($asset->to));
 
-        if (!copy($source, $destination)) {
-            throw new ForkGenException(sprintf(
-                'Cannot copy "%s" to "%s".',
-                $source,
-                $destination,
-            ));
-        }
+        $hooks->asset($asset);
 
-        $this->logger?->debug(sprintf('copy %s', $display));
+        $this->logger?->debug(sprintf('copy %s', $asset->file));
     }
 
     /**

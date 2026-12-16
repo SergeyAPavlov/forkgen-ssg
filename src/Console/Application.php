@@ -555,8 +555,10 @@ final class Application
      * The data directory (section 37) is watched like the content tree: editing a data file
      * changes the fingerprint. The hook files of section 36 are watched as files: every
      * rebuild loads them again (HookLoader requires the file), so editing an existing hook
-     * works in "serve" without a restart — the fingerprint carries the new hash. A new hook
-     * name is a change of the "hooks" map of the config, which is not watched.
+     * works in "serve" without a restart — the new hash is a change of every page for the
+     * hooks that write into a page, while the hooks without a hash ("after_build" of section
+     * 37 and "asset" of section 38) are picked up because the file itself is watched. A new
+     * hook name is a change of the "hooks" map of the config, which is not watched.
      *
      * @return list<string>
      */

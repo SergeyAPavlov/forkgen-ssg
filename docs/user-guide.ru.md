@@ -143,7 +143,7 @@ php bin/forkgen build --config=site/config.php
 | `mockups_dir` | нет | каталог мокапов команды `mockups`; сборка его не читает |
 | `log` | нет | логирование: порог stderr `level` (по умолчанию `report`) и файлы `files` (путь => список уровней), раздел 14 |
 | `data_dir` | нет | каталог файлов данных: `data.<path>` (раздел 18) |
-| `hooks` | нет | map «имя хука => `.php`-файл»: `field_text`, `page_rendered`, `after_build` (раздел 19) |
+| `hooks` | нет | map «имя хука => `.php`-файл»: `field_text`, `page_rendered`, `asset`, `after_build` (раздел 19) |
 
 Пример (из демо):
 
@@ -276,7 +276,8 @@ incremental: true
 Все файлы контента, кроме `md`/`html`/`txt`, копируются в выход с тем же путём
 (`content/blog/hello/cover.jpg` → `build/blog/hello/cover.jpg`). Скрытые файлы и каталоги
 (начинающиеся с `.`) игнорируются. Графический файл, чьё базовое имя — имя поля, вдобавок
-является полем — см. §5.6.
+является полем — см. §5.6. Хук `asset` (раздел 19) заменяет это копирование: и у файлов
+контента, и у файлов `assets_dir`.
 
 ### 5.6 Поля-картинки
 
@@ -678,7 +679,8 @@ collections:
 Страницы, читающие `now`/`dir.mtime`, не кэшируются (`uses now`). Сайтовый блок с `children`
 добавляет в ключ каждой страницы поля и шаблоны всех уровней подменю (§15.1). Каждый файл
 `data_dir` и файлы хуков `field_text` и `page_rendered` тоже входят в ключ каждой страницы
-(§18, §19); `after_build` — нет, поэтому его правка оставляет все страницы `reused`.
+(§18, §19); `asset` и `after_build` — нет, поэтому их правка оставляет все страницы `reused`,
+а новые хуки обрабатывают ассеты и работают в той же сборке.
 `--clean` чистит и выход, и кэш.
 
 `forkgen serve` собирает сайт инкрементально, поднимает `php -S 127.0.0.1:<port> -t
@@ -1192,12 +1194,13 @@ site/data/legal/terms.html → {{ data.legal.terms }}
 
 ## 19. Хуки сборки (`hooks`)
 
-Три точки, где ваш PHP меняет результат сборки:
+Четыре точки, где ваш PHP меняет результат сборки:
 
 ```php
 'hooks' => [
     'field_text'    => __DIR__ . '/hooks/field-text.php',
     'page_rendered' => __DIR__ . '/hooks/page-rendered.php',
+    'asset'         => __DIR__ . '/hooks/asset.php',
     'after_build'   => __DIR__ . '/hooks/after-build.php',
 ],
 ```
@@ -1213,6 +1216,15 @@ site/data/legal/terms.html → {{ data.legal.terms }}
 - `page_rendered(ForkGen\Hook\PageResult $page, ForkGen\Log\Logger $logger): void` — HTML
   страницы после её форка и до записи файла. У `$page` есть `url`, `file` (относительно
   `output_dir`), `lang` и изменяемый `html`: `$page->html = str_replace(…, $page->html);`.
+- `asset(ForkGen\Hook\Asset $asset, ForkGen\Log\Logger $logger): void` — каждый ассет вместо
+  простого копирования: файл рядом со страницей (обложка, фото галереи) и файл `assets_dir`.
+  У `$asset` есть `from` (абсолютный путь источника), `to` (абсолютный путь файла вывода,
+  каталог которого уже создан), `file` (файл вывода относительно `output_dir`), `kind`
+  (`content` или `assets`) и `lang` (код языковой копии дерева контента, `null` для базовой
+  копии и для `assets_dir`). Чем станет файл в выводе, решаете вы: пишете `$asset->to` сами,
+  пишете другие байты, пишете дополнительные файлы рядом или не пишете ничего, пропуская
+  ассет. Коллизия со страницей (`Output collision: «…» is already written by a page.`)
+  проверяется до вызова хука, так что `$asset->to` никогда не принадлежит странице.
 - `after_build(ForkGen\Config\SiteConfig $config, ForkGen\Log\Logger $logger): void` — один раз
   после страниц, sitemap и ассетов, только когда ни одна страница не упала. Сборка, где все
   страницы взяты из кэша, его тоже зовёт. Ошибка — ошибка сборки (код 1), ничего не
@@ -1230,16 +1242,43 @@ return static function (FieldText $field, Logger $logger): string {
 };
 ```
 
+Пример — стилевой файл из `assets_dir` теряет комментарии и переводы строк, source map не
+публикуется вовсе, остальные ассеты копируются как есть:
+
+```php
+// hooks/asset.php
+use ForkGen\Hook\Asset;
+use ForkGen\Log\Logger;
+
+return static function (Asset $asset, Logger $logger): void {
+    if (str_ends_with($asset->file, '.map')) {
+        return;
+    }
+
+    if ($asset->kind === Asset::ASSETS && str_ends_with($asset->file, '.css')) {
+        $css = (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($asset->from));
+        file_put_contents($asset->to, trim((string) preg_replace('/\s*\R\s*/', ' ', $css)));
+
+        return;
+    }
+
+    copy($asset->from, $asset->to);
+};
+```
+
 Правила и ограничения:
 
 - Файл хука самоценен: он возвращает замыкание с настройками через `use` и не объявляет
   именованных функций и классов (`serve` подключает его заново на каждой пересборке).
   Хэшируется только файл хука: правка `field_text` или `page_rendered` пересобирает весь сайт;
-  правка `after_build` оставляет все страницы `reused` и запускает новый хук; вспомогательному
-  файлу, подключённому хуком, нужен `--clean` или касание файла хука.
+  правка `asset` или `after_build` оставляет все страницы `reused`, а новые хуки обрабатывают
+  ассеты и работают в той же сборке; вспомогательному файлу, подключённому хуком, нужен
+  `--clean` или касание файла хука.
 - Ошибка `field_text` останавливает валидацию для `.md` файлов, значений коллекций и файлов
   данных, а для `.html` и `.txt` полей валит только страницу. Ошибка `page_rendered` валит
-  только эту страницу. Ошибка `after_build` валит сборку.
+  только эту страницу. Ошибка `asset` или `after_build` валит сборку (`Hook "asset" failed for
+  "static/css/site.css": …`, код 1), и ничего не откатывается: страницы, кэш и уже записанные
+  ассеты остаются на месте.
 - Хуки берутся из конфига при старте: `forkgen serve` наблюдает файлы хуков и переподключает
   их на каждой пересборке, но новое имя хука (или снятие хука) требует перезапуска.
-- Хуков каталогов, вычисляемых полей и ассетов нет.
+- Хуков каталогов и вычисляемых полей нет.

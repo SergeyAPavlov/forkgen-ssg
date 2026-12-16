@@ -23,8 +23,8 @@ src/Content/                 SiteTreeLoader, SiteTree, ContentDirectory, Collect
                              Page, Pagination, Markdown, FieldResolver, FieldScope,
                              FieldFile, FieldNames, SourcePath, Subdirectories, DivCache,
                              UrlConverter, CanonicalUrl, LanguageMirror, Mockup, Data
-src/Hook/                    Hooks (field_text, page_rendered, after_build), HookLoader,
-                             FieldText, PageResult
+src/Hook/                    Hooks (field_text, page_rendered, asset, after_build), HookLoader,
+                             FieldText, PageResult, Asset
 src/Render/                  TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                              BlockRenderException, IncludeRenderException
 src/Generate/                SiteGenerator, PageFingerprint, BuildCache, BuildReport, Sitemap,
@@ -59,7 +59,9 @@ real work.
 4. **Forks** — `ForkJoin::all()` renders the remaining pages in parallel.
 5. **Write** — successful pages pass through `page_rendered` (`PageResult::$html` may change)
    and are written to `output_dir`, then the cache is updated atomically.
-6. **Assets** — content files and `assets_dir` are copied after the pages.
+6. **Assets** — content files and `assets_dir` after the pages: the collision with the pages
+   is checked and the directory of the output file is created, then the `asset` hook runs or,
+   without the hook, the file is copied (section 38).
 7. **`after_build`** — called once after the assets, only when no page failed: a failure is
    an exception of `build()` (code 1), nothing is rolled back.
 8. **Report and output** — `BuildReport` returns records with levels (`messages()`): the summary
@@ -95,16 +97,19 @@ real work.
   field passes the `field_text` hook after `Markdown::normalize()` (section 36.4), and
   `data.<path>` (section 37.4) renders a `Data` entry by the same rules (`render()` is shared
   by fields and data files); `isBuiltin()` and `known()` include the `data.` prefix.
-- **`Hooks`/`HookLoader`/`FieldText`/`PageResult`** — the hooks of section 36: `HookLoader`
-  requires each file of `SiteConfig::$hooks` in a static closure of its own (the file sees no
-  variables of the loader), checks that it returns a `Closure` and hashes the file contents;
-  `Hooks` holds the three closures, their hashes and the logger, wraps every failure as
+- **`Hooks`/`HookLoader`/`FieldText`/`PageResult`/`Asset`** — the hooks of sections 36 and 38:
+  `HookLoader` requires each file of `SiteConfig::$hooks` in a static closure of its own (the
+  file sees no variables of the loader), checks that it returns a `Closure` and hashes the file
+  contents; `Hooks` holds the four closures, their hashes and the logger, wraps every failure as
   `Hook "<name>" failed …`, requires a string from `field_text` and is a no-op without hooks
   (`Hooks::none()`). `FieldText` carries name, file, format, language and normalized text;
-  `PageResult` carries the URL, the output-relative file, the language and the mutable HTML.
+  `PageResult` carries the URL, the output-relative file, the language and the mutable HTML;
+  `Asset` carries the source, the output path, the output-relative file, the kind (`CONTENT` or
+  `ASSETS`) and the language of a mirror copy.
   `SiteTreeLoader` (fence validation, div cache key `file hook <sha>`), `CollectionIndex`,
   `FieldResolver` and `Data` receive `Hooks`; `SiteGenerator` loads them first of all, calls
-  `pageRendered()` before writing a page and `afterBuild()` after the assets.
+  `asset()` for every asset (section 38, in place of the copy) and `pageRendered()` before
+  writing a page, and `afterBuild()` after the assets.
 - **`Data`** — the `data_dir` of section 37: scans the directory, builds dotted names
   (`nav/label.txt` → `nav.label`), validates format, name segments and collisions in one
   pass, applies `field_text`, keeps the entries sorted; the resolver renders and caches them.
@@ -131,7 +136,8 @@ real work.
   directories and the templates of every level to the material recursively, and `sort:
   dir.mtime` on any level makes the page uncacheable (section 35.4). The hooks of section 36
   add `hook field_text <sha|->` and `hook page_rendered <sha|->` to every page, and every data
-  file adds `data <name> <sha256>` (section 37.6); `after_build` has no line. `VERSION` is 12.
+  file adds `data <name> <sha256>` (section 37.6); `asset` and `after_build` have no line —
+  they change no HTML (section 38.6). `VERSION` is 12.
 - **`GalleryApplication`/`PlanLoader`/`GalleryImporter`** — the gallery loader of section 34:
   `PlanLoader` parses a YAML plan into the immutable `Plan` (closed key set, templates,
   regexes, album rules), `GalleryImporter` collects and sorts the sources, resolves fields and
@@ -207,11 +213,13 @@ real work.
   Resizing, thumbnails and EXIF stay in the separate loader (`bin/forkgen-gallery`, section 34)
   so the build remains free of PHP extensions; the loader writes plain directories and files
   of the content tree and never runs during `build`.
-- **Three PHP hooks, no hook language** (section 36): `field_text`, `page_rendered` and
-  `after_build` are the points where an external script lacks the context (model, page HTML,
-  end of the build); the engine adds no conditions, chains or priorities, the config stays a
-  map of hook name => `.php` file, and only the hook file itself is hashed (a helper file
-  needs `--clean`). `after_build` is not part of the page material: it changes no HTML.
+- **Four PHP hooks, no hook language** (sections 36 and 38): `field_text`, `page_rendered`,
+  `asset` and `after_build` are the points where an external script lacks the context (model,
+  page HTML, the bytes of an asset, end of the build); the engine adds no conditions, chains
+  or priorities, the config stays a map of hook name => `.php` file, and only the hook file
+  itself is hashed (a helper file needs `--clean`). `asset` and `after_build` are not part of
+  the page material: they change no HTML. The `asset` hook takes the whole file: it may write
+  other bytes, extra files or nothing, and the build never second-guesses it.
 - **`data` is a closed prefix** (section 37): `data_dir` gives templates values without a
   service directory and a `path`; files are text in the field formats, names are dotted paths,
   there are no data translations and no data from YAML — and `data` is reserved everywhere
@@ -230,9 +238,9 @@ real work.
 
 ## 6. Limitations (deliberate)
 
-- **No plugins or themes** — extension is the three hooks of section 36 (`field_text`,
-  `page_rendered`, `after_build`) plus core and spec changes. There are no hooks for
-  directories, computed fields or assets, no chains and no hooks in templates; a hook file is
+- **No plugins or themes** — extension is the four hooks of sections 36 and 38 (`field_text`,
+  `page_rendered`, `asset`, `after_build`) plus core and spec changes. There are no hooks for
+  directories or computed fields, no chains and no hooks in templates; a hook file is
   self-contained and hashed alone (a helper file needs `--clean` or a touch of the hook).
 - **Data files are not translated and hold no markup values** — `data.*` is one set per site
   regardless of `page.lang`, a fenced div in a data file is markup of the document, and there
@@ -266,11 +274,14 @@ real work.
 - Temporary directories via the `tests/Support/TempDirectory.php` and `FixtureDirectory.php`
   traits; fixture sites live in `tests/Fixtures` (`demo` — a copy of the demo, `failing` —
   deliberately broken cases, `images` — image fields, `gallery` — the gallery recipes,
-  `menu` — a three-level nested menu, `hooks` — the three hooks and a data directory).
+  `menu` — a three-level nested menu, `hooks` — the four hooks, a data directory and a static
+  directory).
 - `tests/Hook/` covers the hooks: loading and hashing, isolation of the hook file, error
   messages, `field_text` in every reader (fields of three formats, fenced divs, the collection
-  index, `|links`, the div cache key), `page_rendered` and `after_build`; `tests/Content/DataTest.php`
-  covers `data_dir`.
+  index, `|links`, the div cache key), `page_rendered`, `asset` (`AssetHookTest`: content and
+  `assets_dir` assets, the language mirror, extra and skipped files, the collision check before
+  the hook, a failure with no rollback, the hook not entering the page key) and `after_build`;
+  `tests/Content/DataTest.php` covers `data_dir`.
 - `tests/Gallery/` covers the loader with a fake driver (`FakeDriver`: a picture is a text
   file `WxH` and `render()` echoes the parameters), so the importer is tested without GD,
   Imagick or exif; the tests of the real drivers call `markTestSkipped` when the extension is

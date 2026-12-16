@@ -5,6 +5,26 @@ All notable changes to ForkGen are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- The `asset` hook (`docs/spec.md`, section 38): the config key `hooks` accepts a fourth name,
+  `asset`, for a PHP file that returns `asset(Asset $asset, Logger $logger): void`. The hook
+  replaces the copy of sections 10.2 and 10.3 — every file of the content tree (image fields
+  included) and every file of `assets_dir` — and decides what the output file becomes: the same
+  bytes, other bytes, several files next to it or nothing at all. `$asset` carries `from` (the
+  source), `to` (the output path), `file` (relative to `output_dir`), `kind`
+  (`Asset::CONTENT` or `Asset::ASSETS`) and `lang` (the language of a mirror copy); the
+  directory of `to` is created and the collision with a page is checked before the hook is
+  called. Without the hook the file is copied as before. A failure is a build error
+  (`Hook "asset" failed for "<file>": <message>`, exit code 1) with no rollback, and an unknown
+  hook name now lists four names in `known`. The hook has no fingerprint line: editing it leaves
+  every page `reused` while the assets are processed again on every build; `serve` watches the
+  hook file and reprocesses the assets on rebuild.
+- The `hooks` fixture (`tests/Fixtures/hooks`) gains an `asset` hook that minifies a style sheet
+  and copies the content picture as it is, keeping the recipe of section 38 in tests.
+
 ## [2.0.0] - 2026-12-16
 
 ### Added
