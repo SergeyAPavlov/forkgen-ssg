@@ -8,11 +8,14 @@ use DateTimeImmutable;
 use DateTimeZone;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Content\CanonicalUrl;
+use ForkGen\Content\Data;
 use ForkGen\Content\FieldResolver;
 use ForkGen\Content\Page;
 use ForkGen\Content\SiteTree;
 use ForkGen\Content\SiteTreeLoader;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Hook\HookLoader;
+use ForkGen\Hook\PageResult;
 use ForkGen\Log\Logger;
 use ForkGen\Render\BlockRenderer;
 use ForkGen\Render\PageRenderer;
@@ -67,6 +70,17 @@ use Throwable;
  * The 1.5 site blocks (section 32) are handed to PageRenderer (render once per page) and
  * to PageFingerprint (their directories and templates are material of every page, because
  * "block.<name>" can appear in any template).
+ *
+ * The 2.0 hooks (section 36) are loaded at the start of the build, before the schema, the
+ * data directory and "--clean": a broken hook stops the build before anything is deleted or
+ * written. The "field_text" hook travels with the loader, the index and the resolver into
+ * every text read; the "page_rendered" hook changes the HTML of a page after its fork
+ * returned and before it is written, so its failure is a failure of that page; the
+ * "after_build" hook runs once after the assets are copied, only when no page failed.
+ *
+ * The data directory of section 37 is read after the schema, before the content tree: a
+ * broken data file joins the validation errors and stops the build before the first fork,
+ * and the data values reach the resolver as built-in values of section 8.
  */
 final class SiteGenerator
 {
@@ -135,8 +149,12 @@ final class SiteGenerator
         // starts from an empty cache instead of reading entries it is about to drop.
         $cache = $incremental && !$clean ? BuildCache::load($this->config->cacheDirectory(), $this->logger) : null;
 
+        // Hooks are required before anything else is read (section 36.3): a missing or broken
+        // hook is a validation error, so the build stops before "--clean" and the first fork.
+        $hooks = HookLoader::load($this->config, $this->logger);
         $schema = (new SchemaLoader($this->config, $this->logger))->load();
-        $tree = (new SiteTreeLoader($this->config, $cache, $this->logger))->load($schema);
+        $data = Data::load($this->config, $hooks, $this->logger);
+        $tree = (new SiteTreeLoader($this->config, $cache, $this->logger, $hooks))->load($schema);
 
         // The origin of the sitemap is part of validation: a build without "base_url" must
         // stop before anything is cleaned, written or cached (sections 12.1 and 24.3).
@@ -150,7 +168,14 @@ final class SiteGenerator
 
         // The index of the collections is built by the tree loader before the first page, so
         // the "|links" filter reads the same values the "/tags/" pages list (section 30.6).
-        $resolver = new FieldResolver($this->config, $schema, $now, collections: $tree->collections);
+        $resolver = new FieldResolver(
+            $this->config,
+            $schema,
+            $now,
+            collections: $tree->collections,
+            hooks: $hooks,
+            data: $data,
+        );
         $renderer = new PageRenderer(new BlockRenderer(
             $this->config,
             $tree,
@@ -164,7 +189,7 @@ final class SiteGenerator
         // collects the page keys of the build that started over; the div section of a cleaning
         // build stays empty and fills on the next one, because validation ran before it.
         $cache ??= $incremental ? BuildCache::load($this->config->cacheDirectory(), $this->logger) : null;
-        $fingerprints = new PageFingerprint($this->config, $tree, $schema->blocks, $schema);
+        $fingerprints = new PageFingerprint($this->config, $tree, $schema->blocks, $schema, $hooks, $data);
 
         /** @var array<string, string> $skipped path => reason */
         $skipped = [];
@@ -277,7 +302,24 @@ final class SiteGenerator
             }
 
             $file = $page->outputFile($this->config->outputDir);
-            $this->write($file, (string) $result->value);
+            $output = new PageResult(
+                $page->url(),
+                $this->displayOutputFile($file),
+                $page->lang,
+                (string) $result->value,
+            );
+
+            // The "page_rendered" hook of section 36.5 runs in the build process, after the fork
+            // returned and before the file is written: a failure is a failure of that page.
+            try {
+                $hooks->pageRendered($output);
+            } catch (ForkGenException $error) {
+                $failures[$page->url()] = $error;
+
+                continue;
+            }
+
+            $this->write($file, $output->html);
             $files[Path::comparable($file)] = true;
             $written[] = $page->url();
 
@@ -302,6 +344,13 @@ final class SiteGenerator
         }
 
         $this->copyAssets($tree, $files);
+
+        // "after_build" (section 36.6) runs once, after the assets and only when no page failed:
+        // reused pages count as built, so a rebuild of "serve" calls it too. A failure is a
+        // build error and nothing is rolled back — pages, cache and assets stay where they are.
+        if ($failures === []) {
+            $hooks->afterBuild($this->config);
+        }
 
         return new BuildReport(
             pageCount: count($tree->pages),
@@ -539,6 +588,10 @@ final class SiteGenerator
 
         if ($this->config->assetsDir !== null) {
             $sources[] = $this->config->assetsDir;
+        }
+
+        if ($this->config->dataDir !== null) {
+            $sources[] = $this->config->dataDir;
         }
 
         foreach ($sources as $source) {

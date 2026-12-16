@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace ForkGen\Content;
 
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Hook\FieldText;
+use ForkGen\Hook\Hooks;
 use ForkGen\Schema\Collection;
 use ForkGen\Schema\Route;
 use ForkGen\Schema\Schema;
@@ -55,16 +57,23 @@ final class CollectionIndex
      * @param string                          $contentRoot absolute path of the content directory
      * @param list<string>                    $errors      problems are appended here, so the
      *                                                     caller reports them with the rest
+     * @param Hooks|null                      $hooks       the "field_text" hook of section 36.4:
+     *                                                     a value field is read like any other text
      */
-    public static function build(Schema $schema, array $content, string $contentRoot, array &$errors): self
-    {
+    public static function build(
+        Schema $schema,
+        array $content,
+        string $contentRoot,
+        array &$errors,
+        ?Hooks $hooks = null,
+    ): self {
         $values = [];
         $paths = [];
         $keys = [];
         $directories = [];
 
         foreach ($schema->collections as $name => $collection) {
-            $records = self::read($collection, $content, $contentRoot, $errors);
+            $records = self::read($collection, $content, $contentRoot, $errors, $hooks);
             self::declareValues($collection, $records, $errors);
             ksort($records, SORT_STRING);
             $values[$name] = $records;
@@ -317,8 +326,13 @@ final class CollectionIndex
      *
      * @return array<string, array{key: string, value: string, file: string, records: list<ContentDirectory>}>
      */
-    private static function read(Collection $collection, array $content, string $contentRoot, array &$errors): array
-    {
+    private static function read(
+        Collection $collection,
+        array $content,
+        string $contentRoot,
+        array &$errors,
+        ?Hooks $hooks = null,
+    ): array {
         $pattern = new Route($collection->source, []);
         $values = [];
 
@@ -353,6 +367,27 @@ final class CollectionIndex
                 $errors[] = sprintf('Cannot read "%s".', $file);
 
                 continue;
+            }
+
+            // A value field is a field like any other: the text is normalized and passes the
+            // "field_text" hook (section 36.4), so "/tags/" and "|links" split the same
+            // result. A failure of the hook is a content error of the tree, not of a page.
+            $contents = Markdown::normalize($contents);
+
+            if ($hooks !== null) {
+                try {
+                    $contents = $hooks->fieldText(new FieldText(
+                        $field->name,
+                        self::displayRoot($contentRoot) . '/' . $file,
+                        $field->format,
+                        $field->lang,
+                        $contents,
+                    ));
+                } catch (ForkGenException $error) {
+                    $errors[] = $error->getMessage();
+
+                    continue;
+                }
             }
 
             /** @var array<string, array{key: string, value: string}> $seen values of this record */
@@ -478,6 +513,15 @@ final class CollectionIndex
         $path = str_replace('\\', '/', $file);
 
         return str_starts_with($path, $root . '/') ? substr($path, strlen($root) + 1) : $path;
+    }
+
+    /**
+     * Name of the content directory as diagnostics show it: "content" for "site/content",
+     * so the "field_text" hook gets the same path the resolver shows (section 36.4).
+     */
+    private static function displayRoot(string $contentRoot): string
+    {
+        return basename(rtrim(str_replace('\\', '/', $contentRoot), '/'));
     }
 
     /**

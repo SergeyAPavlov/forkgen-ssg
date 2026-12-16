@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ForkGen\Tests\Serve;
 
 use ForkGen\Config\SiteConfig;
+use ForkGen\Console\Application;
 use ForkGen\Generate\BuildReport;
 use ForkGen\Log\LogLevel;
 use ForkGen\Log\Logger;
@@ -145,6 +146,60 @@ final class DevServerTest extends TestCase
         self::assertNotNull($server->build());
 
         self::assertStringContainsString('page /blog/hello/: unchanged, reused', $this->streamContents());
+    }
+
+    /**
+     * "serve" watches the data directory and the hook files (sections 23.2, 36.8 and 37.7):
+     * the watcher is built from Application::watchedPaths(), so a hook file and a data file
+     * are part of the snapshot. An edited hook is required again by the fresh SiteGenerator
+     * of the rebuild and its new hash rebuilds every page; an edited data file does the same.
+     */
+    public function testServeWatchesHookFilesAndTheDataDirectoryAndReloadsAHook(): void
+    {
+        $this->copyFixture('hooks', $this->path('site'));
+        $config = SiteConfig::fromFile($this->path('site/config.php'));
+        $stream = fopen('php://memory', 'w+');
+
+        self::assertIsResource($stream);
+
+        $this->stream = $stream;
+
+        $watched = Application::watchedPaths($config);
+
+        self::assertContains($this->path('site/data'), $watched);
+        self::assertContains($this->path('site/hooks/field-text.php'), $watched);
+        self::assertContains($this->path('site/hooks/after-build.php'), $watched);
+
+        $server = new DevServer(
+            $config,
+            new TreeWatcher($watched),
+            new Logger($stream, LogLevel::Report, [], true),
+        );
+        $first = $server->build();
+
+        self::assertInstanceOf(BuildReport::class, $first);
+        self::assertCount(2, $first->written);
+
+        $this->write(
+            'site/hooks/field-text.php',
+            str_replace("'2026'", "'2027!'", (string) file_get_contents($this->path('site/hooks/field-text.php'))),
+        );
+
+        self::assertTrue($server->tick());
+        self::assertStringContainsString('Built 2 of 2 page(s)', $this->streamContents());
+        self::assertStringContainsString(
+            '<p>Made in 2027!</p>',
+            (string) file_get_contents($this->path('site/build/index.html')),
+        );
+
+        $this->write('site/data/nav/label.txt', "Navigation {{year}} today\n");
+
+        self::assertTrue($server->tick());
+        self::assertStringContainsString(
+            '<p>Navigation 2027! today</p>',
+            (string) file_get_contents($this->path('site/build/index.html')),
+        );
+        self::assertFalse($server->tick());
     }
 
     private function server(LogLevel $level = LogLevel::Report): DevServer

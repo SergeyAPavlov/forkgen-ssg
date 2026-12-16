@@ -12,8 +12,9 @@ final class FieldNames
 {
     /**
      * Names that built-in values own; files and fenced divs with these names are errors.
+     * "data" is the prefix of the data files of section 37 (2.0).
      */
-    public const RESERVED = ['site', 'dir', 'env', 'now', 'item', 'page', 'block'];
+    public const RESERVED = ['site', 'dir', 'env', 'now', 'item', 'page', 'block', 'data'];
 
     public static function isValid(string $name): bool
     {

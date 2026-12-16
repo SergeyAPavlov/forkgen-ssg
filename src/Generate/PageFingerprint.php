@@ -7,11 +7,13 @@ namespace ForkGen\Generate;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Content\CollectionIndex;
 use ForkGen\Content\ContentDirectory;
+use ForkGen\Content\Data;
 use ForkGen\Content\FieldFile;
 use ForkGen\Content\Page;
 use ForkGen\Content\SiteTree;
 use ForkGen\Content\SourcePath;
 use ForkGen\Content\Subdirectories;
+use ForkGen\Hook\Hooks;
 use ForkGen\Render\TemplateScanner;
 use ForkGen\Schema\BlockDefinition;
 use ForkGen\Schema\Route;
@@ -73,22 +75,29 @@ use ForkGen\Schema\Schema;
  * adds a "children <path> <names>" line per directory it counts. The line is added only when
  * the template closure of the page prints the value: a page that never counts its
  * subdirectories keeps its key when a subdirectory appears.
+ *
+ * The hooks of section 36 are material of every page: "hook field_text <sha|->" and "hook
+ * page_rendered <sha|->" carry the hashes of the hook files, "-" without a hook, so editing a
+ * hook file rebuilds the site. "after_build" has no line: it changes nothing a page contains.
+ * The data files of section 37 add "data <name> <sha>" for every file of data_dir: any page
+ * may print "data.<path>", so every page depends on all of them.
  */
 final class PageFingerprint
 {
     /**
-     * Version of the material; raising it invalidates every cached key. 11 — the "children"
-     * submenus of section 35 (their candidates and templates are material of every page);
-     * 10 — the attributes and the "alt" chain of image fields (section 33.3) and the
-     * "children" lines of "dir.count" (section 8); 9 — the image fields of section 33 (a
-     * graphic file is a field of its directory and enters the material as a field); 8 — the
+     * Version of the material; raising it invalidates every cached key. 12 — the hooks of
+     * section 36 (their files are material of every page) and the data files of section 37;
+     * 11 — the "children" submenus of section 35 (their candidates and templates are material
+     * of every page); 10 — the attributes and the "alt" chain of image fields (section 33.3)
+     * and the "children" lines of "dir.count" (section 8); 9 — the image fields of section 33
+     * (a graphic file is a field of its directory and enters the material as a field); 8 — the
      * "links" lines of section 30.6; 7 — the site blocks of section 32; 6 — the spelling of a
      * collection value (section 26.4: a declared value has no records, so "page.value" needs
      * its own material line); 5 — the language versions of section 27 (languages,
      * translations, alternates); 4 — the records of a collection value (section 26.8); 3 —
      * the "env" allowlist values of section 23.3; 2 — the link addressing of section 22.
      */
-    public const VERSION = 11;
+    public const VERSION = 12;
 
     /**
      * Include nesting limit of section 19.2; a cycle stops at the same depth.
@@ -115,12 +124,18 @@ final class PageFingerprint
      * @param Schema|null                    $schema     the collections of the site, needed by
      *                                                    the "|links" material of section 30.6;
      *                                                    null means the filter has no collection
+     * @param Hooks|null                     $hooks      the hooks of section 36: their hashes are
+     *                                                    material of every page (36.7)
+     * @param Data|null                      $data       the data files of section 37: all of them
+     *                                                    are material of every page (37.6)
      */
     public function __construct(
         private readonly SiteConfig $config,
         private readonly SiteTree $tree,
         private readonly array $siteBlocks = [],
         private readonly ?Schema $schema = null,
+        private readonly ?Hooks $hooks = null,
+        private readonly ?Data $data = null,
     ) {}
 
     /**
@@ -152,6 +167,20 @@ final class PageFingerprint
             $this->config->assetsUrlName() ?? '-',
         );
         $lines[] = $this->environment();
+
+        // The hooks of section 36.7 are material of every page: "field_text" changes the text
+        // of every field file and "page_rendered" changes the HTML of every page, so editing
+        // either hook file rebuilds the site. "after_build" writes nothing into a page and has
+        // no line: editing it leaves every page reused and runs the hook again on the rebuild.
+        $lines[] = 'hook field_text ' . ($this->hooks?->fieldTextHash() ?? '-');
+        $lines[] = 'hook page_rendered ' . ($this->hooks?->pageRenderedHash() ?? '-');
+
+        // The data files of section 37 are material of every page: "data.<path>" can appear in
+        // any template, and a data file passes the "field_text" hook as well. Every file enters
+        // by name and hash, so adding, removing or editing one rebuilds the site.
+        foreach ($this->data?->entries() ?? [] as $name => $entry) {
+            $lines[] = sprintf('data %s %s', $name, $this->hash($entry['file']) ?? 'missing');
+        }
 
         // The languages of the site and the versions of this page are read by the render
         // ("site.lang", "page.lang", "page.alternate.*", section 27.10). Adding a language,

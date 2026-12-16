@@ -303,6 +303,24 @@ final class SiteTreeLoaderTest extends TestCase
         );
     }
 
+    /**
+     * "data" is the prefix of the data values of section 37 (2.0), so a field file and a
+     * fenced div of that name are reserved like "site" and "block" (section 37.5).
+     */
+    public function testRejectsTheDataFieldNameAndDiv(): void
+    {
+        $this->write('site/content/data.md', 'Data');
+        $this->write('site/content/body.md', "::: data\nText\n:::\n");
+
+        self::assertSame(
+            [
+                'Field name "data" is reserved in "content".',
+                'Field name "data" is reserved in "content".',
+            ],
+            $this->errors($this->rootRoute()),
+        );
+    }
+
     public function testRejectsAFencedDivThatDuplicatesAFieldFile(): void
     {
         $this->write('site/content/note.md', 'Field');

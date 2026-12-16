@@ -552,14 +552,28 @@ final class Application
      * is not watched either: DevServer holds a ready SiteConfig, so a rebuilt page would
      * still use the old settings; a changed config needs a restarted serve.
      *
+     * The data directory (section 37) is watched like the content tree: editing a data file
+     * changes the fingerprint. The hook files of section 36 are watched as files: every
+     * rebuild loads them again (HookLoader requires the file), so editing an existing hook
+     * works in "serve" without a restart — the fingerprint carries the new hash. A new hook
+     * name is a change of the "hooks" map of the config, which is not watched.
+     *
      * @return list<string>
      */
-    private static function watchedPaths(SiteConfig $config): array
+    public static function watchedPaths(SiteConfig $config): array
     {
         $paths = [$config->contentDir, $config->templatesDir, $config->routesFile];
 
         if ($config->assetsDir !== null) {
             $paths[] = $config->assetsDir;
+        }
+
+        if ($config->dataDir !== null) {
+            $paths[] = $config->dataDir;
+        }
+
+        foreach ($config->hooks as $file) {
+            $paths[] = $file;
         }
 
         return $paths;

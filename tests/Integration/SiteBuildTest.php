@@ -1042,6 +1042,154 @@ final class SiteBuildTest extends TestCase
     }
 
     /**
+     * The hooks fixture of sections 36 and 37: "field_text" fills "{{year}}" in the fields and
+     * in the data files, "page_rendered" marks every page with its URL and "after_build"
+     * counts the builds in the output directory.
+     */
+    public function testHooksFixtureAppliesFieldTextPageRenderedAndAfterBuild(): void
+    {
+        $this->copyFixture('hooks', $this->path('site'));
+
+        $report = (new SiteGenerator($this->config()))->build();
+
+        self::assertFalse($report->hasFailures(), implode("\n", $report->failures));
+        self::assertSame(['/', '/about/'], $report->written);
+
+        $home = $this->read('site/build/index.html');
+
+        self::assertStringContainsString('<p>Made in 2026</p>', $home);
+        self::assertStringContainsString('<p><strong>FAQ</strong> for 2026</p>', $home);
+        self::assertStringContainsString('<p>Navigation 2026</p>', $home);
+        self::assertStringContainsString("<!-- / -->\n</body>", $home);
+
+        $about = $this->read('site/build/about/index.html');
+
+        self::assertStringContainsString('<p>About since 2026</p>', $about);
+        self::assertStringContainsString("<!-- /about/ -->\n</body>", $about);
+        self::assertSame('1', $this->read('site/build/after-build.txt'));
+    }
+
+    /**
+     * The incremental build with hooks (sections 36.7 and 37.6): an edited page is the only
+     * one rebuilt, a data file and the "field_text" and "page_rendered" hooks are material of
+     * every page, and the "after_build" hook runs on every build, including one that reuses
+     * every page and one whose hook file was edited.
+     */
+    public function testHooksFixtureIncrementalBuildWithHooksAndData(): void
+    {
+        $this->copyFixture('hooks', $this->path('site'));
+        (new SiteGenerator($this->config()))->build();
+
+        $reused = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame([], $reused->written);
+        self::assertSame(2, $reused->reused);
+        self::assertSame('2', $this->read('site/build/after-build.txt'));
+
+        $this->write('site/content/about/body.md', "About since {{year}} again\n");
+
+        $edited = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame(['/about/'], $edited->written);
+        self::assertSame(1, $edited->reused);
+        self::assertStringContainsString('About since 2026 again', $this->read('site/build/about/index.html'));
+        self::assertSame('3', $this->read('site/build/after-build.txt'));
+
+        $this->write('site/data/faq.md', "**FAQ** for {{year}} and beyond\n");
+
+        $data = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame(['/', '/about/'], $data->written);
+        self::assertStringContainsString(
+            '<strong>FAQ</strong> for 2026 and beyond',
+            $this->read('site/build/about/index.html'),
+        );
+
+        $this->write(
+            'site/hooks/field-text.php',
+            str_replace('2026', '2027', $this->read('site/hooks/field-text.php')),
+        );
+
+        $fieldHook = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame(['/', '/about/'], $fieldHook->written);
+        self::assertStringContainsString('About since 2027 again', $this->read('site/build/about/index.html'));
+
+        $this->write(
+            'site/hooks/page-rendered.php',
+            str_replace("'<!-- '", "'<!-- page '", $this->read('site/hooks/page-rendered.php')),
+        );
+
+        $pageHook = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame(['/', '/about/'], $pageHook->written);
+        self::assertStringContainsString("<!-- page / -->\n</body>", $this->read('site/build/index.html'));
+        self::assertSame('6', $this->read('site/build/after-build.txt'));
+
+        $this->write('site/hooks/after-build.php', <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            use ForkGen\Config\SiteConfig;
+            use ForkGen\Log\Logger;
+
+            return static function (SiteConfig $config, Logger $logger): void {
+                file_put_contents($config->outputDir . DIRECTORY_SEPARATOR . 'after-build.txt', 'done');
+            };
+            PHP);
+
+        $afterHook = (new SiteGenerator($this->config()))->build();
+
+        self::assertSame([], $afterHook->written);
+        self::assertSame(2, $afterHook->reused);
+        self::assertSame('done', $this->read('site/build/after-build.txt'));
+    }
+
+    /**
+     * A broken hook stops the build before "--clean" and before the first page (section
+     * 36.3): the output of the previous build stays where it is and the CLI returns 1.
+     */
+    public function testAMissingHookStopsTheBuildBeforeCleanAndReturnsOne(): void
+    {
+        $this->copyFixture('hooks', $this->path('site'));
+        (new SiteGenerator($this->config()))->build();
+
+        self::assertFileExists($this->path('site/build/index.html'));
+        unlink($this->path('site/hooks/page-rendered.php'));
+
+        [$exitCode, $stdout, $stderr] = $this->runCli('build', ['--clean']);
+
+        self::assertSame(1, $exitCode);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('forkgen: Hook file "', $stderr);
+        self::assertStringContainsString('page-rendered.php" was not found.', $stderr);
+        self::assertFileExists($this->path('site/build/index.html'));
+    }
+
+    /**
+     * A broken data file is a validation error of section 37.3: the build stops before the
+     * output directory is created and the CLI returns 1.
+     */
+    public function testABrokenDataFileStopsTheBuildBeforeOutput(): void
+    {
+        $this->copyFixture('hooks', $this->path('site'));
+        $this->write('site/data/logo.png', 'png');
+
+        try {
+            (new SiteGenerator($this->config()))->build();
+            self::fail('A broken data file must stop the build.');
+        } catch (ForkGenException $error) {
+            self::assertStringContainsString(
+                'Invalid data file "data/logo.png": only ".md", ".html" and ".txt" files are allowed.',
+                $error->getMessage(),
+            );
+        }
+
+        self::assertDirectoryDoesNotExist($this->path('site/build'));
+    }
+
+    /**
      * SHA-256 of every built page, keyed by its path inside "site/build": a rebuild that
      * changes nothing must keep every hash.
      *

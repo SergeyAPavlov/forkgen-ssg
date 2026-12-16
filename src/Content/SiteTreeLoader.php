@@ -6,6 +6,8 @@ namespace ForkGen\Content;
 
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Hook\FieldText;
+use ForkGen\Hook\Hooks;
 use ForkGen\Log\Logger;
 use ForkGen\Support\Transliteration;
 use ForkGen\Schema\Route;
@@ -42,11 +44,15 @@ final class SiteTreeLoader
         private readonly SiteConfig $config,
         private readonly ?DivCache $divCache = null,
         private readonly ?Logger $logger = null,
+        ?Hooks $hooks = null,
     ) {
         $this->mirrors = new LanguageMirror($config);
+        $this->hooks = $hooks ?? Hooks::none();
     }
 
     private readonly LanguageMirror $mirrors;
+
+    private readonly Hooks $hooks;
 
     /**
      * @throws ForkGenException when any name is invalid, fork keys collide or no page is left
@@ -71,7 +77,7 @@ final class SiteTreeLoader
 
         // Values are read once per build, before matching: a bad date or a colliding slug
         // joins the other content errors instead of failing mid-render (section 5.4).
-        $index = CollectionIndex::build($schema, $this->directories, $this->config->contentDir, $this->errors);
+        $index = CollectionIndex::build($schema, $this->directories, $this->config->contentDir, $this->errors, $this->hooks);
 
         if ($this->errors !== []) {
             throw new ForkGenException(implode(PHP_EOL, $this->errors));
@@ -374,7 +380,13 @@ final class SiteTreeLoader
                     : $directory->relative . '/' . basename($field->file);
 
                 $stat = $this->stat($field->file);
-                $names = $stat === null ? null : $this->divCache?->names($file, $stat[0], $stat[1]);
+                // The names of a file depend on the text the "field_text" hook returns
+                // (section 36.4), so the key carries the hash of the hook file: editing the
+                // hook invalidates the cached names of every markdown field (section 36.7).
+                $key = $this->hooks->fieldTextHash() === null
+                    ? $file
+                    : $file . ' hook ' . $this->hooks->fieldTextHash();
+                $names = $stat === null ? null : $this->divCache?->names($key, $stat[0], $stat[1]);
 
                 if ($names === null) {
                     $contents = file_get_contents($field->file);
@@ -385,14 +397,21 @@ final class SiteTreeLoader
                     }
 
                     try {
-                        $names = Markdown::divNames($contents, $this->display($file));
+                        $text = $this->hooks->fieldText(new FieldText(
+                            $field->name,
+                            $this->display($file),
+                            $field->format,
+                            $field->lang,
+                            Markdown::normalize($contents),
+                        ));
+                        $names = Markdown::divNames($text, $this->display($file));
                     } catch (ForkGenException $error) {
                         $this->errors[] = $error->getMessage();
                         continue;
                     }
 
                     if ($stat !== null) {
-                        $this->divCache?->remember($file, $stat[0], $stat[1], $names);
+                        $this->divCache?->remember($key, $stat[0], $stat[1], $names);
                     }
                 }
 

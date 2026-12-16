@@ -182,6 +182,29 @@ final class SchemaLoaderTest extends TestCase
             YAML);
     }
 
+    /**
+     * "data" is the prefix of the data values of section 37 (2.0): a var "data" would be
+     * shadowed by "data.<path>", so it is rejected with a message of its own.
+     */
+    public function testDataVarIsReserved(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf(
+            'Variable "data" in "%s" is reserved by the built-in values "data.*".',
+            $this->path('routes.yaml'),
+        ));
+
+        $this->load(<<<'YAML'
+            vars:
+              data:
+                faq: text
+            routes:
+              - path: /
+                blocks:
+                  - name: head
+            YAML);
+    }
+
     public function testUnknownTopLevelKeyIsRejected(): void
     {
         $this->expectException(ForkGenException::class);
@@ -348,6 +371,23 @@ final class SchemaLoaderTest extends TestCase
               - path: /
                 blocks:
                   - name: page
+            YAML);
+    }
+
+    /**
+     * "data" is reserved like "page" and "block" (section 37.5): a block of that name would
+     * collide with the built-in values "data.<path>".
+     */
+    public function testDataIsAReservedBlockName(): void
+    {
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Block name "data" is reserved in route "/".');
+
+        $this->load(<<<'YAML'
+            routes:
+              - path: /
+                blocks:
+                  - name: data
             YAML);
     }
 

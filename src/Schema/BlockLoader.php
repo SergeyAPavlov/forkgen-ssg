@@ -45,7 +45,7 @@ final class BlockLoader
         'children',
     ];
 
-    private const RESERVED_NAMES = ['site', 'dir', 'env', 'now', 'item', 'page', 'block'];
+    private const RESERVED_NAMES = ['site', 'dir', 'env', 'now', 'item', 'page', 'block', 'data'];
 
     private const DIR_SORT_KEYS = ['dir.name', 'dir.path', 'dir.url', 'dir.mtime'];
 

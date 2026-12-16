@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ForkGen\Config;
 
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Hook\Hooks;
 use ForkGen\Log\LogLevel;
 use ForkGen\Support\Path;
 use Symfony\Component\Yaml\Exception\ParseException;
@@ -46,6 +47,15 @@ use Symfony\Component\Yaml\Yaml;
  * A log file may not be inside output_dir: --clean must never delete a log and the site
  * must never serve one. A child config that sets "log" replaces the whole key of its
  * parent, like every other key of the chain (section 2).
+ *
+ * The 2.0 release adds "hooks" (section 36.2) and "data_dir" (section 37.2). "hooks" is a
+ * map of hook name => path of a ".php" file that returns an anonymous function; the names
+ * are the closed set of Hook\Hooks::NAMES, a child config replaces the whole map. The file
+ * itself is required at the start of a build (HookLoader), so the config checks only the
+ * name, the string and the extension; a hook file must not be inside output_dir, for the
+ * same reason as a log file. "data_dir" is an optional directory of data files: it is a
+ * source like assets_dir — it must exist, it joins the location invariants and --clean
+ * never deletes it.
  */
 final class SiteConfig
 {
@@ -73,6 +83,8 @@ final class SiteConfig
         'sitemap',
         'languages',
         'log',
+        'hooks',
+        'data_dir',
     ];
 
     /**
@@ -93,6 +105,10 @@ final class SiteConfig
      * @param array<string, list<LogLevel>> $logFiles log file path => levels it receives
      *                                 ("log.files" of section 31.3), resolved against the
      *                                 config directory
+     * @param string|null  $dataDir    directory of data files (section 37.2); null when the
+     *                                 key is absent
+     * @param array<string, string> $hooks hook name => absolute path of its ".php" file
+     *                                 (section 36.2); empty without hooks
      */
     public function __construct(
         public readonly string $contentDir,
@@ -110,6 +126,8 @@ final class SiteConfig
         public readonly ?string $mockupsDir = null,
         public readonly LogLevel $logLevel = LogLevel::Report,
         public readonly array $logFiles = [],
+        public readonly ?string $dataDir = null,
+        public readonly array $hooks = [],
     ) {}
 
     /**
@@ -184,6 +202,7 @@ final class SiteConfig
             ?? self::resolve($baseDir, self::DEFAULT_ROUTES_FILE);
         $assetsDir = self::optionalPath($data, 'assets_dir', $file, $baseDir, $errors);
         $mockupsDir = self::optionalPath($data, 'mockups_dir', $file, $baseDir, $errors);
+        $dataDir = self::optionalPath($data, 'data_dir', $file, $baseDir, $errors);
 
         if ($assetsDir !== null) {
             self::checkAssetsName($assetsDir, $errors);
@@ -198,6 +217,7 @@ final class SiteConfig
         $sitemap = self::flag($data, 'sitemap', $file, $errors);
         $languages = self::languages($data, $file, $errors);
         [$logLevel, $logFiles] = self::log($data, $file, $baseDir, $errors);
+        $hooks = self::hooks($data, $file, $baseDir, $errors);
 
         if ($urlStyle !== UrlStyle::Absolute && $basePath !== '/') {
             $errors[] = '"base_path" requires "url_style: absolute" ("relative" and "file" build links from the current page).';
@@ -206,9 +226,10 @@ final class SiteConfig
         self::requireDirectory($contentDir, $errors);
         self::requireDirectory($templatesDir, $errors);
         self::requireDirectory($assetsDir, $errors);
+        self::requireDirectory($dataDir, $errors);
 
         if ($contentDir !== null && $templatesDir !== null && $outputDir !== null) {
-            self::checkLocations($contentDir, $templatesDir, $assetsDir, $mockupsDir, $outputDir, $cacheDir, $logFiles, $errors);
+            self::checkLocations($contentDir, $templatesDir, $assetsDir, $mockupsDir, $dataDir, $outputDir, $cacheDir, $logFiles, $hooks, $errors);
         }
 
         if ($errors !== []) {
@@ -231,6 +252,8 @@ final class SiteConfig
             mockupsDir: $mockupsDir,
             logLevel: $logLevel,
             logFiles: $logFiles,
+            dataDir: $dataDir,
+            hooks: $hooks,
         );
     }
 
@@ -707,6 +730,75 @@ final class SiteConfig
     }
 
     /**
+     * "hooks" of docs/spec.md, section 36.2: hook name => path of a ".php" file that returns
+     * an anonymous function. The names are the closed set of Hook\Hooks::NAMES; an unknown
+     * name is an error, not an ignored key. The file is required at the start of a build, so
+     * the config checks only what can be checked without loading code: the name, a non-empty
+     * string and the ".php" extension. Paths are resolved against the config directory like
+     * every other path of section 2, and a child config replaces the whole map (section 2).
+     *
+     * @param array<mixed> $data
+     * @param list<string> $errors
+     *
+     * @return array<string, string>
+     */
+    private static function hooks(array $data, string $file, string $baseDir, array &$errors): array
+    {
+        if (!array_key_exists('hooks', $data)) {
+            return [];
+        }
+
+        $value = $data['hooks'];
+
+        if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+            $errors[] = sprintf('Site config "%s" requires a map "hooks".', $file);
+
+            return [];
+        }
+
+        $hooks = [];
+
+        foreach ($value as $name => $path) {
+            if (!is_string($name) || !in_array($name, Hooks::NAMES, true)) {
+                $errors[] = sprintf(
+                    'Unknown hook "%s" in "%s" (known: %s).',
+                    (string) $name,
+                    $file,
+                    implode(', ', Hooks::NAMES),
+                );
+
+                continue;
+            }
+
+            if (!is_string($path) || trim($path) === '') {
+                $errors[] = sprintf(
+                    'Site config "%s" requires a non-empty string path for hook "%s".',
+                    $file,
+                    $name,
+                );
+
+                continue;
+            }
+
+            $path = trim($path);
+
+            if (self::extension($path) !== 'php') {
+                $errors[] = sprintf(
+                    'Invalid hook "%s" "%s": only ".php" files are allowed.',
+                    $name,
+                    $path,
+                );
+
+                continue;
+            }
+
+            $hooks[$name] = self::resolve($baseDir, $path);
+        }
+
+        return $hooks;
+    }
+
+    /**
      * Strict boolean flag: a value like "true" or 1 must not enable the cache silently.
      *
      * @param array<mixed> $data
@@ -907,9 +999,13 @@ final class SiteConfig
      *
      * A log file of section 31.3 must not be inside output_dir for the same reason: --clean
      * deletes that directory and "serve" serves it, so a log there would be deleted with the
-     * build or published with the site. Any other location is the author's choice.
+     * build or published with the site. Any other location is the author's choice. A hook file
+     * of section 36.2 follows the same rule: --clean would delete the hook of the next build.
+     * The data directory of section 37.2 is a source like assets_dir: it joins the
+     * invariants, so --clean never touches the data files.
      *
      * @param array<string, list<LogLevel>> $logFiles
+     * @param array<string, string>         $hooks
      * @param list<string>                  $errors
      */
     private static function checkLocations(
@@ -917,9 +1013,11 @@ final class SiteConfig
         string $templatesDir,
         ?string $assetsDir,
         ?string $mockupsDir,
+        ?string $dataDir,
         string $outputDir,
         ?string $cacheDir,
         array $logFiles,
+        array $hooks,
         array &$errors,
     ): void {
         /** @var array<string, string> $sources */
@@ -931,6 +1029,10 @@ final class SiteConfig
 
         if ($mockupsDir !== null) {
             $sources['mockups_dir'] = $mockupsDir;
+        }
+
+        if ($dataDir !== null) {
+            $sources['data_dir'] = $dataDir;
         }
 
         foreach ($sources as $key => $directory) {
@@ -962,6 +1064,12 @@ final class SiteConfig
         foreach (array_keys($logFiles) as $logFile) {
             if (Path::isInside($outputDir, $logFile)) {
                 $errors[] = sprintf('Log file "%s" must not be inside output_dir.', $logFile);
+            }
+        }
+
+        foreach ($hooks as $hookFile) {
+            if (Path::isInside($outputDir, $hookFile)) {
+                $errors[] = sprintf('Hook file "%s" must not be inside output_dir.', $hookFile);
             }
         }
 

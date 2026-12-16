@@ -56,6 +56,21 @@ final class Logger
         }
     }
 
+    /**
+     * Logger of a build that has none: records are discarded, so a hook (section 36) always
+     * receives a Logger and an API user of SiteGenerator never needs a stream of its own.
+     */
+    public static function silent(): self
+    {
+        $stream = fopen('php://memory', 'r+');
+
+        if ($stream === false) {
+            throw new ForkGenException('Cannot open the memory stream of the silent logger.');
+        }
+
+        return new self($stream, LogLevel::Fail);
+    }
+
     public function debug(string $message): void
     {
         $this->log(LogLevel::Debug, $message);

@@ -7,6 +7,7 @@ namespace ForkGen\Tests\Config;
 use ForkGen\Config\SiteConfig;
 use ForkGen\Config\UrlStyle;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Hook\Hooks;
 use ForkGen\Log\LogLevel;
 use ForkGen\Tests\Support\TempDirectory;
 use PHPUnit\Framework\TestCase;
@@ -1367,6 +1368,198 @@ final class SiteConfigTest extends TestCase
             [$base . DIRECTORY_SEPARATOR . 'logs' . DIRECTORY_SEPARATOR . 'run.log' => [LogLevel::Short, LogLevel::Error]],
             $config->logFiles,
         );
+    }
+
+    public function testReadsHooksAndResolvesPathsAgainstTheConfigDirectory(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+        $this->write('hooks/field-text.php', "<?php\n\nreturn static fn(): string => '';\n");
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'hooks' => ['field_text' => 'hooks/field-text.php'],",
+        ]);
+        $base = dirname((string) realpath($file));
+
+        $config = SiteConfig::fromFile($file);
+
+        self::assertSame(
+            [Hooks::FIELD_TEXT => $base . DIRECTORY_SEPARATOR . 'hooks' . DIRECTORY_SEPARATOR . 'field-text.php'],
+            $config->hooks,
+        );
+        self::assertSame([], SiteConfig::fromFile($this->writeConfig('content', 'templates', 'build2'))->hooks);
+    }
+
+    public function testTheHooksMapOfAChildReplacesTheOneOfTheParent(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $this->write('config.common.php', "<?php\n\nreturn " . var_export([
+            'hooks' => ['field_text' => 'hooks/field-text.php'],
+        ], true) . ";\n");
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'extends' => 'config.common.php',",
+            "'hooks' => ['page_rendered' => 'hooks/page-rendered.php'],",
+        ]);
+        $base = dirname((string) realpath($file));
+
+        $config = SiteConfig::fromFile($file);
+
+        self::assertSame(
+            [Hooks::PAGE_RENDERED => $base . DIRECTORY_SEPARATOR . 'hooks' . DIRECTORY_SEPARATOR . 'page-rendered.php'],
+            $config->hooks,
+        );
+    }
+
+    public function testUnknownHookIsRejected(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'hooks' => ['on_build' => 'hooks/on-build.php'],",
+        ]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf(
+            'Unknown hook "on_build" in "%s" (known: field_text, page_rendered, after_build).',
+            $file,
+        ));
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testHookPathMustBeANonEmptyString(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'hooks' => ['field_text' => ''],",
+        ]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf('Site config "%s" requires a non-empty string path for hook "field_text".', $file));
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testHookFileMustBeAPhpFile(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'hooks' => ['field_text' => 'hooks/field-text.js'],",
+        ]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('Invalid hook "field_text" "hooks/field-text.js": only ".php" files are allowed.');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testHooksMustBeAMap(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'hooks' => 'hooks/field-text.php',"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf('Site config "%s" requires a map "hooks".', $file));
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testHookFileInsideOutputDirIsRejected(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+        $this->directory('build/hooks');
+
+        $file = $this->writeConfig('content', 'templates', 'build', [
+            "'hooks' => ['field_text' => 'build/hooks/field-text.php'],",
+        ]);
+        $base = dirname((string) realpath($file));
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf(
+            'Hook file "%s" must not be inside output_dir.',
+            $base . DIRECTORY_SEPARATOR . 'build' . DIRECTORY_SEPARATOR . 'hooks' . DIRECTORY_SEPARATOR . 'field-text.php',
+        ));
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testReadsDataDirAndResolvesIt(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+        $this->directory('data');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'data_dir' => 'data',"]);
+        $base = dirname((string) realpath($file));
+
+        $config = SiteConfig::fromFile($file);
+
+        self::assertSame($base . DIRECTORY_SEPARATOR . 'data', $config->dataDir);
+        self::assertNull(SiteConfig::fromFile($this->writeConfig('content', 'templates', 'build2'))->dataDir);
+    }
+
+    public function testMissingDataDirIsRejected(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'data_dir' => 'data',"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf('Directory "%s" does not exist.', $this->path('data')));
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testDataDirFollowsTheLocationInvariants(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+        $this->directory('data/build');
+
+        $file = $this->writeConfig('content', 'templates', 'data/build', ["'data_dir' => 'data',"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('output_dir must not be inside data_dir.');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testDataDirInsideContentIsRejected(): void
+    {
+        $this->directory('content/data');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'data_dir' => 'content/data',"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage('content_dir and data_dir must not be nested.');
+
+        SiteConfig::fromFile($file);
+    }
+
+    public function testDataDirMustBeAString(): void
+    {
+        $this->directory('content');
+        $this->directory('templates');
+
+        $file = $this->writeConfig('content', 'templates', 'build', ["'data_dir' => 5,"]);
+
+        $this->expectException(ForkGenException::class);
+        $this->expectExceptionMessage(sprintf('Site config "%s" requires a non-empty string "data_dir".', $file));
+
+        SiteConfig::fromFile($file);
     }
 
     /**

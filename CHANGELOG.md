@@ -5,6 +5,53 @@ All notable changes to ForkGen are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Build hooks (`docs/spec.md`, section 36): the config key `hooks` maps `field_text`,
+  `page_rendered` and `after_build` to `.php` files that return an anonymous function. Every
+  hook receives the build `Logger`; the file is required in a static closure of its own at the
+  start of a build, before the schema, the data directory and `--clean`, so a missing or broken
+  hook stops the build before anything is deleted or written. `serve` watches the hook files:
+  editing an existing hook rebuilds the site without a restart; a new hook name is a change of
+  the config and needs one.
+- `field_text(FieldText $field, Logger $logger): string` changes the text of a field before it
+  is rendered: the hook gets the name, the path diagnostics show, the format, the language of a
+  translation and the text after normalization, and its result is what the renderer, the fence
+  validation, the collection index and the `|links` filter read. A data file of `data_dir`
+  passes the same hook with `name: data.<path>`.
+- `page_rendered(PageResult $page, Logger $logger): void` changes the HTML of a page after its
+  fork returned and before the file is written: `url`, `file` (relative to `output_dir`),
+  `lang` and the mutable `html`; a failure is a failure of that page, and a page reused from
+  the cache skips the hook.
+- `after_build(SiteConfig $config, Logger $logger): void` runs once after the pages, the
+  sitemap and the assets, is skipped when a page failed and runs on every rebuild that reuses
+  every page; a failure is a build error (exit code 1) with no rollback.
+- Data files outside the content tree (`docs/spec.md`, section 37): the optional config key
+  `data_dir` turns `.md`, `.html` and `.txt` files into the built-in values `data.<path>`
+  (`faq.md` → `data.faq`, `nav/label.txt` → `data.nav.label`), rendered by the rules of the
+  field formats and usable in any template; `|text` strips their tags and `|links` refuses
+  them. A name is the path without its extension, its segments validated by the field-name
+  rules; `_` and `.` entries are skipped, and a bad format, a bad name or two files with one
+  name (`.md` and `.html`) are validation errors collected in one pass. The directory is
+  watched by `serve`; there are no per-language data translations in this release.
+- The `hooks` fixture (`tests/Fixtures/hooks`) with all three hooks and a data directory keeps
+  the recipes of sections 36 and 37 in tests.
+
+### Changed
+
+- The incremental fingerprint is version 12 (section 19.3): the hashes of the `field_text` and
+  `page_rendered` hook files enter every page as `hook <name> <sha|->`, every data file enters
+  as `data <name> <sha256>`, and the div cache key carries the `field_text` hash
+  (`body.md hook <sha256>`). Editing a hook or a data file rebuilds the whole site; editing
+  `after_build` leaves every page reused and runs the new hook.
+- `Application::watchedPaths()` watches `data_dir` and the hook files of the config.
+- **Breaking:** `data` is a reserved name (sections 6.1 and 37.5): a content field or fenced
+  div `data`, a route block or site block named `data`, `where.field: data`, `sort: data` and a
+  `vars` entry `data` are validation errors now. A site with such names must rename them;
+  without `data_dir` and with `hooks` unset everything else builds as before.
+
 ## [1.9.0] - 2026-12-16
 
 ### Added

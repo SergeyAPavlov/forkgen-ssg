@@ -32,9 +32,10 @@ final class SchemaLoader
 
     /**
      * Top-level var names owned by built-in values (docs/spec.md, section 8): a var
-     * "base_path" would be shadowed by "site.base_path", so it is rejected instead.
+     * "base_path" would be shadowed by "site.base_path", so it is rejected instead. "data"
+     * is the prefix of the data values of section 37 (2.0): "data.faq" is a built-in value.
      */
-    private const RESERVED_VARS = ['base_path', 'assets_url'];
+    private const RESERVED_VARS = ['base_path', 'assets_url', 'data'];
 
     /** @var list<string> */
     private array $errors = [];
@@ -199,12 +200,14 @@ final class SchemaLoader
             $path = $prefix === '' ? $key : $prefix . '.' . $key;
 
             if ($prefix === '' && in_array($key, self::RESERVED_VARS, true)) {
-                $this->errors[] = sprintf(
-                    'Variable "%s" in "%s" is reserved by the built-in value "site.%s".',
-                    $key,
-                    $file,
-                    $key,
-                );
+                $this->errors[] = $key === 'data'
+                    ? sprintf('Variable "data" in "%s" is reserved by the built-in values "data.*".', $file)
+                    : sprintf(
+                        'Variable "%s" in "%s" is reserved by the built-in value "site.%s".',
+                        $key,
+                        $file,
+                        $key,
+                    );
 
                 continue;
             }

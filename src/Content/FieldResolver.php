@@ -6,6 +6,8 @@ namespace ForkGen\Content;
 
 use ForkGen\Config\SiteConfig;
 use ForkGen\Exceptions\ForkGenException;
+use ForkGen\Hook\FieldText;
+use ForkGen\Hook\Hooks;
 use ForkGen\Schema\Route;
 use ForkGen\Schema\Schema;
 
@@ -33,6 +35,13 @@ use ForkGen\Schema\Schema;
  * text form is the URL of the file converted from the page address, like "dir.url". The size
  * is read once per file; a file that is not a readable image fails only the page whose
  * template prints it.
+ *
+ * The 2.0 hooks (section 36.4) change the text of a field before it is rendered: every text
+ * file is normalized and then passed through the "field_text" hook, so the format rules and
+ * the fenced divs work on the hooked text and "|links" splits the same result as the
+ * collection index. The data values "data.<path>" (section 37) are built-in values rendered
+ * by the rules of their format; Data::load() read them once per build, already normalized
+ * and hooked, and the resolver only renders and caches the HTML.
  */
 final class FieldResolver
 {
@@ -53,9 +62,14 @@ final class FieldResolver
         private readonly string $now,
         private readonly Markdown $markdown = new Markdown(),
         private readonly ?CollectionIndex $collections = null,
+        ?Hooks $hooks = null,
+        private readonly ?Data $data = null,
     ) {
         $this->urls = new UrlConverter($config->urlStyle, $config->basePath);
+        $this->hooks = $hooks ?? Hooks::none();
     }
+
+    private readonly Hooks $hooks;
 
     /**
      * Field value as HTML: Markdown is rendered, ".html" is kept as is, ".txt" becomes paragraphs.
@@ -244,6 +258,16 @@ final class FieldResolver
             throw new ForkGenException(sprintf('Cannot read field "%s".', $this->displayFile($field->file)));
         }
 
+        // The value field is read like any other text of section 36.4: normalized, then
+        // through the "field_text" hook, so the links and the collection index agree.
+        $contents = $this->hooks->fieldText(new FieldText(
+            $field->name,
+            $this->displayFile($field->file),
+            $field->format,
+            $field->lang,
+            Markdown::normalize($contents),
+        ));
+
         $prefix = $this->langPrefix($scope) . self::routePrefix($route);
         $html = [];
 
@@ -321,6 +345,7 @@ final class FieldResolver
     {
         return $name === 'now'
             || str_starts_with($name, 'site.')
+            || str_starts_with($name, 'data.')
             || str_starts_with($name, 'dir.')
             || str_starts_with($name, 'page.')
             || str_starts_with($name, 'item.')
@@ -398,6 +423,10 @@ final class FieldResolver
             return $this->directoryValue('dir', substr($name, 4), $scope->directory, $scope);
         }
 
+        if (str_starts_with($name, 'data.')) {
+            return $this->dataValue(substr($name, 5));
+        }
+
         if (str_starts_with($name, 'page.dir.')) {
             return $this->directoryValue('page.dir', substr($name, 9), $scope->pageDirectory, $scope);
         }
@@ -419,6 +448,48 @@ final class FieldResolver
         }
 
         return null;
+    }
+
+    /**
+     * "data.<path>": a data file of section 37 rendered by the rules of its format. The
+     * directory is read once per build by Data::load(), which also normalizes the text and
+     * calls the "field_text" hook (section 36.4); here the result is rendered once per file
+     * and cached like a field document. Without "data_dir" there is nothing to print, and a
+     * name the directory does not hold is an error with the known names.
+     */
+    private function dataValue(string $key): string
+    {
+        $name = 'data.' . $key;
+
+        if ($this->config->dataDir === null) {
+            throw new ForkGenException(sprintf(
+                'Built-in value "%s" requires "data_dir" in the config.',
+                $name,
+            ));
+        }
+
+        $entry = $this->data?->entry($key);
+
+        if ($entry === null) {
+            $known = $this->data?->entries() ?? [];
+
+            throw new ForkGenException($known === []
+                ? sprintf('Undefined data value "%s" (data_dir holds no data files).', $name)
+                : sprintf(
+                    'Undefined data value "%s" (known: %s).',
+                    $name,
+                    implode(', ', array_map(
+                        static fn(string $dataName): string => 'data.' . $dataName,
+                        array_keys($known),
+                    )),
+                ));
+        }
+
+        if (!isset($this->documents[$entry['file']])) {
+            $this->documents[$entry['file']] = $this->render($entry['format'], $entry['text'], $entry['display']);
+        }
+
+        return $this->documents[$entry['file']]['html'];
     }
 
     /**
@@ -868,15 +939,32 @@ final class FieldResolver
             throw new ForkGenException(sprintf('Cannot read field "%s".', $field->file));
         }
 
-        $contents = Markdown::normalize($contents);
+        $display = $this->displayFile($field->file);
+        $text = $this->hooks->fieldText(new FieldText(
+            $field->name,
+            $display,
+            $field->format,
+            $field->lang,
+            Markdown::normalize($contents),
+        ));
 
-        $document = match ($field->format) {
-            FieldFile::FORMAT_MARKDOWN => $this->markdown->render($contents, $this->displayFile($field->file)),
-            FieldFile::FORMAT_HTML => ['html' => $contents, 'divs' => []],
-            default => ['html' => self::paragraphs($contents), 'divs' => []],
+        return $this->documents[$field->file] = $this->render($field->format, $text, $display);
+    }
+
+    /**
+     * HTML of a text in one of the formats of section 6.3: Markdown rendered with the fenced
+     * divs of section 6.4, ".html" kept as it is, ".txt" split into paragraphs. Shared by the
+     * fields and the data files of section 37: a data file renders by the same rules.
+     *
+     * @return array{html: string, divs: list<array{name: string, html: string}>}
+     */
+    private function render(string $format, string $text, string $file): array
+    {
+        return match ($format) {
+            FieldFile::FORMAT_MARKDOWN => $this->markdown->render($text, $file),
+            FieldFile::FORMAT_HTML => ['html' => $text, 'divs' => []],
+            default => ['html' => self::paragraphs($text), 'divs' => []],
         };
-
-        return $this->documents[$field->file] = $document;
     }
 
     /**
@@ -975,6 +1063,10 @@ final class FieldResolver
 
         if ($this->schema->blocks !== []) {
             $known[] = 'block.*';
+        }
+
+        if ($this->config->dataDir !== null) {
+            $known[] = 'data.*';
         }
 
         $known[] = 'now';

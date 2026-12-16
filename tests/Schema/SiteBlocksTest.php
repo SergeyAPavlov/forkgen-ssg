@@ -171,6 +171,19 @@ final class SiteBlocksTest extends TestCase
         );
 
         self::assertStringContainsString(
+            sprintf('Site block name "data" is reserved in "%s".', $this->path('routes.yaml')),
+            $this->loadError(<<<'YAML'
+                blocks:
+                  data:
+                    path: "/"
+                routes:
+                  - path: /
+                    blocks:
+                      - { name: body }
+                YAML),
+        );
+
+        self::assertStringContainsString(
             sprintf('Invalid site block name "Menu" in "%s".', $this->path('routes.yaml')),
             $this->loadError(<<<'YAML'
                 blocks:
@@ -326,7 +339,7 @@ final class SiteBlocksTest extends TestCase
 
     public function testWhereFieldFollowsTheFieldRules(): void
     {
-        foreach (['site', 'dir', 'env', 'now', 'item', 'page', 'block', 'Menu'] as $field) {
+        foreach (['site', 'dir', 'env', 'now', 'item', 'page', 'block', 'data', 'Menu'] as $field) {
             self::assertStringContainsString(
                 sprintf('Filter field "%s" is not supported in site block "menu".', $field),
                 $this->loadError(sprintf(<<<'YAML'

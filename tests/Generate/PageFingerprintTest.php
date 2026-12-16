@@ -6,9 +6,14 @@ namespace ForkGen\Tests\Generate;
 
 use ForkGen\Config\SiteConfig;
 use ForkGen\Config\UrlStyle;
+use ForkGen\Content\Data;
 use ForkGen\Content\Page;
 use ForkGen\Content\SiteTreeLoader;
 use ForkGen\Generate\PageFingerprint;
+use ForkGen\Hook\FieldText;
+use ForkGen\Hook\Hooks;
+use ForkGen\Hook\PageResult;
+use ForkGen\Log\Logger;
 use ForkGen\Schema\SchemaLoader;
 use ForkGen\Tests\Support\TempDirectory;
 use PHPUnit\Framework\TestCase;
@@ -228,8 +233,8 @@ final class PageFingerprintTest extends TestCase
         self::assertTrue($php['cacheable']);
         self::assertSame($php, $this->fingerprintOf('tags/php'));
         self::assertNotSame($php['key'], $tools['key']);
-        // 11 since the "children" submenus of section 35 are material of every page
-        self::assertSame(11, PageFingerprint::VERSION);
+        // 12 since the hooks of section 36 and the data files of section 37 are material of every page
+        self::assertSame(12, PageFingerprint::VERSION);
     }
 
     /**
@@ -555,6 +560,71 @@ final class PageFingerprintTest extends TestCase
     }
 
     /**
+     * The hooks of section 36 are material of every page: the hash of each hook file enters
+     * the key, so editing "field_text" or "page_rendered" rebuilds the site. "after_build"
+     * writes nothing into a page and has no line: its presence does not change the key
+     * (docs/spec.md, section 36.7).
+     */
+    public function testKeyCoversTheHookFiles(): void
+    {
+        $this->writeSite();
+
+        $plain = $this->fingerprintOf('blog/hello')['key'];
+        $fieldText = $this->fingerprintOf('blog/hello', hooks: $this->hooks('h1'))['key'];
+        $pageRendered = $this->fingerprintOf('blog/hello', hooks: $this->hooks('h1', 'h2'))['key'];
+
+        self::assertNotSame($plain, $fieldText);
+        self::assertNotSame($fieldText, $pageRendered);
+        // another hash of the same hook file is another value of the material
+        self::assertNotSame($fieldText, $this->fingerprintOf('blog/hello', hooks: $this->hooks('h3'))['key']);
+        // "after_build" is not part of the material of a page
+        self::assertSame($pageRendered, $this->fingerprintOf('blog/hello', hooks: $this->hooks('h1', 'h2', true))['key']);
+    }
+
+    /**
+     * The data files of section 37 are material of every page: any template may print
+     * "data.<path>", so editing, adding or removing a file of data_dir rebuilds the site
+     * (docs/spec.md, section 37.6).
+     */
+    public function testKeyCoversTheDataFiles(): void
+    {
+        $this->writeSite();
+        $this->write('data/faq.md', "Question\n");
+        $this->write('data/nav/label.txt', "Menu\n");
+
+        $withoutData = $this->fingerprintOf('blog/hello')['key'];
+        $withData = $this->fingerprintOf('blog/hello', dataDir: 'data')['key'];
+
+        self::assertNotSame($withoutData, $withData);
+
+        $this->write('data/faq.md', "Question again\n");
+
+        $edited = $this->fingerprintOf('blog/hello', dataDir: 'data')['key'];
+
+        self::assertNotSame($withData, $edited);
+
+        $this->write('data/footer.html', "<p>Footer</p>\n");
+
+        self::assertNotSame($edited, $this->fingerprintOf('blog/hello', dataDir: 'data')['key']);
+    }
+
+    /**
+     * Hooks object of the fingerprint tests: a hash stands for the file, the closures do
+     * nothing, because the fingerprint hashes files and never calls a hook.
+     */
+    private function hooks(?string $fieldText = null, ?string $pageRendered = null, bool $afterBuild = false): Hooks
+    {
+        return new Hooks(
+            Logger::silent(),
+            $fieldText === null ? null : static fn(FieldText $field, Logger $logger): string => $field->text,
+            $fieldText,
+            $pageRendered === null ? null : static function (PageResult $page, Logger $logger): void {},
+            $pageRendered,
+            $afterBuild ? static function (SiteConfig $config, Logger $logger): void {} : null,
+        );
+    }
+
+    /**
      * @return array{key: string, cacheable: bool}
      */
     private function fingerprintOf(
@@ -563,10 +633,13 @@ final class PageFingerprintTest extends TestCase
         string $basePath = '/',
         ?string $assetsDir = null,
         array $env = [],
+        ?Hooks $hooks = null,
+        ?string $dataDir = null,
     ): array {
-        $config = $this->config($urlStyle, $basePath, $assetsDir, $env);
+        $config = $this->config($urlStyle, $basePath, $assetsDir, $env, $dataDir);
         $schema = (new SchemaLoader($config))->load();
-        $tree = (new SiteTreeLoader($config))->load($schema);
+        $tree = (new SiteTreeLoader($config, hooks: $hooks))->load($schema);
+        $data = $dataDir === null ? null : Data::load($config, $hooks);
 
         $page = null;
 
@@ -584,7 +657,7 @@ final class PageFingerprintTest extends TestCase
 
         self::assertNotNull($route, sprintf('Page "%s" has no route.', $relative));
 
-        return (new PageFingerprint($config, $tree, $schema->blocks, $schema))->of($page, $route);
+        return (new PageFingerprint($config, $tree, $schema->blocks, $schema, $hooks, $data))->of($page, $route);
     }
 
     /**
@@ -595,6 +668,7 @@ final class PageFingerprintTest extends TestCase
         string $basePath = '/',
         ?string $assetsDir = null,
         array $env = [],
+        ?string $dataDir = null,
     ): SiteConfig {
         return new SiteConfig(
             contentDir: $this->path('content'),
@@ -605,6 +679,7 @@ final class PageFingerprintTest extends TestCase
             env: $env,
             basePath: $basePath,
             urlStyle: $urlStyle,
+            dataDir: $dataDir === null ? null : $this->path($dataDir),
         );
     }
 
