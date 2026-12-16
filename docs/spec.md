@@ -1272,7 +1272,7 @@ php bin/forkgen --version
 | `symfony/yaml` | `^6.4 \|\| ^7.0` | чтение схемы (6.4 — для PHP 8.1) |
 | `sergeyapavlov/php-fork-join` | `^0.1` | Packagist, форки страниц и партиалов |
 
-- Версия проекта — `2.0.0`. Источники: `Application::VERSION`, `version` в `composer.json`,
+- Версия проекта — `2.1.0`. Источники: `Application::VERSION`, `version` в `composer.json`,
   README и шапки гайдов; совпадение `Application::VERSION` с `composer.json` проверяет тест
   `ApplicationTest::testVersionMatchesComposerJson`, поэтому при релизе правятся все места.
 - Новые зависимости ставятся через Composer, версии фиксируются в `composer.lock`.
