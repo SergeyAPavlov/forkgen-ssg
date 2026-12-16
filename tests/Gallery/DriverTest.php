@@ -45,9 +45,15 @@ final class DriverTest extends TestCase
         self::assertSame([2, 3], [$jpeg['width'], $jpeg['height']]);
         self::assertStringStartsWith("\xFF\xD8", $jpeg['bytes']);
 
+        // A 1x1 box: ImageFile::fit() scales by 1/3 and rounds both sides to one pixel. A 1x2 box
+        // keeps the aspect: scale 1/2, round(2 * 1/2) = 1 and round(3 * 1/2) = 2.
         $thumb = $driver->render($file, 1, 1, 'jpg', 70, '#ffffff');
 
-        self::assertSame([1, 2], [$thumb['width'], $thumb['height']]);
+        self::assertSame([1, 1], [$thumb['width'], $thumb['height']]);
+
+        $tall = $driver->render($file, 1, 2, 'jpg', 70, '#ffffff');
+
+        self::assertSame([1, 2], [$tall['width'], $tall['height']]);
 
         $png = $driver->render($file, null, null, 'keep', 80, '#ffffff');
 

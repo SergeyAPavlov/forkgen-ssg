@@ -58,10 +58,12 @@ trait TempDirectory
             new RecursiveDirectoryIterator($this->temporaryDirectory, RecursiveDirectoryIterator::SKIP_DOTS),
             RecursiveIteratorIterator::CHILD_FIRST,
         ) as $entry) {
-            if ($entry->isDir()) {
-                rmdir($entry->getPathname());
-            } else {
+            // A symlink is removed as a link: isDir() follows it and rmdir() on a symlink
+            // to a directory fails on Unix (ENOTDIR) and leaves the link behind.
+            if ($entry->isLink() || !$entry->isDir()) {
                 unlink($entry->getPathname());
+            } else {
+                rmdir($entry->getPathname());
             }
         }
 
