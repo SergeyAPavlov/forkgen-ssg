@@ -1,7 +1,7 @@
 # ForkGen — developer guide
 
 How the code is organized, why the specification makes the decisions it makes, what the
-limitations are, and how to add functionality. Version 1.9.0. The normative source is
+limitations are, and how to add functionality. Version 2.0.0. The normative source is
 [`spec.md`](spec.md) (in Russian); [`../CHANGELOG.md`](../CHANGELOG.md) lists the releases.
 
 ## 1. Architecture overview
@@ -22,7 +22,9 @@ src/Schema/                  SchemaLoader, CollectionLoader, BlockLoader, Schema
 src/Content/                 SiteTreeLoader, SiteTree, ContentDirectory, CollectionIndex,
                              Page, Pagination, Markdown, FieldResolver, FieldScope,
                              FieldFile, FieldNames, SourcePath, Subdirectories, DivCache,
-                             UrlConverter, CanonicalUrl, LanguageMirror, Mockup
+                             UrlConverter, CanonicalUrl, LanguageMirror, Mockup, Data
+src/Hook/                    Hooks (field_text, page_rendered, after_build), HookLoader,
+                             FieldText, PageResult
 src/Render/                  TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                              BlockRenderException, IncludeRenderException
 src/Generate/                SiteGenerator, PageFingerprint, BuildCache, BuildReport, Sitemap,
@@ -41,22 +43,26 @@ real work.
 
 ## 2. Execution model (phases)
 
-1. **Validation** — `SiteConfig` → `SchemaLoader` (parse and validate `routes.yaml`) →
-   `SiteTreeLoader` (walk `content/`, names, symlinks, fenced divs, route matching,
+1. **Validation** — `SiteConfig` → `HookLoader` (require the hook files, section 36.3) →
+   `SchemaLoader` (parse and validate `routes.yaml`) → `Data::load()` (`data_dir`, section
+   37.3) → `SiteTreeLoader` (walk `content/`, names, symlinks, fenced divs, route matching,
    collection pages and language mirrors). All errors are collected and printed before the
-   build (code 1); `--clean` runs only after a successful validation, so a broken config
-   does not wipe the previous build.
+   build (code 1); `--clean` runs only after a successful validation, so a broken config,
+   hook or data file does not wipe the previous build.
 2. **Page keys** — `PageFingerprint` gives each page a SHA-256 over its material (fields,
    repeater items, templates with their include closure, `routes.yaml`, `env`-allowlist
    values, the `|links` lines of the collection values the page prints, the alt fields of
-   image fields printed by site blocks and the `children` lines of counted subdirectories).
+   image fields printed by site blocks, the `children` lines of counted subdirectories, the
+   hashes of the `field_text` and `page_rendered` hook files and every data file).
 3. **Cache reuse** — `BuildCache` compares the key and the existing `index.html`; a matching
    page is not rendered (`reused`).
 4. **Forks** — `ForkJoin::all()` renders the remaining pages in parallel.
-5. **Write** — successful pages are written to `output_dir`, then the cache is updated
-   atomically.
+5. **Write** — successful pages pass through `page_rendered` (`PageResult::$html` may change)
+   and are written to `output_dir`, then the cache is updated atomically.
 6. **Assets** — content files and `assets_dir` are copied after the pages.
-7. **Report and output** — `BuildReport` returns records with levels (`messages()`): the summary
+7. **`after_build`** — called once after the assets, only when no page failed: a failure is
+   an exception of `build()` (code 1), nothing is rolled back.
+8. **Report and output** — `BuildReport` returns records with levels (`messages()`): the summary
    (`short`), `failed` (`error`), `written:` (`report`), `skipped:` (`info`), `notices:`
    (`notice`). `Logger` shows the records that pass the threshold on stderr and writes the
    records of `log.files` to their files. `debug` records of the phases above go through the
@@ -85,7 +91,23 @@ real work.
   translation, base file, fenced div; plain text, collapsed and escaped), and `imageUrl()`
   converts the file URL from the page address like `dir.url`; the text form of an image field
   is its URL. `dir.count` of an ordinary directory is `count($directory->children)` — the
-  subdirectories of its own language, a virtual value directory keeps its record count.
+  subdirectories of its own language, a virtual value directory keeps its record count. A text
+  field passes the `field_text` hook after `Markdown::normalize()` (section 36.4), and
+  `data.<path>` (section 37.4) renders a `Data` entry by the same rules (`render()` is shared
+  by fields and data files); `isBuiltin()` and `known()` include the `data.` prefix.
+- **`Hooks`/`HookLoader`/`FieldText`/`PageResult`** — the hooks of section 36: `HookLoader`
+  requires each file of `SiteConfig::$hooks` in a static closure of its own (the file sees no
+  variables of the loader), checks that it returns a `Closure` and hashes the file contents;
+  `Hooks` holds the three closures, their hashes and the logger, wraps every failure as
+  `Hook "<name>" failed …`, requires a string from `field_text` and is a no-op without hooks
+  (`Hooks::none()`). `FieldText` carries name, file, format, language and normalized text;
+  `PageResult` carries the URL, the output-relative file, the language and the mutable HTML.
+  `SiteTreeLoader` (fence validation, div cache key `file hook <sha>`), `CollectionIndex`,
+  `FieldResolver` and `Data` receive `Hooks`; `SiteGenerator` loads them first of all, calls
+  `pageRendered()` before writing a page and `afterBuild()` after the assets.
+- **`Data`** — the `data_dir` of section 37: scans the directory, builds dotted names
+  (`nav/label.txt` → `nav.label`), validates format, name segments and collisions in one
+  pass, applies `field_text`, keeps the entries sorted; the resolver renders and caches them.
 - **`TemplateRenderer`** — text templates `{{ name }}` with the filters of `TemplateScanner`
   (`FILTER_NONE`, `FILTER_TEXT`, `FILTER_LINKS`); the scanner also checks includes and
   `usesBuildTime` during schema validation, and the mockup check uses the same parser.
@@ -107,7 +129,9 @@ real work.
   `page.dir.count` (`TemplateScanner::usesDirectoryCount()`) adds `children <path> <names>`
   lines per counted directory (section 8). A `children` submenu adds the candidate
   directories and the templates of every level to the material recursively, and `sort:
-  dir.mtime` on any level makes the page uncacheable (section 35.4). `VERSION` is 11.
+  dir.mtime` on any level makes the page uncacheable (section 35.4). The hooks of section 36
+  add `hook field_text <sha|->` and `hook page_rendered <sha|->` to every page, and every data
+  file adds `data <name> <sha256>` (section 37.6); `after_build` has no line. `VERSION` is 12.
 - **`GalleryApplication`/`PlanLoader`/`GalleryImporter`** — the gallery loader of section 34:
   `PlanLoader` parses a YAML plan into the immutable `Plan` (closed key set, templates,
   regexes, album rules), `GalleryImporter` collects and sorts the sources, resolves fields and
@@ -183,6 +207,15 @@ real work.
   Resizing, thumbnails and EXIF stay in the separate loader (`bin/forkgen-gallery`, section 34)
   so the build remains free of PHP extensions; the loader writes plain directories and files
   of the content tree and never runs during `build`.
+- **Three PHP hooks, no hook language** (section 36): `field_text`, `page_rendered` and
+  `after_build` are the points where an external script lacks the context (model, page HTML,
+  end of the build); the engine adds no conditions, chains or priorities, the config stays a
+  map of hook name => `.php` file, and only the hook file itself is hashed (a helper file
+  needs `--clean`). `after_build` is not part of the page material: it changes no HTML.
+- **`data` is a closed prefix** (section 37): `data_dir` gives templates values without a
+  service directory and a `path`; files are text in the field formats, names are dotted paths,
+  there are no data translations and no data from YAML — and `data` is reserved everywhere
+  (fields, blocks, `where.field`, `sort`, `vars`), the one breaking change of 2.0.
 - **Content-based incremental builds**, not mtime: the key is a SHA-256 over the page
   material, the cache does not travel between machines.
 - **A mockup is a design reference, not a layout**: `forkgen mockups` is a separate command
@@ -197,7 +230,13 @@ real work.
 
 ## 6. Limitations (deliberate)
 
-- **No plugins or themes** — extension is only via core and spec changes.
+- **No plugins or themes** — extension is the three hooks of section 36 (`field_text`,
+  `page_rendered`, `after_build`) plus core and spec changes. There are no hooks for
+  directories, computed fields or assets, no chains and no hooks in templates; a hook file is
+  self-contained and hashed alone (a helper file needs `--clean` or a touch of the hook).
+- **Data files are not translated and hold no markup values** — `data.*` is one set per site
+  regardless of `page.lang`, a fenced div in a data file is markup of the document, and there
+  is no loop over data files (names are static like field names).
 - **No conditions or loops in templates** (see §5); includes take no arguments and have no
   fields of their own.
 - **No nested repeaters beyond `children`** — blocks are flat: an item template contains no
@@ -227,7 +266,11 @@ real work.
 - Temporary directories via the `tests/Support/TempDirectory.php` and `FixtureDirectory.php`
   traits; fixture sites live in `tests/Fixtures` (`demo` — a copy of the demo, `failing` —
   deliberately broken cases, `images` — image fields, `gallery` — the gallery recipes,
-  `menu` — a three-level nested menu).
+  `menu` — a three-level nested menu, `hooks` — the three hooks and a data directory).
+- `tests/Hook/` covers the hooks: loading and hashing, isolation of the hook file, error
+  messages, `field_text` in every reader (fields of three formats, fenced divs, the collection
+  index, `|links`, the div cache key), `page_rendered` and `after_build`; `tests/Content/DataTest.php`
+  covers `data_dir`.
 - `tests/Gallery/` covers the loader with a fake driver (`FakeDriver`: a picture is a text
   file `WxH` and `render()` echoes the parameters), so the importer is tested without GD,
   Imagick or exif; the tests of the real drivers call `markTestSkipped` when the extension is

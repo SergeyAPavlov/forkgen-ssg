@@ -12,7 +12,7 @@ A small static site generator that renders every page in its own fork on top of
 A broken template fails only its own page: the other pages are still written, the report
 names the block and the source file, and the CLI exits with code `1`.
 
-> Status: `1.9.0`. The content model is a `content/` directory tree plus a YAML routing
+> Status: `2.0.0`. The content model is a `content/` directory tree plus a YAML routing
 > schema (`routes.yaml`); link addressing writes the model URLs as site-root paths,
 > page-relative links or `file://`-ready links (section 22); `forkgen serve` rebuilds the
 > site on change and serves it with the built-in PHP server (section 23); a page can name its
@@ -50,6 +50,10 @@ names the block and the source file, and the CLI exits with code `1`.
 > item and handed to the item template as `{{ children }}` — so a site block builds groups of
 > any declared depth (section 35; user guide section 15.1). A group is told from a link by
 > data: an empty submenu renders `empty`, a non-empty one `wrap`.
+> 2.0 adds build hooks and data files: `hooks` maps `field_text`, `page_rendered` and
+> `after_build` to PHP files that return an anonymous function (section 36), and `data_dir`
+> turns `.md`, `.html` and `.txt` files outside the content tree into the built-in values
+> `data.<path>` (section 37). The name `data` is reserved since 2.0.
 > The full specification is in [docs/spec.md](docs/spec.md) (Russian).
 
 ## Documentation
@@ -163,6 +167,10 @@ return [
     'routes_file'   => __DIR__ . '/routes.yaml', // optional, defaults to routes.yaml
     'assets_dir'    => __DIR__ . '/static',      // optional
     'mockups_dir'   => __DIR__ . '/mockups',     // optional: mockups of "forkgen mockups" (29)
+    'data_dir'      => __DIR__ . '/data',        // optional: data.<path> files (section 37)
+    'hooks'         => [                         // optional: build hooks (section 36)
+        'field_text' => __DIR__ . '/hooks/field-text.php',
+    ],
     'env'           => ['APP_ENV'],              // optional: env.NAME allowlist
     'incremental'   => true,                     // optional: reuse unchanged pages
     'cache_dir'     => __DIR__ . '/var',         // optional, defaults to var/ next to the config
@@ -180,7 +188,8 @@ is a URL segment as well — lowercase letters, digits, `-`, `_`, `.`, `~` — b
 directory is copied to `<output>/<name>/` and linked as `site.assets_url`. `base_path` and
 `url_style` are explained under [Link addressing](#link-addressing), `sitemap` under
 [SEO files](#seo-files), `languages` under [Languages](#languages), `mockups_dir` under
-[Mockups](#mockups).
+[Mockups](#mockups), `data_dir` under [Data files](#data-files) and `hooks` under
+[Hooks](#hooks).
 
 The file can be split with `extends`: the key names a parent file **in the same directory** —
 a file name, not a path — the parent is loaded first, and the keys of the child win key by
@@ -220,6 +229,9 @@ content_dir: content
 templates_dir: templates
 output_dir: ../build
 mockups_dir: mockups
+data_dir: data
+hooks:
+  field_text: hooks/field-text.php
 env: [APP_ENV]
 incremental: true
 ```
@@ -283,6 +295,24 @@ the navigation and `</html>` into partials, so the blocks above only name the co
 - Any other file in the tree is an asset and is copied as is.
 - Names are lowercase Latin letters, digits, `-` and `_`; invalid names fail validation with a
   suggested replacement (Cyrillic gets a transliterated suggestion and is rejected).
+
+### Data files
+
+`'data_dir' => __DIR__ . '/data'` adds values outside the content tree (section 37):
+
+- A `.md`, `.html` or `.txt` file is a value whose name is its path without the extension,
+  the segments joined with dots: `faq.md` → `data.faq`, `nav/label.txt` → `data.nav.label`.
+- `{{ data.faq }}` prints the HTML of the file by the rules of its format (Markdown with GFM,
+  `.html` as is, `.txt` paragraphs), `{{ data.faq|text }}` strips the tags; `|links` refuses a
+  data value. Any template, partial or wrapper prints `data.*` — no `path` is needed.
+- Names are validated like field names, segment by segment; `_` and `.` entries are skipped; a
+  bad format, a bad name or two files with one name (`.md` and `.html`) fail validation with
+  one message per file. There are no per-language data translations: `data.*` is the same in
+  every language version.
+- The directory must exist and is protected from `--clean` like `assets_dir`; a data file
+  passes the `field_text` hook, and any edit of a data file rebuilds the whole site.
+- `data` is a reserved name since 2.0: a field, block, `where.field`, sort key or `vars` entry
+  named `data` is a validation error.
 
 ### Languages
 
@@ -397,10 +427,46 @@ value directory only), `page.base`/`page.index` (the link prefix and the `file`-
 name), `page.url`
 (the absolute canonical URL), `page.lang` and `site.lang` plus `page.alternate.<code>` (with
 `languages` in the config), `page.lang_prefix` (the language's URL prefix for navigation),
-`env.NAME` (from the `env` allowlist) and `now` (one value per
+`data.<path>` (a file of `data_dir`, section 37), `env.NAME` (from the `env` allowlist) and `now` (one value per
 build, ISO-8601 UTC, overridden by `--now`). With the default `url_style: absolute` the URLs
 are site-root paths, so `{{ dir.url }}` is ready for `href`; `page.index` is empty and
 changes nothing. See [Link addressing](#link-addressing) for the other modes.
+
+### Hooks
+
+`'hooks' => ['field_text' => __DIR__ . '/hooks/field-text.php', ...]` adds PHP callbacks to a
+build (section 36). Each file returns an anonymous function; the names are `field_text`,
+`page_rendered`, `after_build`. Hooks are required at the start of every build, before the
+schema, the data directory and `--clean`, so a missing or broken hook stops the build before
+anything is deleted or written. Each hook receives the build `Logger` as its second argument.
+
+```php
+// hooks/field-text.php — the text of a field before Markdown and fenced divs
+use ForkGen\Hook\FieldText;
+use ForkGen\Log\Logger;
+
+return static function (FieldText $field, Logger $logger): string {
+    return str_replace('{{year}}', '2026', $field->text);
+};
+```
+
+- `field_text(FieldText $field, Logger $logger): string` changes the text of every field file
+  and data file before rendering, fence validation, the collection index and `|links` read
+  it. `$field` has `name`, `file`, `format` (`md`, `html`, `txt`), `lang` and `text` after
+  normalization.
+- `page_rendered(PageResult $page, Logger $logger): void` changes the HTML of a page after its
+  fork and before the file is written: `url`, `file` (relative to `output_dir`), `lang` and
+  the mutable `html`. A failure fails only that page; a page reused from the cache skips the
+  hook.
+- `after_build(SiteConfig $config, Logger $logger): void` runs once after the pages, the
+  sitemap and the assets, only when no page failed (a build that reuses every page calls it
+  too). A failure is a build error with no rollback.
+- A hook file is self-contained: it returns a closure with its settings captured by `use` and
+  declares no named functions or classes (a rebuild of `serve` requires the file again). Only
+  the hook file is hashed: editing `field_text` or `page_rendered` rebuilds the whole site,
+  editing `after_build` leaves every page reused and runs the new hook.
+- `serve` watches the hook files: editing an existing hook works without a restart; adding a
+  hook name is a config change and needs one.
 
 ### Mockups
 
@@ -512,7 +578,11 @@ With `'incremental' => true` the generator keeps a content key per page in
   records each value holds — so a record joining a tag rebuilds `/tags/`, while editing its
   body rebuilds only the value pages;
 - the block templates — `template`, `wrap`, `empty` — with their whole include closure;
-- `routes.yaml`: routes, `vars`, sort keys and pagination.
+- `routes.yaml`: routes, `vars`, sort keys and pagination;
+- the hook files of `hooks` (`field_text` and `page_rendered`, by hash) and every file of
+  `data_dir` — any template may print `data.<path>`, so every page depends on all of them
+  (sections 36.7 and 37.6). `after_build` has no line: editing it leaves every page reused
+  and runs the new hook. The fenced div cache key carries the `field_text` hash as well.
 
 The key is a SHA-256 over sorted `path = sha256(content)` lines with paths relative to the
 content root, so moving the site does not change it. A page is reused when its key matches
@@ -559,7 +629,9 @@ php bin/forkgen serve --port=8080     # another port, 1-65535
 ```
 
 `serve` builds the site, starts `php -S 127.0.0.1:8000 -t build` and rebuilds whenever a file
-of `content_dir`, `templates_dir`, `assets_dir` or `routes_file` changes.
+of `content_dir`, `templates_dir`, `assets_dir`, `data_dir` or `routes_file` changes, and when
+a hook file of `hooks` changes — a rebuild requires the hook files again, so editing an
+existing hook works without a restart (a new hook name is a config change and needs one).
 Editing `site/content/blog/hello/title.md` prints the changed path and
 `Built 5 of 12 page(s) … (reused: 7)` next to the running server; refresh the browser to see
 the result. `Ctrl+C` stops both processes. Config files are not watched: `serve` keeps the
@@ -645,7 +717,9 @@ src/Schema/                 routes.yaml: SchemaLoader, Schema, Route, BlockDefin
                             Collection
 src/Content/                SiteTreeLoader, SiteTree, ContentDirectory, CollectionIndex,
                             Page, Markdown, FieldResolver, UrlConverter, CanonicalUrl,
-                            Mockup
+                            Mockup, Data (data_dir values)
+src/Hook/                   Hooks (field_text, page_rendered, after_build), HookLoader,
+                            FieldText, PageResult
 src/Render/                 TemplateRenderer, TemplateScanner, BlockRenderer, PageRenderer,
                             BlockRenderException, IncludeRenderException
 src/Generate/               SiteGenerator (forks, assets, sitemap, cache, --clean),
